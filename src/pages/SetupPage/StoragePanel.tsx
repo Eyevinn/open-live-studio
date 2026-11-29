@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEditFromLink } from '@/hooks/useEditFromLink'
 import { useStorageStore } from '@/store/storage.store'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
@@ -103,7 +104,11 @@ function CapacityLine({ state }: { state: CapacityState | undefined }) {
  * as soon as the dialog closes or saves. Backend errors are shown inline once
  * (the API calls are `quiet`, so no toast duplicates them).
  */
-export function StoragePanel() {
+export function StoragePanel({ editId, onEditOpened }: {
+  /** Open this connection's edit dialog once it is loaded (`?edit=<id>`, studio#266). */
+  editId?: string | null
+  onEditOpened?: () => void
+} = {}) {
   const { connections, isLoading, loadError, lastFetchedAt, fetchAll, addConnection, updateConnection, removeConnection } =
     useStorageStore()
 
@@ -158,6 +163,8 @@ export function StoragePanel() {
     setFormError(null)
     setUntrusted(false)
   }
+
+  useEditFromLink(editId, connections, (c) => { if (!c.isDefault) openEdit(c) }, onEditOpened)
 
   function closeForm() {
     // Dropping the form state also drops any typed secret.

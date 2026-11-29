@@ -22,6 +22,11 @@ import { ONE_RECORDING_PER_PRODUCTION, RECORDING_SLOT_HELP, isRecordingOutput, r
 import { RECORD_NO_OUTPUT_WARNING, hasRecordingOutputAssigned, isRecordableSource, recordingOutputMissing } from '@/lib/input-recording'
 import { RecordToggle } from './RecordToggle'
 import { SaveProductionDialog } from './SaveConfigDialog'
+import { RestoreConfigDialog } from './RestoreConfigDialog'
+import { editLink, missingSecretsMessage, productionMissingSecrets, secretLabel } from '@/lib/configImport'
+import { usePendingSecretsStore } from '@/store/pendingSecrets.store'
+import { useStorageStore } from '@/store/storage.store'
+import { useIntercomConnectionStore } from '@/store/intercomConnection.store'
 import { assignmentsByPad, compactSources, compactTargets, shiftAssignments, sourceMoveErrorMessage, syncRemoveShift, type SourceMoveOps } from '@/lib/source-moves'
 
 // ---------------------------------------------------------------------------
@@ -1142,6 +1147,16 @@ export function ProductionsPanel() {
   const { activeProductionId, setActiveProduction } = useProductionStore()
   const outputs = useOutputsStore((s) => s.outputs)
   const navigate = useNavigate()
+  // Items a config restore left without a secret (studio#266): a production
+  // that uses one warns before activation until the secret is set.
+  const sources = useSourcesStore((s) => s.sources)
+  const storageConnections = useStorageStore((s) => s.connections)
+  const intercomStatus = useIntercomConnectionStore((s) => s.status)
+  const pendingSecrets = usePendingSecretsStore((s) => s.items)
+  const prunePendingSecrets = usePendingSecretsStore((s) => s.prune)
+  useEffect(() => {
+    prunePendingSecrets({ sources, outputs, storage: storageConnections, intercom: intercomStatus })
+  }, [prunePendingSecrets, sources, outputs, storageConnections, intercomStatus])
 
   const fetchSources = useSourcesStore((s) => s.fetchAll)
   const fetchGraphics = useGraphicsStore((s) => s.fetchAll)
@@ -1179,6 +1194,7 @@ export function ProductionsPanel() {
   const [optionsId, setOptionsId] = useState<string | null>(null)
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
   const [saveFileId, setSaveFileId] = useState<string | null>(null)
+  const [restoreOpen, setRestoreOpen] = useState(false)
   const [deactivateTarget, setDeactivateTarget] = useState<Production | null>(null)
   const [statusError, setStatusError] = useState<{ prodId: string; message: string } | null>(null)
 
@@ -1208,7 +1224,10 @@ export function ProductionsPanel() {
           {isLoading && <span className="text-xs text-[--color-accent]">Refreshing…</span>}
         </div>
         {!isPhone && (
-          <Button size="sm" variant="active" onClick={() => setAddOpen(true)}>+ New Production</Button>
+          <div className="flex gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setRestoreOpen(true)}>Restore from file</Button>
+            <Button size="sm" variant="active" onClick={() => setAddOpen(true)}>+ New Production</Button>
+          </div>
         )}
       </div>
 
@@ -1223,6 +1242,9 @@ export function ProductionsPanel() {
           const airStartMs = prod.airTime ? new Date(prod.airTime).getTime() : null
           const programMode = getProgramMode(airStartMs, now)
           const isOnAir = programMode === 'onair'
+          const missingSecrets = !isActive && !isActivating
+            ? productionMissingSecrets(prod, pendingSecrets, { sources, outputs, storage: storageConnections, intercom: intercomStatus })
+            : []
 
           // Idle countdown — driven entirely by backend-supplied expiry timestamp
           const idleRemainingMs = isActive && prod.idleExpiresAt != null ? Math.max(0, prod.idleExpiresAt - now) : null
@@ -1391,6 +1413,20 @@ export function ProductionsPanel() {
                 {!isActive && recordingOutputMissing(prod.sources, (prod.outputAssignments ?? []).map((a) => a.outputId), outputs) && (
                   <p role="alert" className="text-xs text-amber-400 mt-0.5">{RECORD_NO_OUTPUT_WARNING}</p>
                 )}
+                {missingSecrets.length > 0 && (
+                  <p role="alert" className="text-xs text-amber-400 mt-0.5" title={missingSecretsMessage(missingSecrets)}>
+                    Set before going live:{' '}
+                    {missingSecrets.map((m, i) => (
+                      <span key={`${m.kind}:${m.id}`}>
+                        {i > 0 && '; '}
+                        <Link to={editLink(m.kind, m.id)} onClick={(e) => e.stopPropagation()} className="underline hover:text-orange-400">
+                          {m.name}
+                        </Link>
+                        {' '}({m.fields.map(secretLabel).join(', ')})
+                      </span>
+                    ))}
+                  </p>
+                )}
                 {statusError?.prodId === prod.id && (
                   <p className="text-xs text-red-400 mt-0.5">{statusError.message}</p>
                 )}
@@ -1549,6 +1585,9 @@ export function ProductionsPanel() {
           onCreated={() => { setAddOpen(false); void fetchAll() }}
         />
       )}
+
+      {/* Restore from file (studio#266) */}
+      {restoreOpen && <RestoreConfigDialog onClose={() => setRestoreOpen(false)} />}
 
       {/* Save to file (studio#265) */}
       {saveFileProd && (
