@@ -21,6 +21,7 @@ import { useIsPhone } from '@/hooks/usePhoneLayout'
 import { ONE_RECORDING_PER_PRODUCTION, RECORDING_SLOT_HELP, isRecordingOutput, recordingSlotConflict } from '@/lib/recordingOutput'
 import { RECORD_NO_OUTPUT_WARNING, hasRecordingOutputAssigned, isRecordableSource, recordingOutputMissing } from '@/lib/input-recording'
 import { RecordToggle } from './RecordToggle'
+import { SaveProductionDialog } from './SaveConfigDialog'
 import { assignmentsByPad, compactSources, compactTargets, shiftAssignments, sourceMoveErrorMessage, syncRemoveShift, type SourceMoveOps } from '@/lib/source-moves'
 
 // ---------------------------------------------------------------------------
@@ -1177,6 +1178,7 @@ export function ProductionsPanel() {
   const [addOpen, setAddOpen] = useState(false)
   const [optionsId, setOptionsId] = useState<string | null>(null)
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
+  const [saveFileId, setSaveFileId] = useState<string | null>(null)
   const [deactivateTarget, setDeactivateTarget] = useState<Production | null>(null)
   const [statusError, setStatusError] = useState<{ prodId: string; message: string } | null>(null)
 
@@ -1193,6 +1195,7 @@ export function ProductionsPanel() {
 
   const optionsProd = optionsId ? productions.find((p) => p.id === optionsId) : null
   const deleteTarget = deleteTargetId ? productions.find((p) => p.id === deleteTargetId) : null
+  const saveFileProd = saveFileId ? productions.find((p) => p.id === saveFileId) : null
 
   return (
     <div className="flex flex-col gap-3">
@@ -1467,6 +1470,13 @@ export function ProductionsPanel() {
                 <Button
                   size="sm"
                   variant="ghost"
+                  onClick={(e) => { e.stopPropagation(); setSaveFileId(prod.id) }}
+                >
+                  Save to file
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
                   onClick={(e) => { e.stopPropagation(); setDeleteTargetId(prod.id) }}
                   disabled={isActive || isActivating}
                   className="text-white hover:text-red-400"
@@ -1538,6 +1548,11 @@ export function ProductionsPanel() {
           onClose={() => setAddOpen(false)}
           onCreated={() => { setAddOpen(false); void fetchAll() }}
         />
+      )}
+
+      {/* Save to file (studio#265) */}
+      {saveFileProd && (
+        <SaveProductionDialog production={saveFileProd} onClose={() => setSaveFileId(null)} />
       )}
 
       {/* Options modal */}

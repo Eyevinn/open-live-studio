@@ -8,6 +8,8 @@ import { GatewaysPanel } from './GatewaysPanel'
 import { StoragePanel } from './StoragePanel'
 import { IntercomPanel } from './IntercomPanel'
 import { RecordingsPanel } from './RecordingsPanel'
+import { SaveIoConfigDialog } from './SaveConfigDialog'
+import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 
 type Tab = 'sources' | 'gateways' | 'storage' | 'intercom' | 'graphics' | 'outputs' | 'recordings'
@@ -33,12 +35,14 @@ export function SetupPage() {
   const tabParam = searchParams.get('tab')
   const [activeTab, setActiveTab] = useState<Tab>(isTab(tabParam) ? tabParam : 'sources')
   const recordingsProductionId = searchParams.get('production')
+  const [saveOpen, setSaveOpen] = useState(false)
 
   return (
     <div className="flex flex-col h-full">
       <PageHeader
         title="I/O"
         subtitle="Configure sources, graphics, and outputs"
+        actions={<Button size="sm" variant="ghost" onClick={() => setSaveOpen(true)}>Save configuration</Button>}
       />
 
       {/* Tabs */}
@@ -69,6 +73,8 @@ export function SetupPage() {
         {activeTab === 'outputs' && <OutputsPanel onOpenStorage={() => setActiveTab('storage')} />}
         {activeTab === 'recordings' && <RecordingsPanel initialProductionId={recordingsProductionId} />}
       </div>
+
+      {saveOpen && <SaveIoConfigDialog onClose={() => setSaveOpen(false)} />}
     </div>
   )
 }
