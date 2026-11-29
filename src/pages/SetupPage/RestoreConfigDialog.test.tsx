@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { ApiError, configFileApi, outputsApi, type ApiOutput } from '@/lib/api'
+import { ApiError, configFileApi, outputsApi, storageConnectionsApi, type ApiOutput } from '@/lib/api'
 import type { ConfigFile } from '@/lib/configFile'
 import type { ConfigImportApplyResult, ConfigImportPlan } from '@/lib/configImport'
 import { useProductionsStore } from '@/store/productions.store'
@@ -266,6 +266,61 @@ describe('AC3: an RTMP output that needs a stream key', () => {
     await screen.findByText('Restore complete')
     expect(screen.getByRole('link', { name: 'Output: YouTube' })).toBeTruthy()
     expect(screen.getByText('stream key not set: Invalid streamKey')).toBeTruthy()
+  })
+})
+
+describe('a secret for a conflict kept as Keep existing', () => {
+  // Apply lists no `needsSecret` for it (open-live config-import-apply.ts:
+  // keepExisting only skips), but the existing item still lacks the secret.
+  const planK: ConfigImportPlan = {
+    warnings: [],
+    items: [{ kind: 'storage', ref: 'st-a', name: 'Archive', status: 'conflict', existingId: 'st-1', differingFields: ['bucket'], needsSecret: ['secretKey'] }],
+  }
+  const resultK: ConfigImportApplyResult = {
+    ...EMPTY_RESULT,
+    skipped: [{ kind: 'storage', ref: 'st-a', id: 'st-1', name: 'Archive' }],
+    refMap: { 'st-a': 'st-1' },
+  }
+
+  it('sets a typed secret on the existing item', async () => {
+    plan.mockResolvedValueOnce(planK)
+    apply.mockResolvedValueOnce(resultK)
+    const update = vi.spyOn(storageConnectionsApi, 'update').mockResolvedValueOnce({} as Awaited<ReturnType<typeof storageConnectionsApi.update>>)
+    renderDialog()
+    pick(fileOf(JSON.stringify(IO_FILE)))
+    fireEvent.change(await screen.findByLabelText('secret key for Archive'), { target: { value: 's3cret' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    await screen.findByText('Restore complete')
+    expect(apply).toHaveBeenCalledWith({ file: IO_FILE, resolutions: { 'st-a': 'keepExisting' } })
+    expect(update).toHaveBeenCalledWith('st-1', { secretKey: 's3cret' })
+    expect(screen.queryByText(/Still needs a secret/)).toBeNull()
+    expect(usePendingSecretsStore.getState().items).toEqual([])
+  })
+
+  it('lists the existing item as still needing the secret when none was typed', async () => {
+    plan.mockResolvedValueOnce(planK)
+    apply.mockResolvedValueOnce(resultK)
+    const update = vi.spyOn(storageConnectionsApi, 'update')
+    renderDialog()
+    pick(fileOf(JSON.stringify(IO_FILE)))
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }))
+    await screen.findByText('Restore complete')
+    expect(update).not.toHaveBeenCalled()
+    expect(screen.getByText(/Still needs a secret \(1\)/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Storage: Archive' }).getAttribute('href')).toBe('/setup?tab=storage&edit=st-1')
+    expect(usePendingSecretsStore.getState().items).toEqual([{ kind: 'storage', id: 'st-1', name: 'Archive', fields: ['secretKey'] }])
+  })
+
+  it('does not touch the existing item when the conflict is replaced', async () => {
+    plan.mockResolvedValueOnce(planK)
+    apply.mockResolvedValueOnce({ ...EMPTY_RESULT, replaced: [{ kind: 'storage', ref: 'st-a', id: 'st-1', name: 'Archive' }], refMap: { 'st-a': 'st-1' } })
+    renderDialog()
+    pick(fileOf(JSON.stringify(IO_FILE)))
+    fireEvent.change(await screen.findByLabelText('Choice for Archive'), { target: { value: 'replace' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    await screen.findByText('Restore complete')
+    // Replace keeps the secret on the item, so apply's `needsSecret` (empty here) is the whole story.
+    expect(screen.queryByText(/Still needs a secret/)).toBeNull()
   })
 })
 

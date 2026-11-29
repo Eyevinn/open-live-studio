@@ -221,13 +221,13 @@ function PlanStep({ file, fileName, plan, use, onBack, onClose, onDone }: {
     setApplying(true)
     setError(null)
     const mode: ProductionMode = productionMode === 'replace' && !replaceProductionBlocked ? 'replace' : 'new'
+    // A Replace that became blocked while the dialog was open shows as Keep existing; send that.
+    const effective = { ...resolutions }
+    for (const item of plan.items) {
+      if (effective[item.ref] === 'replace' && replaceBlockedReason(item, use)) effective[item.ref] = 'keepExisting'
+    }
     let result: ConfigImportApplyResult
     try {
-      // A Replace that became blocked while the dialog was open shows as Keep existing; send that.
-      const effective = { ...resolutions }
-      for (const item of plan.items) {
-        if (effective[item.ref] === 'replace' && replaceBlockedReason(item, use)) effective[item.ref] = 'keepExisting'
-      }
       result = await configFileApi.applyImport(buildApplyRequest(file, plan, effective, mode))
     } catch (err) {
       setApplying(false)
@@ -237,25 +237,43 @@ function PlanStep({ file, fileName, plan, use, onBack, onClose, onDone }: {
     // Secrets typed in the dialog go to each item's own endpoint now; the
     // ones that did not take stay listed with the reason.
     const left: SecretLeft[] = []
-    for (const entry of result.needsSecret) {
-      const refs = refsFor(result, entry.id)
+    const handled = new Set<string>()
+    async function take(kind: ConfigItemKind, id: string, wanted: readonly string[], refs: readonly string[]): Promise<void> {
       const fields: string[] = []
       const errors: string[] = []
-      for (const field of entry.fields) {
-        const value = canEnterNow(entry.kind, field)
+      for (const field of wanted) {
+        if (handled.has(`${id}:${field}`)) continue
+        handled.add(`${id}:${field}`)
+        const value = canEnterNow(kind, field)
           ? refs.map((r) => secrets[`${r}:${field}`]?.trim()).find((v) => !!v)
           : undefined
         if (!value) { fields.push(field); continue }
         try {
-          await setSecret(entry.kind, entry.id, field, value)
+          await setSecret(kind, id, field, value)
         } catch (err) {
           fields.push(field)
           errors.push(`${secretLabel(field)} not set: ${err instanceof ApiError || err instanceof Error ? err.message : 'request failed'}`)
         }
       }
-      if (fields.length > 0) {
-        left.push({ kind: entry.kind, id: entry.id, name: appliedName(result, plan, entry.id), fields, ...(errors.length ? { error: errors.join('; ') } : {}) })
+      if (fields.length === 0) return
+      const hit = left.find((s) => s.kind === kind && s.id === id)
+      if (hit) {
+        hit.fields.push(...fields)
+        if (errors.length) hit.error = [hit.error, ...errors].filter(Boolean).join('; ')
+      } else {
+        left.push({ kind, id, name: appliedName(result, plan, id), fields, ...(errors.length ? { error: errors.join('; ') } : {}) })
       }
+    }
+    for (const entry of result.needsSecret) await take(entry.kind, entry.id, entry.fields, refsFor(result, entry.id))
+    // Apply does not list a conflict kept as Keep existing in `needsSecret`
+    // (open-live config-import-apply.ts), but the plan's `needsSecret` says
+    // the existing item lacks a secret the file has: set what was typed for it
+    // on the existing item, and list the rest.
+    for (const item of plan.items) {
+      if (item.status !== 'conflict' || (effective[item.ref] ?? 'keepExisting') !== 'keepExisting') continue
+      const id = result.refMap[item.ref] ?? item.existingId
+      if (!id || !item.needsSecret?.length) continue
+      await take(item.kind, id, item.needsSecret, refsFor(result, id).concat(item.ref))
     }
     setSecrets({})
     addPending(left.filter((s) => s.kind !== 'gateway' && s.kind !== 'graphic').map(({ kind, id, name, fields }) => ({ kind, id, name, fields })))
