@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useEditFromLink } from '@/hooks/useEditFromLink'
 import { useOutputsStore, type OutputType, type Output } from '@/store/outputs.store'
 import { useProductionsStore } from '@/store/productions.store'
 import { refreshServerInfo, useServerInfo } from '@/hooks/useServerInfo'
@@ -174,9 +175,13 @@ function recordingStorageReady(
 interface OutputsPanelProps {
   /** Switches Setup to the Storage tab (the "No storage available" link). */
   onOpenStorage?: () => void
+  /** Open this output's edit dialog once it is loaded (`?edit=<id>`, studio#266). */
+  editId?: string | null
+  /** Called once the `editId` dialog has opened (or the output cannot be edited now). */
+  onEditOpened?: () => void
 }
 
-export function OutputsPanel({ onOpenStorage }: OutputsPanelProps = {}) {
+export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPanelProps = {}) {
   const { outputs, isLoading, lastFetchedAt, addOutput, updateOutput, removeOutput, fetchAll } = useOutputsStore()
   const productions = useProductionsStore((s) => s.productions)
   const { info } = useServerInfo()
@@ -355,6 +360,9 @@ export function OutputsPanel({ onOpenStorage }: OutputsPanelProps = {}) {
     setEditUrlError(null)
     setEditError(null)
   }
+
+  // Not while a production that uses it is live: the row's Edit is off then too.
+  useEditFromLink(editId, outputs, (o) => { if (!activeOutputIds.has(o.id)) openEdit(o) }, onEditOpened)
 
   function closeEdit() {
     setEditTarget(null)

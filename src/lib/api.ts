@@ -3,6 +3,7 @@ import { BASE } from './base.js'
 import { authenticateWithOpenLive, getApiToken } from './sat.js'
 import type { ActivationWarning } from './activation-warnings.js'
 import type { ConfigFile } from './configFile'
+import type { ConfigImportApplyRequest, ConfigImportApplyResult, ConfigImportPlan } from './configImport'
 
 // Paths that manage their own error toasts — skip global handler
 const SILENT_PATHS = ['/api/v1/status', '/api/v1/reconnect']
@@ -931,6 +932,18 @@ export const outputsApi = {
 
   remove: (id: string) =>
     request<void>(`/api/v1/outputs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  /**
+   * Set an RTMP output's stream key and nothing else (the PATCH keeps the
+   * platform and ingest URL when `rtmp` carries only `streamKey`). Used after a
+   * config restore (studio#266). 409 while the output is live.
+   */
+  setStreamKey: (id: string, streamKey: string) =>
+    request<ApiOutput>(`/api/v1/outputs/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ rtmp: { streamKey } }),
+      quiet: true,
+    }),
 }
 
 // --------------- Storage connection types (open-live #520, OL-21) ---------------
@@ -1360,4 +1373,19 @@ export const configFileApi = {
   /** 404 when the production does not exist, 503 on a DB read failure. */
   exportProduction: (productionId: string) =>
     request<ConfigFile>(`/api/v1/productions/${encodeURIComponent(productionId)}/config/export`, { quiet: true }),
+
+  /**
+   * Dry run of a restore (open-live#638, OL-78b). Changes nothing. 400 when the
+   * file is not an Open Live config file or is from a newer schema version
+   * (the message names both); 503 on a DB read failure.
+   */
+  planImport: (file: ConfigFile) =>
+    request<ConfigImportPlan>('/api/v1/config/import/plan', { method: 'POST', body: JSON.stringify(file), quiet: true }),
+
+  /**
+   * Restore, all or nothing (open-live#639, OL-78c). 400/404/409/422/503:
+   * nothing changed. 500: the rollback could not undo every write.
+   */
+  applyImport: (body: ConfigImportApplyRequest) =>
+    request<ConfigImportApplyResult>('/api/v1/config/import/apply', { method: 'POST', body: JSON.stringify(body), quiet: true }),
 }

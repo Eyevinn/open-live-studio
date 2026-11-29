@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useEditFromLink } from '@/hooks/useEditFromLink'
 import { useSourcesStore } from '@/store/sources.store'
 import { useProductionsStore } from '@/store/productions.store'
 import { useProductionStore } from '@/store/production.store'
@@ -151,7 +152,11 @@ interface EditState {
   authHasStoredValue: boolean
 }
 
-export function SourcesPanel() {
+export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
+  /** Open this source's edit dialog once it is loaded (`?edit=<id>`, studio#266). */
+  editId?: string | null
+  onEditOpened?: () => void
+} = {}) {
   // Phone tier (<768px): read-only. Hide every state-mutating control (#105).
   const isPhone = useIsPhone()
   const { sources, isLoading, lastFetchedAt, removeSource, addSource, updateSource, updateSourceAuth, rotateSourceAuth, fetchAll } = useSourcesStore()
@@ -607,6 +612,11 @@ export function SourcesPanel() {
       setAuthBusy(false)
     }
   }
+
+  // Same locks as the row's Edit: not a gateway's source, not one a live production uses (except clips).
+  useEditFromLink(linkEditId, sources, (src) => {
+    if (!isPhone && !src.gatewayId && (!activeSourceIds.has(src.id) || src.streamType === 'clip')) openEdit(src)
+  }, onEditOpened)
 
   const deleteTarget = deleteTargetId ? sources.find((s) => s.id === deleteTargetId) : null
 
