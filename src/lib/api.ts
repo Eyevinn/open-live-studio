@@ -2,6 +2,7 @@ export { BASE } from './base.js'
 import { BASE } from './base.js'
 import { authenticateWithOpenLive, getApiToken } from './sat.js'
 import type { ActivationWarning } from './activation-warnings.js'
+import type { ConfigFile } from './configFile'
 
 // Paths that manage their own error toasts — skip global handler
 const SILENT_PATHS = ['/api/v1/status', '/api/v1/reconnect']
@@ -1345,4 +1346,18 @@ export const recordingsApi = {
    */
   delete: (id: string) =>
     request<void>(`/api/v1/recordings/${encodeURIComponent(id)}`, { method: 'DELETE', quiet: true }),
+}
+
+/**
+ * Config file export (open-live#640, OL-78a). The body is the file itself;
+ * see `@/lib/configFile`. `quiet`: the save dialogs show the error inline.
+ */
+export const configFileApi = {
+  /** `query` from `sectionsQuery()`; 400 on an empty or unknown section list, 503 on a DB read failure. */
+  exportIo: (query: string) =>
+    request<ConfigFile>(`/api/v1/config/export?${query}`, { quiet: true }),
+
+  /** 404 when the production does not exist, 503 on a DB read failure. */
+  exportProduction: (productionId: string) =>
+    request<ConfigFile>(`/api/v1/productions/${encodeURIComponent(productionId)}/config/export`, { quiet: true }),
 }
