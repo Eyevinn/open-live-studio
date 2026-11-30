@@ -15,6 +15,7 @@ import {
   applyToKind,
   buildApplyRequest,
   canEnterNow,
+  canRunWithout,
   defaultResolutions,
   editLink,
   groupByKind,
@@ -168,6 +169,14 @@ describe('secrets', () => {
     expect(canEnterNow('source', 'passphrase')).toBe(false)
     expect(canEnterNow('gateway', 'token')).toBe(false)
     expect(canEnterNow('intercom', 'apiKey')).toBe(false)
+  })
+
+  it('lets an SRT passphrase be left out, and no other secret (studio#269)', () => {
+    expect(canRunWithout('source', 'passphrase')).toBe(true)
+    expect(canRunWithout('output', 'passphrase')).toBe(true)
+    expect(canRunWithout('output', 'rtmp.streamKey')).toBe(false)
+    expect(canRunWithout('storage', 'secretKey')).toBe(false)
+    expect(canRunWithout('source', 'auth.header.value')).toBe(false)
   })
 
   it('links each kind to its edit dialog', () => {

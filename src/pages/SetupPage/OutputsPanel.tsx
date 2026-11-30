@@ -10,9 +10,10 @@ import { Modal } from '@/components/ui/Modal'
 import { Badge } from '@/components/ui/Badge'
 import { StatusDot } from '@/components/ui/StatusDot'
 import { InlineCopyButton } from '@/components/ui/InlineCopyButton'
-import { DirectionToggle, ListenerFields, RELAY_LABEL, RelayFields, RemovePassphraseButton, SrtWarning, inputCls, labelCls, listenerPortFor, listenerReady, useListenerPortMode, useSrtOffer } from '@/components/ui/SrtDirectionFields'
+import { DirectionToggle, ListenerFields, RELAY_LABEL, RelayFields, RemovePassphraseButton, RunWithoutPassphrase, SrtWarning, inputCls, labelCls, listenerPortFor, listenerReady, useListenerPortMode, useSrtOffer } from '@/components/ui/SrtDirectionFields'
 import { RtmpFields, RTMP_PLATFORM_LABELS, streamKeyError, customUrlMissing } from '@/components/ui/RtmpDestinationFields'
 import { useStorageStore } from '@/store/storage.store'
+import { hasPendingSecret, usePendingSecretsStore } from '@/store/pendingSecrets.store'
 import {
   NO_STORAGE_AVAILABLE,
   outputSaveErrorMessage,
@@ -76,6 +77,8 @@ interface EditState {
   passphrase: string
   /** Listener mode: the operator asked to remove the stored passphrase. */
   removePassphrase: boolean
+  /** A restore left a passphrase to set and the operator chose none (studio#269). */
+  runWithoutPassphrase: boolean
   // RTMP-only fields (present when outputType === 'rtmp').
   platform: RtmpPlatform
   /** Resolved ingest URL as stored (custom carries the operator URL; presets a table URL). */
@@ -208,6 +211,8 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
 
   const [addOpen, setAddOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<EditState | null>(null)
+  const pendingSecrets = usePendingSecretsStore((s) => s.items)
+  const dismissPendingSecret = usePendingSecretsStore((s) => s.dismiss)
   // server-info `srt` follows Strom (capabilities, relays, ports): read it
   // again whenever a New or Edit dialog opens, so the choices are current.
   const editOpenId = editTarget?.id ?? null
@@ -349,6 +354,7 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
       manualPort: '',
       passphrase: '',
       removePassphrase: false,
+      runWithoutPassphrase: false,
       platform: o.rtmp?.platform ?? 'youtube',
       ingestUrl: o.rtmp?.ingestUrl ?? '',
       keyStored: !!o.rtmp?.streamKeySet,
@@ -384,19 +390,25 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
         : !!editTarget.url.trim()
   )
 
-  async function submitEdit(id: string, body: Parameters<typeof updateOutput>[1]) {
+  async function submitEdit(id: string, body: Parameters<typeof updateOutput>[1]): Promise<boolean> {
     setEditError(null)
     setSaving(true)
     try {
       if (Object.keys(body).length > 0) await updateOutput(id, body)
       closeEdit()
+      return true
     } catch (err) {
       // Keep the dialog open with the entered values; show the backend message once.
       setEditError(srtSaveErrorMessage(err, offer) ?? outputSaveErrorMessage(err))
+      return false
     } finally {
       setSaving(false)
     }
   }
+
+  /** A restore left this SRT output's passphrase to set (studio#266/#269). */
+  const editPassphrasePending = !!editTarget && (editTarget.outputType === 'mpegtssrt' || editTarget.outputType === 'efpsrt')
+    && hasPendingSecret(pendingSecrets, 'output', editTarget.id, 'passphrase')
 
   async function handleEdit() {
     if (!editTarget || !editReady) return
@@ -419,20 +431,23 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
       return
     }
     const editRelay = chosenRelay(editTarget.relay, offer.relays, editTarget.storedRelay)
+    // "Run without passphrase" (studio#269): whatever was typed, none is set.
+    const noPassphrase = editTarget.runWithoutPassphrase && editPassphrasePending
+    const passphrase = noPassphrase ? '' : editTarget.passphrase
     if (editTarget.direction === 'listener' || editTarget.direction === 'relay') {
-      const ppErr = editTarget.removePassphrase ? null : passphraseError(editTarget.passphrase)
+      const ppErr = editTarget.removePassphrase ? null : passphraseError(passphrase)
       if (ppErr) { setEditUrlError(ppErr); return }
     }
     let url: string | undefined
     if (editTarget.direction === 'listener') {
       const port = listenerPortFor(portMode, editTarget.manualPort, editTarget.port)
       if (port === null) return
-      url = listenerEditAddress({ ...editTarget, port })
+      url = listenerEditAddress({ ...editTarget, passphrase, port })
     } else if (editTarget.direction === 'relay') {
-      url = relayAddressPatch({ ...editTarget, relay: editRelay })
+      url = relayAddressPatch({ ...editTarget, passphrase, relay: editRelay })
     } else {
       if (!isCallerAddress(editTarget.url)) { setEditUrlError("Enter the destination's host and port, e.g. srt://cdn.example.com:9000?mode=caller"); return }
-      url = withCallerMode(editTarget.url.trim())
+      url = withCallerMode(noPassphrase ? stripPassphrase(editTarget.url.trim()) : editTarget.url.trim())
       const maskErr = maskedPassphraseError(url, editTarget.stored)
       if (maskErr) { setEditUrlError(maskErr); return }
       // A stored URL that is not sent again stays saveable as it is.
@@ -442,7 +457,8 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
       if (duplicate) { setEditUrlError(`Address already used by "${duplicate.name}"`); return }
       if (url === editTarget.stored) url = undefined
     }
-    await submitEdit(editTarget.id, { name: editTarget.name.trim(), ...(url !== undefined ? { url } : {}) })
+    const saved = await submitEdit(editTarget.id, { name: editTarget.name.trim(), ...(url !== undefined ? { url } : {}) })
+    if (saved && noPassphrase) dismissPendingSecret('output', editTarget.id, 'passphrase')
   }
 
   async function handleDelete(id: string) {
@@ -770,6 +786,12 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
                     )}
                     {editUrlError && <p className="text-xs text-red-400 mt-1">{editUrlError}</p>}
                   </div>
+                )}
+                {editPassphrasePending && (
+                  <RunWithoutPassphrase
+                    checked={editTarget.runWithoutPassphrase}
+                    onChange={(runWithoutPassphrase) => { setEditTarget({ ...editTarget, runWithoutPassphrase }); setEditUrlError(null) }}
+                  />
                 )}
               </>
             )}

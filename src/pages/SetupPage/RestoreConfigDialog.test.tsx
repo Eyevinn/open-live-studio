@@ -17,7 +17,7 @@ import { useGraphicsStore } from '@/store/graphics.store'
 import { useStorageStore } from '@/store/storage.store'
 import { useGatewaysStore } from '@/store/gateways.store'
 import { useIntercomConnectionStore } from '@/store/intercomConnection.store'
-import { usePendingSecretsStore } from '@/store/pendingSecrets.store'
+import { loadPendingSecrets, usePendingSecretsStore } from '@/store/pendingSecrets.store'
 import { RestoreConfigDialog } from './RestoreConfigDialog'
 
 const IO_FILE: ConfigFile = {
@@ -347,5 +347,55 @@ describe('AC4: a file that is not a config file, or is too new', () => {
     pick(fileOf(JSON.stringify({ ...IO_FILE, schemaVersion: 2 })))
     expect((await screen.findByRole('alert')).textContent).toBe(`This file can't be restored: ${msg}`)
     expect(apply).not.toHaveBeenCalled()
+  })
+})
+
+describe('an SRT passphrase the operator runs without (studio#269)', () => {
+  const planP: ConfigImportPlan = {
+    warnings: [],
+    items: [
+      { kind: 'source', ref: 'cam-a', name: 'Cam 1', status: 'new', needsSecret: ['passphrase'] },
+      { kind: 'output', ref: 'out-a', name: 'Distribution', status: 'new', needsSecret: ['passphrase'] },
+    ],
+  }
+  const resultP: ConfigImportApplyResult = {
+    ...EMPTY_RESULT,
+    created: [
+      { kind: 'source', ref: 'cam-a', id: 'src-9', name: 'Cam 1' },
+      { kind: 'output', ref: 'out-a', id: 'out-9', name: 'Distribution' },
+    ],
+    refMap: { 'cam-a': 'src-9', 'out-a': 'out-9' },
+    needsSecret: [
+      { kind: 'source', id: 'src-9', fields: ['passphrase'] },
+      { kind: 'output', id: 'out-9', fields: ['passphrase'] },
+    ],
+  }
+
+  it('does not list or remember a passphrase chosen to run without in the plan', async () => {
+    plan.mockResolvedValueOnce(planP)
+    apply.mockResolvedValueOnce(resultP)
+    renderDialog()
+    pick(fileOf(JSON.stringify(IO_FILE)))
+    fireEvent.click(await screen.findByLabelText('Run Cam 1 without SRT passphrase'))
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    await screen.findByText('Restore complete')
+    // The output was left undecided: it stays listed and remembered (AC4).
+    expect(screen.queryByRole('link', { name: 'Source: Cam 1' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Output: Distribution' })).toBeTruthy()
+    expect(usePendingSecretsStore.getState().items).toEqual([{ kind: 'output', id: 'out-9', name: 'Distribution', fields: ['passphrase'] }])
+  })
+
+  it('drops the reminder when chosen in the summary, also after a reload', async () => {
+    plan.mockResolvedValueOnce(planP)
+    apply.mockResolvedValueOnce(resultP)
+    renderDialog()
+    pick(fileOf(JSON.stringify(IO_FILE)))
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }))
+    await screen.findByText('Restore complete')
+    expect(usePendingSecretsStore.getState().items).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Run Distribution without passphrase' }))
+    expect(screen.queryByRole('link', { name: 'Output: Distribution' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Source: Cam 1' })).toBeTruthy()
+    expect(loadPendingSecrets()).toEqual([{ kind: 'source', id: 'src-9', name: 'Cam 1', fields: ['passphrase'] }])
   })
 })

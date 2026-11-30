@@ -301,6 +301,15 @@ export function canEnterNow(kind: ConfigItemKind, field: string): boolean {
   )
 }
 
+/**
+ * Whether the operator may decide to do without the secret (studio#269): an
+ * SRT passphrase is optional (no passphrase = no SRT encryption), so a blank
+ * one is a valid choice rather than a secret still to set.
+ */
+export function canRunWithout(kind: ConfigItemKind, field: string): boolean {
+  return field === 'passphrase' && (kind === 'source' || kind === 'output')
+}
+
 /** Where an item's secret is set: its Setup tab, with its edit dialog open where Setup has one. */
 export function editLink(kind: ConfigItemKind, id: string): string {
   const edit = `&edit=${encodeURIComponent(id)}`
