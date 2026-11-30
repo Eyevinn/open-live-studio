@@ -1218,6 +1218,100 @@ export const intercomConnectionApi = {
     }),
 }
 
+// --------------- TAMS connections (open-live #645 / PR #650, OL-81; studio#271) ---------------
+// Shapes mirror open-live `src/routes/tams-connections.ts` and
+// `src/lib/tams-connection.ts` (spec `docs/specs/tams-capture.md` §3.1). A
+// `static` connection's token is write-only: no response carries it, only
+// `tokenSet`.
+
+/** `osc`: open-live mints an OSC service access token; `static`: an optional bearer token. */
+export type TamsAuthMode = 'osc' | 'static'
+
+/** Resource view of one TAMS connection. */
+export interface ApiTamsConnection {
+  id: string
+  name: string
+  /** Normalised gateway base URL (no trailing slash). Not secret. */
+  gatewayUrl: string
+  authMode: TamsAuthMode
+  /** True when `authMode` was set explicitly rather than detected from the URL. */
+  modeOverridden: boolean
+  /** `osc` only. */
+  oscServiceId?: string
+  tokenSet: boolean
+  createdAt: string
+  updatedAt: string
+  /** Only on a `PATCH` response, when a production using it is active. */
+  appliesFrom?: 'next-activation'
+}
+
+/** `POST` body. `authMode` omitted = detected from the URL host by the backend. */
+export interface TamsConnectionCreateInput {
+  name: string
+  gatewayUrl: string
+  authMode?: TamsAuthMode
+  /** `osc` only. */
+  oscServiceId?: string
+  /** `static` only; write-only. */
+  token?: string
+}
+
+/** `PATCH` body: any subset. `token: null` clears the stored token. */
+export interface TamsConnectionPatchInput {
+  name?: string
+  gatewayUrl?: string
+  authMode?: TamsAuthMode
+  oscServiceId?: string
+  token?: string | null
+}
+
+/** Stage at which `POST /:id/test` stopped. */
+export type TamsTestStage = 'credential' | 'connect' | 'auth' | 'response'
+
+/** `POST /:id/test` result (HTTP 200 for any probe that ran). */
+export type TamsConnectionTestResult =
+  | { ok: true; stage: 'done'; latencyMs: number; gateway: { eventStreamMechanisms: string[] } }
+  | { ok: false; stage: TamsTestStage; error: string }
+
+/** 409 body of `DELETE` while productions still reference the connection. */
+export interface TamsConnectionInUse {
+  error: string
+  statusCode: 409
+  productionIds: string[]
+}
+
+// All calls are `quiet`: the Setup TAMS tab shows every error inline once.
+export const tamsConnectionsApi = {
+  list: async () =>
+    (await request<{ connections: ApiTamsConnection[] }>('/api/v1/tams-connections', { quiet: true })).connections,
+
+  get: (id: string) =>
+    request<ApiTamsConnection>(`/api/v1/tams-connections/${encodeURIComponent(id)}`, { quiet: true }),
+
+  create: (body: TamsConnectionCreateInput) =>
+    request<ApiTamsConnection>('/api/v1/tams-connections', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      quiet: true,
+    }),
+
+  update: (id: string, body: TamsConnectionPatchInput) =>
+    request<ApiTamsConnection>(`/api/v1/tams-connections/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+      quiet: true,
+    }),
+
+  remove: (id: string) =>
+    request<void>(`/api/v1/tams-connections/${encodeURIComponent(id)}`, { method: 'DELETE', quiet: true }),
+
+  test: (id: string) =>
+    request<TamsConnectionTestResult>(`/api/v1/tams-connections/${encodeURIComponent(id)}/test`, {
+      method: 'POST',
+      quiet: true,
+    }),
+}
+
 // ─── Recordings (open-live #42, #534, #550; studio#220, #229) ─────────────────
 // List, read and delete. Shapes mirror open-live `src/routes/recordings.ts` and
 // `src/db/types.ts` (`RecordingDoc`, `RecordingUploadSummary`) on main — do not
