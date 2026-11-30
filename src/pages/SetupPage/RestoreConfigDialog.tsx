@@ -23,6 +23,7 @@ import {
   applyToKind,
   buildApplyRequest,
   canEnterNow,
+  canRunWithout,
   defaultResolutions,
   editLink,
   groupByKind,
@@ -209,6 +210,8 @@ function PlanStep({ file, fileName, plan, use, onBack, onClose, onDone }: {
   const [resolutions, setResolutions] = useState<Record<string, Resolution>>(() => defaultResolutions(plan))
   const [productionMode, setProductionMode] = useState<ProductionMode>('new')
   const [secrets, setSecrets] = useState<Record<string, string>>({})
+  /** `<ref>:passphrase` keys of SRT items the operator runs without a passphrase (studio#269). */
+  const [noSecret, setNoSecret] = useState<Record<string, boolean>>({})
   const [applying, setApplying] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const addPending = usePendingSecretsStore((s) => s.add)
@@ -244,6 +247,8 @@ function PlanStep({ file, fileName, plan, use, onBack, onClose, onDone }: {
       for (const field of wanted) {
         if (handled.has(`${id}:${field}`)) continue
         handled.add(`${id}:${field}`)
+        // Chosen to run without it: decided, so neither set nor listed.
+        if (canRunWithout(kind, field) && refs.some((r) => noSecret[`${r}:${field}`])) continue
         const value = canEnterNow(kind, field)
           ? refs.map((r) => secrets[`${r}:${field}`]?.trim()).find((v) => !!v)
           : undefined
@@ -353,11 +358,13 @@ function PlanStep({ file, fileName, plan, use, onBack, onClose, onDone }: {
             items={items}
             resolutions={resolutions}
             secrets={secrets}
+            noSecret={noSecret}
             use={use}
             disabled={applying}
             onResolution={(ref, r) => setResolutions((prev) => ({ ...prev, [ref]: r }))}
             onAll={(r) => setResolutions((prev) => applyToKind(prev, plan, kind, r, use))}
             onSecret={(key, v) => setSecrets((prev) => ({ ...prev, [key]: v }))}
+            onNoSecret={(key, v) => setNoSecret((prev) => ({ ...prev, [key]: v }))}
           />
         ))}
 
@@ -372,16 +379,18 @@ function PlanStep({ file, fileName, plan, use, onBack, onClose, onDone }: {
   )
 }
 
-function KindTable({ kind, items, resolutions, secrets, use, disabled, onResolution, onAll, onSecret }: {
+function KindTable({ kind, items, resolutions, secrets, noSecret, use, disabled, onResolution, onAll, onSecret, onNoSecret }: {
   kind: ConfigItemKind
   items: PlanItem[]
   resolutions: Record<string, Resolution>
   secrets: Record<string, string>
+  noSecret: Record<string, boolean>
   use: ActiveUse
   disabled: boolean
   onResolution: (ref: string, r: Resolution) => void
   onAll: (r: Resolution) => void
   onSecret: (key: string, value: string) => void
+  onNoSecret: (key: string, value: boolean) => void
 }) {
   const conflicts = items.filter((i) => i.status === 'conflict')
   const choicesForAll = resolutionChoices({ kind })
@@ -420,10 +429,12 @@ function KindTable({ kind, items, resolutions, secrets, use, disabled, onResolut
               item={item}
               resolution={resolutions[item.ref] ?? 'keepExisting'}
               secrets={secrets}
+              noSecret={noSecret}
               blockedReason={item.status === 'conflict' ? replaceBlockedReason(item, use) : null}
               disabled={disabled}
               onResolution={(r) => onResolution(item.ref, r)}
               onSecret={onSecret}
+              onNoSecret={onNoSecret}
             />
           ))}
         </tbody>
@@ -432,14 +443,16 @@ function KindTable({ kind, items, resolutions, secrets, use, disabled, onResolut
   )
 }
 
-function PlanRow({ item, resolution, secrets, blockedReason, disabled, onResolution, onSecret }: {
+function PlanRow({ item, resolution, secrets, noSecret, blockedReason, disabled, onResolution, onSecret, onNoSecret }: {
   item: PlanItem
   resolution: Resolution
   secrets: Record<string, string>
+  noSecret: Record<string, boolean>
   blockedReason: string | null
   disabled: boolean
   onResolution: (r: Resolution) => void
   onSecret: (key: string, value: string) => void
+  onNoSecret: (key: string, value: boolean) => void
 }) {
   const needs = item.status === 'invalid' ? [] : (item.needsSecret ?? [])
   return (
@@ -488,6 +501,20 @@ function PlanRow({ item, resolution, secrets, blockedReason, disabled, onResolut
                 onChange={(e) => onSecret(key, e.target.value)}
               />
             </label>
+          ) : canRunWithout(item.kind, field) ? (
+            <div key={field} className="flex flex-col gap-0.5 text-[--color-text-secondary]">
+              <span>Needs a {secretLabel(field)}: set it after the restore in its edit dialog, or run without one.</span>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  aria-label={`Run ${item.name} without ${secretLabel(field)}`}
+                  checked={noSecret[key] ?? false}
+                  disabled={disabled}
+                  onChange={(e) => onNoSecret(key, e.target.checked)}
+                />
+                Run without passphrase (no SRT encryption)
+              </label>
+            </div>
           ) : (
             <span key={field} className="text-[--color-text-secondary]">
               Needs a {secretLabel(field)}: set it after the restore in its edit dialog.
@@ -530,11 +557,21 @@ function EntryList({ title, entries }: { title: string; entries: ApplyEntry[] })
   )
 }
 
-function SummaryStep({ result, secrets, onClose }: {
+function SummaryStep({ result, secrets: left, onClose }: {
   result: ConfigImportApplyResult
   secrets: SecretLeft[]
   onClose: () => void
 }) {
+  const dismissPending = usePendingSecretsStore((s) => s.dismiss)
+  // Fields the operator chose to run without here (studio#269), as `<kind>:<id>:<field>`.
+  const [without, setWithout] = useState<ReadonlySet<string>>(() => new Set())
+  const secrets = left
+    .map((s) => ({ ...s, fields: s.fields.filter((f) => !without.has(`${s.kind}:${s.id}:${f}`)) }))
+    .filter((s) => s.fields.length > 0)
+  function runWithout(kind: ConfigItemKind, id: string, field: string) {
+    dismissPending(kind, id, field)
+    setWithout((prev) => new Set(prev).add(`${kind}:${id}:${field}`))
+  }
   // `created` includes the renamed items; list those once, under Renamed.
   const renamed = new Set(result.renamed.map((e) => `${e.kind}:${e.ref}`))
   const created = result.created.filter((e) => !renamed.has(`${e.kind}:${e.ref}`))
@@ -567,6 +604,16 @@ function SummaryStep({ result, secrets, onClose }: {
                     </Link>
                     <span className="text-[--color-text-secondary]"> · {s.fields.map(secretLabel).join(', ')}</span>
                   </span>
+                  {s.fields.filter((f) => canRunWithout(s.kind, f)).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => runWithout(s.kind, s.id, f)}
+                      className="self-start text-xs text-[--color-text-muted] hover:text-orange-500 underline"
+                    >
+                      Run {s.name} without passphrase
+                    </button>
+                  ))}
                   {s.kind === 'gateway' && (
                     <span className="text-xs text-[--color-text-muted]">
                       Mint a new token for the gateway box (POST /api/v1/gateways/{s.id}/rotate-token).

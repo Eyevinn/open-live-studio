@@ -172,6 +172,31 @@ export function RemovePassphraseButton({ onClick }: { onClick: () => void }) {
 }
 
 /**
+ * The choice to run an SRT item without a passphrase after a restore left it
+ * one to set (studio#269). The file never carries the passphrase, so a blank
+ * field cannot tell "not set yet" from "none wanted"; this says the latter.
+ * Checked, Save keeps the address without a passphrase and the reminder goes.
+ */
+export function RunWithoutPassphrase({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <div className="flex flex-col gap-1 rounded border border-amber-500/40 bg-amber-500/5 p-2">
+      <p className="text-xs text-amber-400">
+        The restored file had a passphrase for this item. Type it above, or run without one.
+      </p>
+      <label className="flex items-center gap-2 cursor-pointer text-xs text-[--color-text-primary]">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+          className="accent-[var(--color-accent)]"
+        />
+        Run without passphrase (no SRT encryption)
+      </label>
+    </div>
+  )
+}
+
+/**
  * The fields of a listener: how the port is chosen, and an optional passphrase.
  * `keepPort` is the port an existing document already holds; it is kept as is.
  * When a passphrase is stored and `onRemovePassphrase` is given, the operator can

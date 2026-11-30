@@ -4,6 +4,7 @@ import { useSourcesStore } from '@/store/sources.store'
 import { useProductionsStore } from '@/store/productions.store'
 import { useProductionStore } from '@/store/production.store'
 import { useGatewaysStore } from '@/store/gateways.store'
+import { hasPendingSecret, usePendingSecretsStore } from '@/store/pendingSecrets.store'
 import { refreshServerInfo, useServerInfo } from '@/hooks/useServerInfo'
 import { ApiError, sourcesApi, type AudioStreamsResponse, type HtmlSourceAuth, type HtmlSourceAuthInput, type SrtConnect, type StreamType } from '@/lib/api'
 import { openHtmlAuthPopup, originOf, maskCredential } from '@/lib/htmlSourceAuthPopup'
@@ -14,7 +15,7 @@ import { Button } from '@/components/ui/Button'
 import { StatusDot } from '@/components/ui/StatusDot'
 import { Modal } from '@/components/ui/Modal'
 import { InlineCopyButton } from '@/components/ui/InlineCopyButton'
-import { DirectionToggle, ListenerFields, RELAY_LABEL, RelayFields, RemovePassphraseButton, SrtWarning, inputCls, labelCls, listenerPortFor, listenerReady, useListenerPortMode, useSrtOffer } from '@/components/ui/SrtDirectionFields'
+import { DirectionToggle, ListenerFields, RELAY_LABEL, RelayFields, RemovePassphraseButton, RunWithoutPassphrase, SrtWarning, inputCls, labelCls, listenerPortFor, listenerReady, useListenerPortMode, useSrtOffer } from '@/components/ui/SrtDirectionFields'
 import { ClipReferenceFields } from '@/components/ui/ClipReferenceFields'
 import { emptyClipRef, parseClipRef, serializeClipRef, validateClipRef, type ClipRefState } from '@/lib/clipRef'
 import { useIsPhone } from '@/hooks/usePhoneLayout'
@@ -136,6 +137,8 @@ interface EditState {
   passphrase: string
   /** Listener mode: the operator asked to remove the stored passphrase. */
   removePassphrase: boolean
+  /** A restore left a passphrase to set and the operator chose none (studio#269). */
+  runWithoutPassphrase: boolean
   /** Clip type: the reference parsed from the stored `address` JSON. */
   clipRef: ClipRefState
   /** HTML auth (studio#129): whether the interactive-popup credential flow is enabled. */
@@ -186,6 +189,8 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
   const [addOpen, setAddOpen] = useState(false)
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
   const [editTarget, setEditTarget] = useState<EditState | null>(null)
+  const pendingSecrets = usePendingSecretsStore((s) => s.items)
+  const dismissPendingSecret = usePendingSecretsStore((s) => s.dismiss)
   // server-info `srt` follows Strom (capabilities, relays, ports): read it
   // again whenever a New or Edit dialog opens, so the choices are current.
   const editOpenId = editTarget?.id ?? null
@@ -400,6 +405,7 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
       manualPort: '',
       passphrase: '',
       removePassphrase: false,
+      runWithoutPassphrase: false,
       clipRef: src.streamType === 'clip' ? parseClipRef(stored) : { ...emptyClipRef },
       // Enable the auth section if a header credential is already configured.
       authEnabled: src.auth?.mode === 'header' || storedValueSet,
@@ -426,16 +432,17 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
    * save keeps it open with the backend's reason inline (studio#242). `quiet`
    * stops the same failure also appearing as the global toast.
    */
-  async function saveEdit(id: string, fields: Parameters<typeof updateSource>[1]): Promise<void> {
+  async function saveEdit(id: string, fields: Parameters<typeof updateSource>[1]): Promise<boolean> {
     setEditSaveError(null)
     try {
       await updateSource(id, fields, { quiet: true })
     } catch (err) {
       setEditSaveError(srtSaveErrorMessage(err, offer) ?? saveErrorMessage(err))
-      return
+      return false
     }
     setAuthError(null)
     closeEdit()
+    return true
   }
 
   // Discover audio streams when the edit dialog opens for an MPEG-TS/SRT source.
@@ -457,6 +464,8 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
   const editIsListener = !!editTarget && isSrt(editTarget.streamType) && editTarget.direction === 'listener'
   const editIsRelay = !!editTarget && isSrt(editTarget.streamType) && editTarget.direction === 'relay'
   const editReady = !!editTarget && !!editTarget.name.trim() && (!editIsListener || listenerReady(portMode, editTarget.manualPort, editTarget.port))
+  /** A restore left this SRT source's passphrase to set (studio#266/#269). */
+  const editPassphrasePending = !!editTarget && isSrt(editTarget.streamType) && hasPendingSecret(pendingSecrets, 'source', editTarget.id, 'passphrase')
 
   async function handleEdit() {
     if (!editTarget || !editReady) return
@@ -500,33 +509,38 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
     const latency = validateLatency(editTarget.latency)
     if (STREAM_TYPE_HAS_LATENCY[editTarget.streamType] && !latency.ok) { setEditLatencyError(latency.message); return }
     const editRelay = chosenRelay(editTarget.relay, offer.relays, editTarget.storedRelay)
+    // "Run without passphrase" (studio#269): whatever was typed, none is set.
+    const noPassphrase = editTarget.runWithoutPassphrase && editPassphrasePending
+    const passphrase = noPassphrase ? '' : editTarget.passphrase
     if (editIsListener || editIsRelay) {
-      const ppErr = editTarget.removePassphrase ? null : passphraseError(editTarget.passphrase)
+      const ppErr = editTarget.removePassphrase ? null : passphraseError(passphrase)
       if (ppErr) { setEditAddressError(ppErr); return }
     }
     let address: string | undefined
     if (editIsListener) {
       const port = listenerPortFor(portMode, editTarget.manualPort, editTarget.port)
       if (port === null) return
-      address = listenerEditAddress({ ...editTarget, port })
+      address = listenerEditAddress({ ...editTarget, passphrase, port })
     } else if (editIsRelay) {
-      address = relayAddressPatch({ ...editTarget, relay: editRelay })
+      address = relayAddressPatch({ ...editTarget, passphrase, relay: editRelay })
     } else if (STREAM_TYPE_HAS_ADDRESS[editTarget.streamType]) {
       address = editTarget.address.trim()
       if (isSrt(editTarget.streamType)) {
+        if (noPassphrase) address = stripPassphrase(address)
         if (!/[?&]mode=/i.test(address)) address += (address.includes('?') ? '&' : '?') + 'mode=caller'
         const maskErr = maskedPassphraseError(address, editTarget.stored)
         if (maskErr) { setEditAddressError(maskErr); return }
       }
       if (address === editTarget.stored) address = undefined
     }
-    await saveEdit(editTarget.id, {
+    const saved = await saveEdit(editTarget.id, {
       name: editTarget.name.trim(),
       ...(address !== undefined ? { address } : {}),
       ...(STREAM_TYPE_HAS_LATENCY[editTarget.streamType] && latency.ok && latency.value !== undefined ? { latency: latency.value } : {}),
       ...audioStreamIndexPatch(editTarget.streamType, editTarget.audioStreamIndex, editTarget.initialAudioStreamIndex),
       ...(authPayload ? { auth: authPayload } : {}),
     })
+    if (saved && noPassphrase) dismissPendingSecret('source', editTarget.id, 'passphrase')
   }
 
   /**
@@ -864,6 +878,12 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
                 )}
                 {editAddressError && <p className="text-xs text-red-400 mt-1">{editAddressError}</p>}
               </div>
+            )}
+            {editPassphrasePending && (
+              <RunWithoutPassphrase
+                checked={editTarget.runWithoutPassphrase}
+                onChange={(runWithoutPassphrase) => { setEditTarget({ ...editTarget, runWithoutPassphrase }); setEditAddressError(null) }}
+              />
             )}
             {editTarget.streamType === 'html' && (
               <div className="flex flex-col gap-2 rounded border border-[--color-border] bg-[--color-surface-2] p-3">
