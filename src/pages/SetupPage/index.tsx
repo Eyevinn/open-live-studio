@@ -7,18 +7,20 @@ import { OutputsPanel } from './OutputsPanel'
 import { GatewaysPanel } from './GatewaysPanel'
 import { StoragePanel } from './StoragePanel'
 import { IntercomPanel } from './IntercomPanel'
+import { TamsPanel } from './TamsPanel'
 import { RecordingsPanel } from './RecordingsPanel'
 import { SaveIoConfigDialog } from './SaveConfigDialog'
 import { RestoreConfigDialog } from './RestoreConfigDialog'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 
-type Tab = 'sources' | 'gateways' | 'storage' | 'intercom' | 'graphics' | 'outputs' | 'recordings'
+type Tab = 'sources' | 'gateways' | 'storage' | 'tams' | 'intercom' | 'graphics' | 'outputs' | 'recordings'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'sources', label: 'Sources' },
   { id: 'gateways', label: 'Gateways' },
   { id: 'storage', label: 'Storage' },
+  { id: 'tams', label: 'TAMS' },
   { id: 'intercom', label: 'Intercom' },
   { id: 'graphics', label: 'Graphics' },
   { id: 'outputs', label: 'Outputs' },
@@ -91,6 +93,7 @@ export function SetupPage() {
         {activeTab === 'sources' && <SourcesPanel editId={tabParam === 'sources' ? editId : null} onEditOpened={clearEdit} />}
         {activeTab === 'gateways' && <GatewaysPanel />}
         {activeTab === 'storage' && <StoragePanel editId={tabParam === 'storage' ? editId : null} onEditOpened={clearEdit} />}
+        {activeTab === 'tams' && <TamsPanel editId={tabParam === 'tams' ? editId : null} onEditOpened={clearEdit} />}
         {activeTab === 'intercom' && <IntercomPanel />}
         {activeTab === 'graphics' && <GraphicsPanel />}
         {activeTab === 'outputs' && <OutputsPanel onOpenStorage={() => setActiveTab('storage')} editId={tabParam === 'outputs' ? editId : null} onEditOpened={clearEdit} />}
