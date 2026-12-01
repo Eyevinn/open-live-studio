@@ -162,6 +162,14 @@ export interface ProductionSourceAssignment {
    * `record` turns recording off for that input.
    */
   record?: InputRecordMode
+  /**
+   * Write this input to TAMS for Open Replay (OL-81, open-live
+   * `docs/specs/tams-capture.md` §3.3). Stored only when true; honoured only
+   * while the production's replay capture is enabled. Read at activation.
+   * Toggle it with `productionsApi.setSourceCapture`: `POST .../sources` has
+   * replace semantics, so an assignment sent without `capture` turns it off.
+   */
+  capture?: true
 }
 
 /** `ProductionSourceAssignment.record` values Studio sends (`passthrough` is reserved and refused in v1). */
@@ -479,6 +487,17 @@ export const productionsApi = {
     request<SourceRecordResult>(
       `/api/v1/productions/${encodeURIComponent(id)}/sources/${encodeURIComponent(mixerInput)}/record`,
       { method: 'PUT', body: JSON.stringify({ record }), quiet: true },
+    ),
+
+  /**
+   * Sets or clears `capture` (replay capture to TAMS) on one assignment
+   * without touching the rest of it (OL-81 §3.3). Quiet: the Replay toggle
+   * shows failures inline.
+   */
+  setSourceCapture: (id: string, mixerInput: string, capture: boolean) =>
+    request<SourceCaptureResult>(
+      `/api/v1/productions/${encodeURIComponent(id)}/sources/${encodeURIComponent(mixerInput)}/capture`,
+      { method: 'PUT', body: JSON.stringify({ capture }), quiet: true },
     ),
 
   unassignSource: (id: string, mixerInput: string) =>
@@ -1310,6 +1329,107 @@ export const tamsConnectionsApi = {
       method: 'POST',
       quiet: true,
     }),
+}
+
+// --------------- Replay capture to TAMS (open-live #646 / #648, OL-81; studio#272) ---------------
+// Shapes mirror open-live `docs/openapi.yaml` (`TamsCaptureView`,
+// `TamsCaptureSettingsInput`, `SourceCaptureResult`) and spec
+// `docs/specs/tams-capture.md` §3.2 / §3.3.
+
+/** `off` | `unavailable` (asked for, not built) | `capturing` (every flow writing) | `degraded`. */
+export type TamsCaptureState = 'off' | 'unavailable' | 'capturing' | 'degraded'
+
+export type TamsCaptureContainer = 'mpegts' | 'mp4'
+
+/** Per captured flow (§3.2). */
+export type TamsCaptureFlowState = 'starting' | 'writing' | 'stalled' | 'error'
+
+export interface TamsCaptureFlowStatus {
+  role: 'pgm' | 'iso'
+  sourceId: string | null
+  /** Stored assignment key of an `iso` flow; null for `pgm`. */
+  mixerInput: string | null
+  tamsKey: string
+  label: string
+  tamsFlowId: string | null
+  lastSegmentEnd: string | null
+  lastSegmentAt: string | null
+  state: TamsCaptureFlowState
+  /** The newest `TamsError` text while `state` is `error`, else null. */
+  lastError: string | null
+}
+
+/** Stored settings with every absent field filled from the instance defaults. */
+export interface TamsCaptureSettings {
+  enabled: boolean
+  connectionId: string | null
+  program: boolean
+  segmentMs: number
+  retentionS: number
+  container: TamsCaptureContainer
+  videoBitrateKbps: number
+}
+
+/** `GET /api/v1/productions/:id/tams-capture` (§3.2). */
+export interface TamsCaptureView {
+  settings: TamsCaptureSettings
+  defaults: { segmentMs?: number; retentionS?: number; videoBitrateKbps?: number; maxInputs?: number }
+  expectedDelayMs: { low?: number; high?: number }
+  capability: { state: 'ok' | 'missing' | 'unknown'; reason?: string }
+  status: {
+    state: TamsCaptureState
+    reason: string | null
+    segmentMs: number | null
+    connectionId: string | null
+    flows: TamsCaptureFlowStatus[]
+  }
+  /** Only on a `PUT` response: `now` when the production is not live. */
+  appliesFrom?: 'now' | 'next-activation'
+}
+
+/**
+ * `PUT` body. All fields but `enabled` are optional: omitted keeps the stored
+ * value, `null` returns it to the instance default.
+ */
+export interface TamsCaptureSettingsInput {
+  enabled: boolean
+  connectionId?: string | null
+  program?: boolean | null
+  segmentMs?: number | null
+  retentionS?: number | null
+  container?: TamsCaptureContainer | null
+  videoBitrateKbps?: number | null
+}
+
+/** Response of `PUT /api/v1/productions/:id/sources/:mixerInput/capture` (§3.3). */
+export interface SourceCaptureResult {
+  mixerInput: string
+  sourceId: string
+  capture: boolean
+  appliesFrom: 'next-activation'
+  /** Whether the running activation captures this input. */
+  currentlyCapturing: boolean
+  /** The production's `tamsCapture.enabled`. */
+  captureEnabled: boolean
+  /** The mixer input that captures this source after de-duplication; null when none is flagged. */
+  capturedVia: string | null
+  _rev: string
+}
+
+// All calls are `quiet`: the Replay capture panel shows every error inline.
+export const tamsCaptureApi = {
+  get: (productionId: string) =>
+    request<TamsCaptureView>(`/api/v1/productions/${encodeURIComponent(productionId)}/tams-capture`, { quiet: true }),
+
+  put: (productionId: string, body: TamsCaptureSettingsInput) =>
+    request<TamsCaptureView>(`/api/v1/productions/${encodeURIComponent(productionId)}/tams-capture`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+      quiet: true,
+    }),
+
+  remove: (productionId: string) =>
+    request<void>(`/api/v1/productions/${encodeURIComponent(productionId)}/tams-capture`, { method: 'DELETE', quiet: true }),
 }
 
 // ─── Recordings (open-live #42, #534, #550; studio#220, #229) ─────────────────
