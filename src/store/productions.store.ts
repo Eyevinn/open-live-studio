@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
 import { devtools } from 'zustand/middleware'
-import { productionsApi, type ApiProduction, type InputRecordMode, type InputRecordingState, type SourceRecordResult, type ProductionSourceAssignment, type ProductionGraphicAssignment, type ProductionOutputAssignment, type RecordingUploadSummary } from '@/lib/api'
+import { productionsApi, type ApiProduction, type InputRecordMode, type InputRecordingState, type SourceRecordResult, type SourceCaptureResult, type ProductionSourceAssignment, type ProductionGraphicAssignment, type ProductionOutputAssignment, type RecordingUploadSummary } from '@/lib/api'
 import type { ActivationWarning } from '@/lib/activation-warnings'
 
 export type ProductionStatus = 'active' | 'inactive' | 'activating'
@@ -67,6 +67,11 @@ interface ProductionsActions {
    * assignment. Rethrows on failure; the assignment is unchanged then.
    */
   setSourceRecord: (id: string, mixerInput: string, record: InputRecordMode) => Promise<SourceRecordResult>
+  /**
+   * Sets or clears `capture` (replay capture to TAMS, OL-81 §3.3) on one
+   * assignment and mirrors it on the stored assignment. Rethrows on failure.
+   */
+  setSourceCapture: (id: string, mixerInput: string, capture: boolean) => Promise<SourceCaptureResult>
   assignGraphic: (id: string, assignment: ProductionGraphicAssignment) => Promise<void>
   unassignGraphic: (id: string, dskInput: string) => Promise<void>
   assignOutput: (id: string, outputId: string) => Promise<void>
@@ -270,6 +275,18 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
           // The backend stores `off` as absent (OL-32 §2.1).
           if (result.record === 'transcode') assignment.record = 'transcode'
           else delete assignment.record
+        })
+        return result
+      },
+
+      setSourceCapture: async (id, mixerInput, capture) => {
+        const result = await productionsApi.setSourceCapture(id, mixerInput, capture)
+        set((state) => {
+          const assignment = state.productions.find((p) => p.id === id)?.sources.find((s) => s.mixerInput === mixerInput)
+          if (!assignment) return
+          // The backend stores `capture` only when true (OL-81 §3.3).
+          if (result.capture) assignment.capture = true
+          else delete assignment.capture
         })
         return result
       },

@@ -21,6 +21,10 @@ import { useIsPhone } from '@/hooks/usePhoneLayout'
 import { ONE_RECORDING_PER_PRODUCTION, RECORDING_SLOT_HELP, isRecordingOutput, recordingSlotConflict } from '@/lib/recordingOutput'
 import { RECORD_NO_OUTPUT_WARNING, hasRecordingOutputAssigned, isRecordableSource, recordingOutputMissing } from '@/lib/input-recording'
 import { RecordToggle } from './RecordToggle'
+import { CaptureToggle } from './CaptureToggle'
+import { TamsCapturePanel } from './TamsCapturePanel'
+import { useTamsCapture } from '@/hooks/useTamsCapture'
+import { capturedVia, inputFlow } from '@/lib/tamsCapture'
 import { SaveProductionDialog } from './SaveConfigDialog'
 import { RestoreConfigDialog } from './RestoreConfigDialog'
 import { editLink, missingSecretsMessage, productionMissingSecrets, secretLabel } from '@/lib/configImport'
@@ -378,12 +382,12 @@ function OutputSlotRow({ value, slotIndex, usedIds, canRemove, onChange, onRemov
 // ---------------------------------------------------------------------------
 
 /**
- * Footer shown while the production is live. "Record this input" stays editable
- * while live (it applies from the next activation, OL-32); everything else is
- * read-only (OL-40).
+ * Footer shown while the production is live. "Record this input" (OL-32),
+ * "Replay" and the replay capture settings (OL-81) stay editable while live
+ * (they apply from the next activation); everything else is read-only (OL-40).
  */
 export const LIVE_OPTIONS_FOOTER =
-  'This production is live. Only \u201cRecord this input\u201d can be changed, and it applies from the next activation. Deactivate the production to change anything else.'
+  'This production is live. Only \u201cRecord this input\u201d, \u201cReplay\u201d and Replay capture can be changed, and they apply from the next activation. Deactivate the production to change anything else.'
 
 interface OptionsModalProps {
   production: Production
@@ -396,6 +400,8 @@ export function ProductionOptionsModal({ production, onClose }: OptionsModalProp
   const graphics = useGraphicsStore((s) => s.graphics)
   const catalogueOutputs = useOutputsStore((s) => s.outputs)
   const isActive = production.status === 'active'
+  // Replay capture (OL-81 §3.4): settings + status, polled every 5 s while live.
+  const tamsCapture = useTamsCapture(production.id, isActive)
 
 
   const [outputList, setOutputList] = useState<string[]>(() =>
@@ -456,24 +462,38 @@ export function ProductionOptionsModal({ production, onClose }: OptionsModalProp
   // while live too (applies from the next activation).
   const hasRecOutput = hasRecordingOutputAssigned(outputList, catalogueOutputs)
   const recordedNow = new Set((production.inputRecordings ?? []).map((r) => r.mixerInput))
+  // Replay capture (OL-81 §8.3): a Replay toggle next to Record, with the
+  // flow's live state from the polled capture status.
   function recordToggle(pad: string, sourceId: string, label?: string) {
     if (!sourceId) return null
     const stored = production.sources.find((s) => s.mixerInput === pad)
     // Disabled until the assignment for this source is stored.
-    const record = stored && stored.sourceId === sourceId ? (stored.record ?? 'off') : null
+    const isStored = !!stored && stored.sourceId === sourceId
+    const record = isStored ? (stored.record ?? 'off') : null
     const name = label ?? sources.find((s) => s.id === sourceId)?.name ?? VIRTUAL_SOURCE_NAMES[sourceId] ?? sourceId
     return (
-      <RecordToggle
-        key={`${pad}:${sourceId}`}
-        productionId={production.id}
-        mixerInput={pad}
-        sourceLabel={name}
-        record={record}
-        recordable={isRecordableSource(sourceId, sources)}
-        isLive={isActive}
-        currentlyRecording={recordedNow.has(pad)}
-        hasRecordingOutput={hasRecOutput}
-      />
+      <div key={`${pad}:${sourceId}`} className="flex flex-col gap-0.5">
+        <RecordToggle
+          productionId={production.id}
+          mixerInput={pad}
+          sourceLabel={name}
+          record={record}
+          recordable={isRecordableSource(sourceId, sources)}
+          isLive={isActive}
+          currentlyRecording={recordedNow.has(pad)}
+          hasRecordingOutput={hasRecOutput}
+        />
+        <CaptureToggle
+          productionId={production.id}
+          mixerInput={pad}
+          sourceLabel={name}
+          capture={isStored ? stored.capture === true : null}
+          capturedVia={capturedVia(production.sources, pad)}
+          captureEnabled={tamsCapture.view ? tamsCapture.view.settings.enabled : null}
+          isLive={isActive}
+          flow={inputFlow(tamsCapture.view?.status.flows, pad)}
+        />
+      </div>
     )
   }
   const guestSlotPad = (i: number) => guestSlotAssignments(production.sources)[i]?.mixerInput ?? guestSlotMixerInput(i)
@@ -599,6 +619,8 @@ export function ProductionOptionsModal({ production, onClose }: OptionsModalProp
     // `record` (OL-32) of each pad before the shift, so a source keeps its
     // setting when it moves down one pad (POST .../sources replaces it).
     const recordBefore = new Map(production.sources.map((s) => [s.mixerInput, s.record]))
+    // `capture` (OL-81) of each pad before the shift; carried on the move itself.
+    const captureBefore = new Set(production.sources.filter((s) => s.capture).map((s) => s.mixerInput))
 
     setAssignments(newAssignments)
     setSlotCount((c) => c - 1)
@@ -616,7 +638,7 @@ export function ProductionOptionsModal({ production, onClose }: OptionsModalProp
       }
       recordBefore.delete(removedPad)
     }
-    const err = await syncRemoveShift(before, newAssignments, index, slotCount, recordBefore, sourceMoveOps)
+    const err = await syncRemoveShift(before, newAssignments, index, slotCount, recordBefore, sourceMoveOps, captureBefore)
     if (err) await showSavedSources(err)
   }
 
@@ -833,6 +855,15 @@ export function ProductionOptionsModal({ production, onClose }: OptionsModalProp
                 </div>
               )}
             </div>
+
+            <TamsCapturePanel
+              productionId={production.id}
+              isActive={isActive}
+              view={tamsCapture.view}
+              loadError={tamsCapture.error}
+              onChanged={(v) => { if (v) tamsCapture.setView(v) }}
+              reload={tamsCapture.reload}
+            />
 
           </div>
 
