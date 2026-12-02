@@ -6,10 +6,13 @@ import {
   type ApiStorageConnection,
   type StorageConnectionCreateInput,
   type StorageConnectionPatchInput,
+  type TamsStorageCreateInput,
+  type TamsStoragePatchInput,
 } from '@/lib/api'
 
 /**
- * Storage connections (open-live #520, OL-21; studio#217). Unlike Gateways this
+ * Storage connections (open-live #520, OL-21; studio#217), of both kinds: S3
+ * and TAMS gateway (OL-82/OL-83, `kind`). Unlike Gateways this
  * store creates, edits and deletes. The secret key is never held here: the API
  * never returns it and the create/patch bodies are passed straight through.
  * Create/update/remove rethrow the `ApiError` so the dialog can show the backend
@@ -30,8 +33,8 @@ interface StorageState {
 
 interface StorageActions {
   fetchAll: () => Promise<void>
-  addConnection: (body: StorageConnectionCreateInput) => Promise<ApiStorageConnection>
-  updateConnection: (id: string, body: StorageConnectionPatchInput) => Promise<ApiStorageConnection>
+  addConnection: (body: StorageConnectionCreateInput | TamsStorageCreateInput) => Promise<ApiStorageConnection>
+  updateConnection: (id: string, body: StorageConnectionPatchInput | TamsStoragePatchInput) => Promise<ApiStorageConnection>
   removeConnection: (id: string) => Promise<void>
 }
 

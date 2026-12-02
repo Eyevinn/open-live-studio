@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
 import { devtools } from 'zustand/middleware'
-import { productionsApi, type ApiProduction, type InputRecordMode, type InputRecordingState, type SourceRecordResult, type SourceCaptureResult, type ProductionSourceAssignment, type ProductionGraphicAssignment, type ProductionOutputAssignment, type RecordingUploadSummary } from '@/lib/api'
+import { productionsApi, type ApiProduction, type InputRecordMode, type InputRecordingState, type SourceRecordResult, type ProductionSourceAssignment, type OutputFeeds, type OutputFeedsResult, type ProductionGraphicAssignment, type ProductionOutputAssignment, type RecordingUploadSummary } from '@/lib/api'
 import type { ActivationWarning } from '@/lib/activation-warnings'
 
 export type ProductionStatus = 'active' | 'inactive' | 'activating'
@@ -67,14 +67,19 @@ interface ProductionsActions {
    * assignment. Rethrows on failure; the assignment is unchanged then.
    */
   setSourceRecord: (id: string, mixerInput: string, record: InputRecordMode) => Promise<SourceRecordResult>
-  /**
-   * Sets or clears `capture` (replay capture to TAMS, OL-81 §3.3) on one
-   * assignment and mirrors it on the stored assignment. Rethrows on failure.
-   */
-  setSourceCapture: (id: string, mixerInput: string, capture: boolean) => Promise<SourceCaptureResult>
   assignGraphic: (id: string, assignment: ProductionGraphicAssignment) => Promise<void>
   unassignGraphic: (id: string, dskInput: string) => Promise<void>
+  /**
+   * Assigns an output; a `tams` assignment comes back with its `feeds`
+   * (defaults filled in). Quiet: rethrows so the slot shows the refusal
+   * (for example the one-TAMS `409`) inline.
+   */
   assignOutput: (id: string, outputId: string) => Promise<void>
+  /**
+   * Changes the feeds of a `tams` assignment (OL-82 §3.3) and mirrors the
+   * stored result. Rethrows on failure; the assignment is unchanged then.
+   */
+  setOutputFeeds: (id: string, outputId: string, feeds: Partial<OutputFeeds>) => Promise<OutputFeedsResult>
   unassignOutput: (id: string, outputId: string) => Promise<void>
   refreshOne: (id: string) => Promise<void>
 }
@@ -102,6 +107,18 @@ function fromApi(p: ApiProduction): Production {
     activationWarnings: p.activationWarnings,
     lastRecordingUpload: p.lastRecordingUpload,
     inputRecordings: p.inputRecordings,
+  }
+}
+
+/**
+ * Mirrors the backend's `withSourcesPruned` (open-live `lib/output-feeds.ts`):
+ * every `feeds.sources` id no longer on any pad leaves the list, so a later
+ * feeds PATCH is not built from a stale id (the backend answers 400 for it).
+ */
+function pruneFeedSources(prod: Pick<Production, 'sources' | 'outputAssignments'>): void {
+  const assigned = new Set(prod.sources.map((s) => s.sourceId))
+  for (const a of prod.outputAssignments) {
+    if (a.feeds) a.feeds.sources = a.feeds.sources.filter((id) => assigned.has(id))
   }
 }
 
@@ -256,6 +273,7 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
           } else {
             prod.sources.push(assignment)
           }
+          pruneFeedSources(prod)
         })
       },
 
@@ -263,7 +281,9 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
         await productionsApi.unassignSource(id, mixerInput)
         set((state) => {
           const prod = state.productions.find((p) => p.id === id)
-          if (prod) prod.sources = prod.sources.filter((s) => s.mixerInput !== mixerInput)
+          if (!prod) return
+          prod.sources = prod.sources.filter((s) => s.mixerInput !== mixerInput)
+          pruneFeedSources(prod)
         })
       },
 
@@ -275,18 +295,6 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
           // The backend stores `off` as absent (OL-32 §2.1).
           if (result.record === 'transcode') assignment.record = 'transcode'
           else delete assignment.record
-        })
-        return result
-      },
-
-      setSourceCapture: async (id, mixerInput, capture) => {
-        const result = await productionsApi.setSourceCapture(id, mixerInput, capture)
-        set((state) => {
-          const assignment = state.productions.find((p) => p.id === id)?.sources.find((s) => s.mixerInput === mixerInput)
-          if (!assignment) return
-          // The backend stores `capture` only when true (OL-81 §3.3).
-          if (result.capture) assignment.capture = true
-          else delete assignment.capture
         })
         return result
       },
@@ -314,14 +322,23 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
       },
 
       assignOutput: async (id, outputId) => {
-        await productionsApi.assignOutput(id, outputId)
+        const result = await productionsApi.assignOutput(id, outputId, { quiet: true })
         set((state) => {
           const prod = state.productions.find((p) => p.id === id)
           if (!prod) return
           if (!prod.outputAssignments.some((o) => o.outputId === outputId)) {
-            prod.outputAssignments.push({ outputId })
+            prod.outputAssignments.push(result?.feeds ? { outputId, feeds: result.feeds } : { outputId })
           }
         })
+      },
+
+      setOutputFeeds: async (id, outputId, feeds) => {
+        const result = await productionsApi.setOutputFeeds(id, outputId, feeds)
+        set((state) => {
+          const assignment = state.productions.find((p) => p.id === id)?.outputAssignments.find((o) => o.outputId === outputId)
+          if (assignment && result.feeds) assignment.feeds = result.feeds
+        })
+        return result
       },
 
       unassignOutput: async (id, outputId) => {

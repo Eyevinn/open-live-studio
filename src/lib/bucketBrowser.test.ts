@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('./base.js', () => ({ BASE: 'http://test' }))
 vi.mock('./sat.js', () => ({ authenticateWithOpenLive: vi.fn(), getApiToken: vi.fn().mockResolvedValue(null) }))
 
-import { ApiError, storageConnectionsApi, type ApiStorageConnection, type StorageListPage } from './api'
+import { ApiError, storageConnectionsApi, type ApiS3StorageConnection, type StorageListPage } from './api'
 import {
   BROWSE_PAGE_SIZE,
   breadcrumb,
@@ -21,7 +21,7 @@ import {
 } from './bucketBrowser'
 import { validateBucketName } from './clipRef'
 
-function conn(overrides: Partial<ApiStorageConnection> = {}): ApiStorageConnection {
+function conn(overrides: Partial<ApiS3StorageConnection> = {}): ApiS3StorageConnection {
   return {
     id: 'stconn-1', name: 'C', endpoint: 's3.example.com', region: '', useSsl: true,
     role: 'clip', accessKey: 'AK', secretKeySet: true, createdAt: null, updatedAt: null, ...overrides,

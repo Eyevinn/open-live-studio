@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('./base.js', () => ({ BASE: 'http://test' }))
 vi.mock('./sat.js', () => ({ authenticateWithOpenLive: vi.fn(), getApiToken: vi.fn() }))
 
-import { ApiError, type ApiStorageConnection, type StorageConnectionTestResult } from './api'
+import { ApiError, type ApiS3StorageConnection, type ApiTamsStorageConnection, type StorageConnectionTestResult } from './api'
 import {
   buildCreateInput,
   buildPatchInput,
@@ -18,7 +18,7 @@ import {
   validateStorageConnectionForm,
 } from './storageConnection'
 
-function conn(overrides: Partial<ApiStorageConnection> = {}): ApiStorageConnection {
+function conn(overrides: Partial<ApiS3StorageConnection> = {}): ApiS3StorageConnection {
   return {
     id: 'stconn-1', name: 'C', endpoint: 's3.example.com', region: 'us-east-1', useSsl: true,
     role: 'both', accessKey: 'AK', secretKeySet: true, createdAt: null, updatedAt: null, ...overrides,
@@ -92,5 +92,13 @@ describe('storage connection form helpers', () => {
       conn({ id: 'c', role: 'both' }),
     ]
     expect(clipPickerConnections(list).map((c) => c.id)).toEqual(['a', 'c'])
+  })
+
+  it('never offers a TAMS gateway in the clip picker (OL-83 §8.3)', () => {
+    const tams: ApiTamsStorageConnection = {
+      id: 'stconn-tams', kind: 'tams', name: 'Replay store', gatewayUrl: 'https://tams.example.com',
+      authMode: 'static', modeOverridden: false, tokenSet: false, createdAt: null, updatedAt: null,
+    }
+    expect(clipPickerConnections([conn({ id: 'a', kind: 's3', role: 'clip' }), tams]).map((c) => c.id)).toEqual(['a'])
   })
 })

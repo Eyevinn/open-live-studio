@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ApiStorageConnection } from '@/lib/api'
+import type { ApiS3StorageConnection } from '@/lib/api'
 
 // Mock the API layer so the store under test never performs real network I/O.
 // ApiError is re-implemented here so `instanceof` checks in helpers still work.
@@ -28,7 +28,7 @@ import { ApiError, storageConnectionsApi } from '@/lib/api'
 import { buildPatchInput, formFromConnection } from '@/lib/storageConnection'
 import { useStorageStore } from './storage.store'
 
-function makeConnection(overrides: Partial<ApiStorageConnection> = {}): ApiStorageConnection {
+function makeConnection(overrides: Partial<ApiS3StorageConnection> = {}): ApiS3StorageConnection {
   return {
     id: 'stconn-1',
     name: 'Customer clips',
@@ -89,7 +89,7 @@ describe('useStorageStore.updateConnection', () => {
     const sent = api.update.mock.calls[0]?.[1]
     expect(sent).not.toHaveProperty('secretKey')
     expect(useStorageStore.getState().connections[0]?.name).toBe('Renamed')
-    expect(useStorageStore.getState().connections[0]?.secretKeySet).toBe(true)
+    expect(useStorageStore.getState().connections[0]).toMatchObject({ secretKeySet: true })
   })
 
   it('sends secretKey only when a new one was typed', async () => {

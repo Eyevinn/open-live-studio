@@ -14,9 +14,6 @@ import { errorReason, sourceRecordErrorMessage } from '@/lib/input-recording'
  * (`PUT .../sources/:mixerInput/record`) only once its old pad has been
  * cleared or replaced. No request then needs more recorded inputs than the
  * production already had.
- *
- * `capture` (replay capture to TAMS, OL-81) has no cap at write time, so a
- * moved source carries it on the move's POST itself.
  */
 export interface SourceMoveOps {
   assign: (assignment: ProductionSourceAssignment) => Promise<void>
@@ -42,8 +39,7 @@ export function shiftAssignments(assignments: Record<string, string>, index: num
  * Writes a remove-and-shift (`before` → `after`, from {@link shiftAssignments})
  * to the backend, one request at a time (parallel writes race on the CouchDB
  * revision), then re-applies `record` on the pads whose source came from a
- * recorded pad. `records` is the stored `record` per pad before the shift;
- * `captures` the pads flagged for replay capture before the shift (OL-81).
+ * recorded pad. `records` is the stored `record` per pad before the shift.
  * Stops the pad writes at the first failure; returns that error (or the first
  * failed `record` re-apply), null when everything was saved.
  */
@@ -54,7 +50,6 @@ export async function syncRemoveShift(
   slotCount: number,
   records: ReadonlyMap<string, InputRecordMode | undefined>,
   ops: SourceMoveOps,
-  captures: ReadonlySet<string> = new Set(),
 ): Promise<unknown> {
   let error: unknown = null
   const done = new Set<string>() // pads whose write (if any) completed
@@ -65,8 +60,7 @@ export async function syncRemoveShift(
       const newSrc = after[p]
       const oldSrc = before[p]
       if (newSrc && newSrc !== oldSrc) {
-        const from = pad(i + 1)
-        await ops.assign({ mixerInput: p, sourceId: newSrc, ...(captures.has(from) ? { capture: true as const } : {}) })
+        await ops.assign({ mixerInput: p, sourceId: newSrc })
         written.add(p)
       } else if (!newSrc && oldSrc) {
         await ops.unassign(p)
@@ -139,7 +133,7 @@ export async function compactSources(
     const to = targets[i] ?? pad(i)
     if (s.mixerInput === to) continue
     try {
-      await ops.assign({ mixerInput: to, sourceId: s.sourceId, ...(s.capture ? { capture: true as const } : {}) })
+      await ops.assign({ mixerInput: to, sourceId: s.sourceId })
       await ops.unassign(s.mixerInput)
     } catch (err) {
       return err

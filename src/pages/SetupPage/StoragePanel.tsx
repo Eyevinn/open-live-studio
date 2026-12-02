@@ -5,10 +5,15 @@ import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { inputCls, labelCls } from '@/components/ui/SrtDirectionFields'
 import {
+  isS3Connection,
   storageConnectionsApi,
+  type ApiS3StorageConnection,
   type ApiStorageConnection,
+  type ApiTamsStorageConnection,
+  type StorageConnectionKind,
   type StorageConnectionRole,
   type StorageConnectionTestResult,
+  type TamsConnectionTestResult,
 } from '@/lib/api'
 import {
   STORAGE_ROLE_LABELS,
@@ -23,6 +28,23 @@ import {
   type StorageConnectionForm,
 } from '@/lib/storageConnection'
 import { capacityText, type CapacityState } from '@/lib/storageCapacity'
+import {
+  buildTamsCreateInput,
+  buildTamsPatchInput,
+  emptyTamsConnectionForm,
+  formFromTamsConnection,
+  isUntrustedTamsHostError,
+  tamsErrorMessage,
+  validateTamsConnectionForm,
+  type TamsConnectionForm,
+} from '@/lib/tamsConnection'
+import { TamsStorageFields, TamsTestResultView, tamsRowDetail } from './TamsStorageFields'
+
+/** Label of each kind in the Type column and the New storage choice (OL-83 §8.1). */
+export const STORAGE_KIND_LABELS: Record<StorageConnectionKind, string> = {
+  s3: 'S3',
+  tams: 'TAMS gateway',
+}
 
 const ROLES: StorageConnectionRole[] = ['clip', 'recording', 'both']
 
@@ -33,19 +55,30 @@ function timeSince(ts: number): string {
   return `${Math.floor(secs / 60)}m ago`
 }
 
-/** Add / Edit dialog state. `original` is set when editing. */
-interface FormState {
-  original: ApiStorageConnection | null
-  form: StorageConnectionForm
-}
+/**
+ * Add / Edit dialog state, per kind. `original` is set when editing; the kind
+ * of a stored connection cannot change (OL-82 §3.1).
+ */
+type FormState =
+  | { kind: 's3'; original: ApiS3StorageConnection | null; form: StorageConnectionForm }
+  | { kind: 'tams'; original: ApiTamsStorageConnection | null; form: TamsConnectionForm }
 
-interface TestState {
-  connection: ApiStorageConnection
-  bucket: string
-  running: boolean
-  result: StorageConnectionTestResult | null
-  error: string | null
-}
+type TestState =
+  | {
+      kind: 's3'
+      connection: ApiS3StorageConnection
+      bucket: string
+      running: boolean
+      result: StorageConnectionTestResult | null
+      error: string | null
+    }
+  | {
+      kind: 'tams'
+      connection: ApiTamsStorageConnection
+      running: boolean
+      result: TamsConnectionTestResult | null
+      error: string | null
+    }
 
 function Fact({ label, value, ok }: { label: string; value: string; ok: boolean }) {
   return (
@@ -97,12 +130,85 @@ function CapacityLine({ state }: { state: CapacityState | undefined }) {
   )
 }
 
+/** The S3 connection form (studio#217): endpoint, credentials, default bucket and role. */
+function S3StorageFields({ form, editing, onChange }: {
+  form: StorageConnectionForm
+  editing: ApiS3StorageConnection | null
+  onChange: (next: Partial<StorageConnectionForm>) => void
+}) {
+  const patchForm = onChange
+  return (
+    <>
+      <div>
+        <label className={labelCls}>Name</label>
+        <input type="text" value={form.name} onChange={(e) => patchForm({ name: e.target.value })} placeholder="Customer clips" className={inputCls} />
+      </div>
+      <div>
+        <label className={labelCls}>Endpoint</label>
+        <input type="text" value={form.endpoint} onChange={(e) => patchForm({ endpoint: e.target.value })} placeholder="https://s3.eu-north-1.amazonaws.com" className={inputCls} />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className={labelCls}>Region</label>
+          <input type="text" value={form.region} onChange={(e) => patchForm({ region: e.target.value })} placeholder="us-east-1" className={inputCls} />
+        </div>
+        <label className="flex items-center gap-2 text-sm text-[--color-text-primary] mt-5">
+          <input type="checkbox" checked={form.useSsl} onChange={(e) => patchForm({ useSsl: e.target.checked })} />
+          Use SSL (https)
+        </label>
+      </div>
+      <div>
+        <label className={labelCls}>Access Key</label>
+        <input type="text" value={form.accessKey} onChange={(e) => patchForm({ accessKey: e.target.value })} autoComplete="off" className={inputCls} />
+      </div>
+      <div>
+        <label className={labelCls}>Secret Key</label>
+        <input
+          type="password"
+          value={form.secretKey}
+          onChange={(e) => patchForm({ secretKey: e.target.value })}
+          autoComplete="new-password"
+          placeholder={editing?.secretKeySet ? 'Secret key set (leave empty to keep it)' : ''}
+          className={inputCls}
+        />
+        {editing?.secretKeySet && (
+          <p className="text-xs text-[--color-text-muted] mt-1">Secret key set. Type a new one only to replace it.</p>
+        )}
+      </div>
+      <div>
+        <label className={labelCls}>Default Bucket</label>
+        <input type="text" value={form.defaultBucket} onChange={(e) => patchForm({ defaultBucket: e.target.value })} placeholder="my-clips" className={inputCls} />
+      </div>
+      <div>
+        <label className={labelCls}>Role</label>
+        <div className="grid grid-cols-3 gap-2">
+          {ROLES.map((r) => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => patchForm({ role: r })}
+              className={`py-2 rounded text-sm border transition-colors ${
+                form.role === r
+                  ? 'bg-[var(--color-accent)] border-[var(--color-accent)] text-white'
+                  : 'bg-[var(--color-surface-2)] border-[var(--color-border-strong)] text-[var(--color-text-muted)] hover:text-orange-500'
+              }`}
+            >
+              {STORAGE_ROLE_LABELS[r]}
+            </button>
+          ))}
+        </div>
+      </div>
+    </>
+  )
+}
+
 /**
  * Setup → Storage (studio#217, OL-21b.1). Lists, creates, edits, tests and
- * deletes storage connections. The secret key is write-only: it lives only in
- * this dialog's state while typed, is sent only when non-empty, and is cleared
- * as soon as the dialog closes or saves. Backend errors are shown inline once
- * (the API calls are `quiet`, so no toast duplicates them).
+ * deletes storage connections of both kinds: S3 and TAMS gateway (OL-83
+ * §8.1). The secret key and the TAMS token are write-only: they live only in
+ * this dialog's state while typed, are sent only when non-empty, and are
+ * dropped as soon as the dialog closes or saves. Backend errors are shown
+ * inline once (the API calls are `quiet`, so no toast duplicates them).
  */
 export function StoragePanel({ editId, onEditOpened }: {
   /** Open this connection's edit dialog once it is loaded (`?edit=<id>`, studio#266). */
@@ -136,12 +242,15 @@ export function StoragePanel({ editId, onEditOpened }: {
     await fetchAll()
     const { connections: loadedConnections, loadError: listError } = useStorageStore.getState()
     if (listError) return
-    for (const c of loadedConnections) loadCapacity(c.id)
+    // Capacity is S3-only: the backend refuses it on a TAMS connection.
+    for (const c of loadedConnections) if (isS3Connection(c)) loadCapacity(c.id)
   }, [fetchAll, loadCapacity])
 
   useEffect(() => { void refresh() }, [refresh])
 
   const [formState, setFormState] = useState<FormState | null>(null)
+  /** "New storage" first asks for the kind (OL-83 §8.1). */
+  const [choosingKind, setChoosingKind] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [untrusted, setUntrusted] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -153,13 +262,22 @@ export function StoragePanel({ editId, onEditOpened }: {
   const [deleting, setDeleting] = useState(false)
 
   function openAdd() {
-    setFormState({ original: null, form: { ...emptyStorageConnectionForm } })
+    setChoosingKind(true)
+  }
+
+  function startAdd(kind: StorageConnectionKind) {
+    setChoosingKind(false)
+    setFormState(kind === 'tams'
+      ? { kind: 'tams', original: null, form: { ...emptyTamsConnectionForm } }
+      : { kind: 's3', original: null, form: { ...emptyStorageConnectionForm } })
     setFormError(null)
     setUntrusted(false)
   }
 
   function openEdit(c: ApiStorageConnection) {
-    setFormState({ original: c, form: formFromConnection(c) })
+    setFormState(isS3Connection(c)
+      ? { kind: 's3', original: c, form: formFromConnection(c) }
+      : { kind: 'tams', original: c, form: formFromTamsConnection(c) })
     setFormError(null)
     setUntrusted(false)
   }
@@ -175,11 +293,39 @@ export function StoragePanel({ editId, onEditOpened }: {
   }
 
   function patchForm(next: Partial<StorageConnectionForm>) {
-    setFormState((s) => (s ? { ...s, form: { ...s.form, ...next } } : s))
+    setFormState((s) => (s?.kind === 's3' ? { ...s, form: { ...s.form, ...next } } : s))
+  }
+
+  function patchTamsForm(next: Partial<TamsConnectionForm>) {
+    setFormState((s) => (s?.kind === 'tams' ? { ...s, form: { ...s.form, ...next } } : s))
+  }
+
+  async function handleSaveTams(state: Extract<FormState, { kind: 'tams' }>) {
+    const { original, form } = state
+    const invalid = validateTamsConnectionForm(form)
+    if (invalid) { setFormError(invalid); return }
+    setSaving(true)
+    setFormError(null)
+    setUntrusted(false)
+    try {
+      if (original) {
+        const patch = buildTamsPatchInput(form, original)
+        if (Object.keys(patch).length > 0) await updateConnection(original.id, patch)
+      } else {
+        await addConnection(buildTamsCreateInput(form))
+      }
+      closeForm()
+    } catch (err) {
+      // Keep the dialog open with the entered values; show the backend message once.
+      setFormError(tamsErrorMessage(err, 'Failed to save the TAMS gateway'))
+      setUntrusted(isUntrustedTamsHostError(err))
+      setSaving(false)
+    }
   }
 
   async function handleSave() {
     if (!formState || saving) return
+    if (formState.kind === 'tams') { await handleSaveTams(formState); return }
     const { original, form } = formState
     const invalid = validateStorageConnectionForm(form, original ?? undefined)
     if (invalid) { setFormError(invalid); return }
@@ -206,19 +352,33 @@ export function StoragePanel({ editId, onEditOpened }: {
   }
 
   function openTest(c: ApiStorageConnection) {
-    setTestState({ connection: c, bucket: c.defaultBucket ?? '', running: false, result: null, error: null })
+    setTestState(isS3Connection(c)
+      ? { kind: 's3', connection: c, bucket: c.defaultBucket ?? '', running: false, result: null, error: null }
+      : { kind: 'tams', connection: c, running: false, result: null, error: null })
+  }
+
+  async function runTamsTest(connection: ApiTamsStorageConnection) {
+    setTestState({ kind: 'tams', connection, running: true, result: null, error: null })
+    try {
+      const result = await storageConnectionsApi.testTams(connection.id)
+      setTestState((s) => (s?.kind === 'tams' && s.connection.id === connection.id ? { ...s, running: false, result } : s))
+    } catch (err) {
+      const message = tamsErrorMessage(err, 'Test failed')
+      setTestState((s) => (s?.kind === 'tams' && s.connection.id === connection.id ? { ...s, running: false, error: message } : s))
+    }
   }
 
   async function runTest() {
     if (!testState || testState.running) return
+    if (testState.kind === 'tams') { await runTamsTest(testState.connection); return }
     const { connection, bucket } = testState
     setTestState({ ...testState, running: true, result: null, error: null })
     try {
       const result = await storageConnectionsApi.test(connection.id, bucket.trim() || undefined)
-      setTestState((s) => (s && s.connection.id === connection.id ? { ...s, running: false, result } : s))
+      setTestState((s) => (s?.kind === 's3' && s.connection.id === connection.id ? { ...s, running: false, result } : s))
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Test failed'
-      setTestState((s) => (s && s.connection.id === connection.id ? { ...s, running: false, error: message } : s))
+      setTestState((s) => (s?.kind === 's3' && s.connection.id === connection.id ? { ...s, running: false, error: message } : s))
     }
   }
 
@@ -238,7 +398,6 @@ export function StoragePanel({ editId, onEditOpened }: {
   }
 
   const editing = formState?.original ?? null
-  const form = formState?.form
 
   return (
     <div className="flex flex-col gap-3">
@@ -263,6 +422,7 @@ export function StoragePanel({ editId, onEditOpened }: {
         {connections.map((c) => (
           <div
             key={c.id}
+            data-testid="storage-connection-row"
             className="flex items-center gap-3 px-3 py-2.5 rounded bg-[--color-surface-3] border border-[--color-border]"
           >
             <div className="flex-1 min-w-0">
@@ -273,14 +433,22 @@ export function StoragePanel({ editId, onEditOpened }: {
                     Instance default · read-only
                   </span>
                 )}
-                <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-[--color-surface-raised] text-[--color-text-muted]">
-                  {STORAGE_ROLE_LABELS[c.role]}
+                <span data-testid="storage-kind" className="text-xs font-mono px-1.5 py-0.5 rounded bg-[--color-surface-raised] text-[--color-text-muted]">
+                  {STORAGE_KIND_LABELS[isS3Connection(c) ? 's3' : 'tams']}
                 </span>
+                {isS3Connection(c) && (
+                  <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-[--color-surface-raised] text-[--color-text-muted]">
+                    {STORAGE_ROLE_LABELS[c.role]}
+                  </span>
+                )}
               </div>
               <span className="text-xs text-[--color-text-muted] font-mono truncate block">
-                {c.endpoint} · bucket {c.defaultBucket ?? '(none)'} · {c.secretKeySet ? 'Secret key set' : 'No secret key'}
+                {isS3Connection(c)
+                  ? `${c.endpoint} · bucket ${c.defaultBucket ?? '(none)'} · ${c.secretKeySet ? 'Secret key set' : 'No secret key'}`
+                  : tamsRowDetail(c)}
               </span>
-              <CapacityLine state={capacity[c.id]} />
+              {/* Capacity (and bucket browsing) are S3-only (OL-83 §8.1). */}
+              {isS3Connection(c) && <CapacityLine state={capacity[c.id]} />}
             </div>
             <Button size="sm" variant="ghost" className="text-white hover:text-orange-500" onClick={() => openTest(c)}>
               Test
@@ -304,16 +472,40 @@ export function StoragePanel({ editId, onEditOpened }: {
         ))}
         {connections.length === 0 && !isLoading && !loadError && (
           <p className="text-sm text-[--color-text-muted] py-4 text-center">
-            No storage connections. Add one to play clips from your own S3-compatible bucket.
+            No storage connections. Add an S3 bucket to play clips and keep recordings, or a TAMS gateway for Replay capture.
           </p>
         )}
       </div>
 
+      {/* New storage: type choice first (OL-83 §8.1) */}
+      {choosingKind && (
+        <Modal open title="New Storage Connection" onClose={() => setChoosingKind(false)} className="max-w-sm">
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-[--color-text-primary]">What kind of storage?</p>
+            <div className="grid grid-cols-2 gap-2">
+              {(['s3', 'tams'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => startAdd(k)}
+                  className="py-3 rounded text-sm border bg-[var(--color-surface-2)] border-[var(--color-border-strong)] text-[var(--color-text-primary)] hover:text-orange-500 hover:border-orange-500 transition-colors"
+                >
+                  {STORAGE_KIND_LABELS[k]}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-[--color-text-muted]">
+              S3: clips and recordings in an S3-compatible bucket. TAMS gateway: Replay capture for Open Replay.
+            </p>
+          </div>
+        </Modal>
+      )}
+
       {/* Add / Edit */}
-      {formState && form && (
+      {formState && (
         <Modal
           open
-          title={editing ? 'Edit Storage Connection' : 'New Storage Connection'}
+          title={`${editing ? 'Edit' : 'New'} ${formState.kind === 'tams' ? 'TAMS Gateway' : 'Storage Connection'}`}
           onClose={closeForm}
           footer={
             <div className="flex justify-end gap-2">
@@ -325,69 +517,23 @@ export function StoragePanel({ editId, onEditOpened }: {
           }
         >
           <div className="flex flex-col gap-3">
-            <div>
-              <label className={labelCls}>Name</label>
-              <input type="text" value={form.name} onChange={(e) => patchForm({ name: e.target.value })} placeholder="Customer clips" className={inputCls} />
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[--color-text-muted]">Type</span>
+              <span data-testid="storage-form-kind" className="font-mono text-[--color-text-primary]">
+                {STORAGE_KIND_LABELS[formState.kind]}{editing ? ' (cannot be changed)' : ''}
+              </span>
             </div>
-            <div>
-              <label className={labelCls}>Endpoint</label>
-              <input type="text" value={form.endpoint} onChange={(e) => patchForm({ endpoint: e.target.value })} placeholder="https://s3.eu-north-1.amazonaws.com" className={inputCls} />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={labelCls}>Region</label>
-                <input type="text" value={form.region} onChange={(e) => patchForm({ region: e.target.value })} placeholder="us-east-1" className={inputCls} />
-              </div>
-              <label className="flex items-center gap-2 text-sm text-[--color-text-primary] mt-5">
-                <input type="checkbox" checked={form.useSsl} onChange={(e) => patchForm({ useSsl: e.target.checked })} />
-                Use SSL (https)
-              </label>
-            </div>
-            <div>
-              <label className={labelCls}>Access Key</label>
-              <input type="text" value={form.accessKey} onChange={(e) => patchForm({ accessKey: e.target.value })} autoComplete="off" className={inputCls} />
-            </div>
-            <div>
-              <label className={labelCls}>Secret Key</label>
-              <input
-                type="password"
-                value={form.secretKey}
-                onChange={(e) => patchForm({ secretKey: e.target.value })}
-                autoComplete="new-password"
-                placeholder={editing?.secretKeySet ? 'Secret key set (leave empty to keep it)' : ''}
-                className={inputCls}
-              />
-              {editing?.secretKeySet && (
-                <p className="text-xs text-[--color-text-muted] mt-1">Secret key set. Type a new one only to replace it.</p>
-              )}
-            </div>
-            <div>
-              <label className={labelCls}>Default Bucket</label>
-              <input type="text" value={form.defaultBucket} onChange={(e) => patchForm({ defaultBucket: e.target.value })} placeholder="my-clips" className={inputCls} />
-            </div>
-            <div>
-              <label className={labelCls}>Role</label>
-              <div className="grid grid-cols-3 gap-2">
-                {ROLES.map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => patchForm({ role: r })}
-                    className={`py-2 rounded text-sm border transition-colors ${
-                      form.role === r
-                        ? 'bg-[var(--color-accent)] border-[var(--color-accent)] text-white'
-                        : 'bg-[var(--color-surface-2)] border-[var(--color-border-strong)] text-[var(--color-text-muted)] hover:text-orange-500'
-                    }`}
-                  >
-                    {STORAGE_ROLE_LABELS[r]}
-                  </button>
-                ))}
-              </div>
-            </div>
+            {formState.kind === 'tams' ? (
+              <TamsStorageFields form={formState.form} editing={formState.original} onChange={patchTamsForm} />
+            ) : (
+              <S3StorageFields form={formState.form} editing={formState.original} onChange={patchForm} />
+            )}
             {formError && <p className="text-xs text-red-400">{formError}</p>}
             {untrusted && (
               <p className="text-xs text-[--color-text-muted]">
-                Studio cannot change this. The server administrator must add the endpoint host to TRUSTED_STORAGE_HOSTS.
+                {formState.kind === 'tams'
+                  ? 'Studio cannot change this. The server administrator must add the gateway host to TRUSTED_TAMS_HOSTS.'
+                  : 'Studio cannot change this. The server administrator must add the endpoint host to TRUSTED_STORAGE_HOSTS.'}
               </p>
             )}
           </div>
@@ -398,6 +544,7 @@ export function StoragePanel({ editId, onEditOpened }: {
       {testState && (
         <Modal open title={`Test ${testState.connection.name}`} onClose={() => setTestState(null)}>
           <div className="flex flex-col gap-3">
+            {testState.kind === 's3' && (
             <div>
               <label className={labelCls}>Bucket</label>
               <input
@@ -408,13 +555,20 @@ export function StoragePanel({ editId, onEditOpened }: {
                 className={inputCls}
               />
             </div>
+            )}
+            {testState.kind === 'tams' && (
+              <p className="text-xs text-[--color-text-muted]">
+                Checks the credential, then calls <code>GET /service</code> on {testState.connection.gatewayUrl}.
+              </p>
+            )}
             <div className="flex justify-end">
               <Button variant="active" onClick={() => void runTest()} disabled={testState.running}>
                 {testState.running ? 'Testing…' : 'Test connection'}
               </Button>
             </div>
             {testState.error && <p className="text-xs text-red-400">{testState.error}</p>}
-            {testState.result && <TestResultView result={testState.result} />}
+            {testState.kind === 's3' && testState.result && <TestResultView result={testState.result} />}
+            {testState.kind === 'tams' && testState.result && <TamsTestResultView result={testState.result} />}
           </div>
         </Modal>
       )}

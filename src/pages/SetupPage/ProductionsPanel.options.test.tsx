@@ -12,8 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import {
-  ApiError, graphicsApi, outputsApi, productionConfigsApi, productionsApi, serverInfoApi, sourcesApi,
-  tamsCaptureApi, tamsConnectionsApi,
+  graphicsApi, outputsApi, productionConfigsApi, productionsApi, serverInfoApi, sourcesApi,
   type ApiProduction, type ProductionSourceAssignment,
 } from '@/lib/api'
 import { useProductionsStore, type Production } from '@/store/productions.store'
@@ -33,9 +32,7 @@ function production(overrides: Partial<Production> = {}): Production {
 
 beforeEach(() => {
   vi.spyOn(productionConfigsApi, 'list').mockResolvedValue([])
-  // Replay capture (OL-81) is covered in ProductionsPanel.capture.test.tsx.
-  vi.spyOn(tamsCaptureApi, 'get').mockRejectedValue(new ApiError('Service unavailable', 503))
-  vi.spyOn(tamsConnectionsApi, 'list').mockResolvedValue([])
+  // The TAMS output slot (OL-83) is covered in ProductionsPanel.tams.test.tsx.
   useSourcesStore.setState({ sources: [CAM] })
   useProductionsStore.setState({ productions: [] })
 })
@@ -43,11 +40,11 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('ProductionOptionsModal footer', () => {
-  it('says only "Record this input", "Replay" and Replay capture can be changed while live, and the toggle stays enabled', () => {
+  it('says only "Record this input" and the TAMS feeds can be changed while live, and the toggle stays enabled', () => {
     render(<ProductionOptionsModal production={production()} onClose={() => {}} />)
     const footer = screen.getByText(LIVE_OPTIONS_FOOTER)
     expect(footer.textContent).toBe(
-      'This production is live. Only “Record this input”, “Replay” and Replay capture can be changed, and they apply from the next activation. Deactivate the production to change anything else.',
+      'This production is live. Only “Record this input” and the TAMS output’s feeds can be changed, and they apply from the next activation. Deactivate the production to change anything else.',
     )
     expect(footer.textContent).toContain('Record this input')
     expect(screen.queryByText('Deactivate this production to make changes.')).toBeNull()

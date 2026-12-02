@@ -162,14 +162,6 @@ export interface ProductionSourceAssignment {
    * `record` turns recording off for that input.
    */
   record?: InputRecordMode
-  /**
-   * Write this input to TAMS for Open Replay (OL-81, open-live
-   * `docs/specs/tams-capture.md` §3.3). Stored only when true; honoured only
-   * while the production's replay capture is enabled. Read at activation.
-   * Toggle it with `productionsApi.setSourceCapture`: `POST .../sources` has
-   * replace semantics, so an assignment sent without `capture` turns it off.
-   */
-  capture?: true
 }
 
 /** `ProductionSourceAssignment.record` values Studio sends (`passthrough` is reserved and refused in v1). */
@@ -211,8 +203,13 @@ export interface ProductionGraphicAssignment {
  * `recording` archives the programme to object storage while the production is
  * active (open-live #41, #534). Its storage target is `connectionId` (absent or
  * `"default"` = the instance's env storage).
+ *
+ * `tams` writes the production's chosen feeds to a TAMS gateway for Open
+ * Replay (OL-82/OL-83, open-live `docs/specs/tams-storage-output.md` §3.2). Its
+ * `connectionId` is a `kind: 'tams'` storage connection; which feeds go to it
+ * is the production assignment's `feeds`.
  */
-export type OutputType = 'mpegtssrt' | 'efpsrt' | 'whep' | 'rtmp' | 'recording'
+export type OutputType = 'mpegtssrt' | 'efpsrt' | 'whep' | 'rtmp' | 'recording' | 'tams'
 
 /**
  * RTMP multi-destination platform presets (open-live epic #319, spec
@@ -337,15 +334,37 @@ export interface ApiOutput {
   status?: OutputStatus
   /**
    * Storage connection of a `recording` output (open-live #520). Absent or
-   * `"default"` means the instance default storage.
+   * `"default"` means the instance default storage. On a `tams` output it is
+   * always present: the `kind: 'tams'` connection it writes to.
    */
   connectionId?: string
+  /** `tams` only: the stored writing settings; an absent field is the instance default. */
+  tams?: TamsOutputSettings
+  /** `tams` only: the settings with every default filled in. */
+  tamsEffective?: TamsEffectiveSettings
+  /** `tams` only: the ADR-015 replay-delay budget for `tamsEffective.segmentMs`. */
+  expectedDelayMs?: TamsDelayRange
+  /** `tams` only, on a `PATCH` response: `next-activation` while a production using it is active. */
+  appliesFrom?: TamsAppliesFrom
   createdAt: string
   updatedAt: string
 }
 
+/**
+ * What a multi-feed output (`tams`) writes for one production (open-live
+ * `docs/specs/tams-storage-output.md` §3.3). Source ids, not mixer inputs: a
+ * ticked source stays ticked when it moves to another pad.
+ */
+export interface OutputFeeds {
+  program: boolean
+  /** Source ids (a `SourceDoc` id or a built-in id such as `Whip`). */
+  sources: string[]
+}
+
 export interface ProductionOutputAssignment {
   outputId: string
+  /** Only on a `tams` assignment, always with the defaults filled in (program on, no sources). */
+  feeds?: OutputFeeds
 }
 
 export interface ApiProduction {
@@ -489,17 +508,6 @@ export const productionsApi = {
       { method: 'PUT', body: JSON.stringify({ record }), quiet: true },
     ),
 
-  /**
-   * Sets or clears `capture` (replay capture to TAMS) on one assignment
-   * without touching the rest of it (OL-81 §3.3). Quiet: the Replay toggle
-   * shows failures inline.
-   */
-  setSourceCapture: (id: string, mixerInput: string, capture: boolean) =>
-    request<SourceCaptureResult>(
-      `/api/v1/productions/${encodeURIComponent(id)}/sources/${encodeURIComponent(mixerInput)}/capture`,
-      { method: 'PUT', body: JSON.stringify({ capture }), quiet: true },
-    ),
-
   unassignSource: (id: string, mixerInput: string) =>
     request<void>(`/api/v1/productions/${encodeURIComponent(id)}/sources/${encodeURIComponent(mixerInput)}`, { method: 'DELETE', silentStatuses: [404] }),
 
@@ -512,11 +520,31 @@ export const productionsApi = {
   unassignGraphic: (id: string, dskInput: string) =>
     request<void>(`/api/v1/productions/${encodeURIComponent(id)}/graphics/${encodeURIComponent(dskInput)}`, { method: 'DELETE' }),
 
-  assignOutput: (id: string, outputId: string) =>
+  /**
+   * `quiet`: the production output slot shows the refusal inline (for example
+   * the `409` "Only one TAMS output can be assigned to a production").
+   */
+  assignOutput: (id: string, outputId: string, opts?: { quiet?: boolean }) =>
     request<ProductionOutputAssignment & { _rev: string }>(`/api/v1/productions/${encodeURIComponent(id)}/outputs`, {
       method: 'POST',
       body: JSON.stringify({ outputId }),
+      quiet: opts?.quiet,
     }),
+
+  /**
+   * Changes the feeds of a `tams` output assignment (OL-82 §3.3); an omitted
+   * field keeps its stored value. Read at activation. Quiet: the feed
+   * checkboxes show a failure inline.
+   */
+  setOutputFeeds: (id: string, outputId: string, feeds: Partial<OutputFeeds>) =>
+    request<OutputFeedsResult>(
+      `/api/v1/productions/${encodeURIComponent(id)}/outputs/${encodeURIComponent(outputId)}`,
+      { method: 'PATCH', body: JSON.stringify({ feeds }), quiet: true },
+    ),
+
+  /** Replay capture status of the production's `tams` output (OL-82 §3.4). Quiet: polled. */
+  tamsStatus: (id: string) =>
+    request<TamsStatusView>(`/api/v1/productions/${encodeURIComponent(id)}/tams-status`, { quiet: true }),
 
   unassignOutput: (id: string, outputId: string) =>
     request<void>(`/api/v1/productions/${encodeURIComponent(id)}/outputs/${encodeURIComponent(outputId)}`, { method: 'DELETE' }),
@@ -912,21 +940,31 @@ export const graphicsApi = {
     request<void>(`/api/v1/graphics/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 }
 
-/** `POST /api/v1/outputs` body. `connectionId` is valid on a `recording` output only. */
+/**
+ * `POST /api/v1/outputs` body. `connectionId` is valid on a `recording` output
+ * and required on a `tams` one; `tams` only on a `tams` output (an absent
+ * field there is the instance default).
+ */
 export interface OutputCreateInput {
   name: string
   outputType: OutputType
   url?: string
   rtmp?: RtmpDestinationInput
   connectionId?: string
+  tams?: TamsOutputSettings
 }
 
-/** `PATCH /api/v1/outputs/:id` body. `connectionId` re-points a `recording` output. */
+/**
+ * `PATCH /api/v1/outputs/:id` body. `connectionId` re-points a `recording` or
+ * `tams` output. `tams`: an omitted field keeps, `null` returns it to the
+ * instance default.
+ */
 export interface OutputPatchInput {
   name?: string
   url?: string
   rtmp?: RtmpDestinationInput
   connectionId?: string
+  tams?: TamsOutputSettingsPatch
 }
 
 export const outputsApi = {
@@ -953,6 +991,13 @@ export const outputsApi = {
     request<void>(`/api/v1/outputs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   /**
+   * Instance defaults, allowed ranges and Strom capability for a `tams` output
+   * form (OL-82 §3.2). Quiet: the Outputs dialog falls back to no placeholders.
+   */
+  tamsDefaults: () =>
+    request<TamsDefaultsView>('/api/v1/outputs/tams-defaults', { quiet: true }),
+
+  /**
    * Set an RTMP output's stream key and nothing else (the PATCH keeps the
    * platform and ingest URL when `rtmp` carries only `streamKey`). Used after a
    * config restore (studio#266). 409 while the output is live.
@@ -973,13 +1018,19 @@ export type StorageConnectionRole = 'clip' | 'recording' | 'both'
 /** Id of the synthetic, read-only env-derived connection. */
 export const DEFAULT_STORAGE_CONNECTION_ID = 'default'
 
+/** What a storage connection is (OL-82 §3.1). Immutable after create. */
+export type StorageConnectionKind = 's3' | 'tams'
+
 /**
- * A storage connection as returned by `GET /api/v1/storage-connections`. The
- * secret key is write-only and NEVER returned; only `secretKeySet` is echoed.
- * The synthetic `default` entry carries `isDefault: true` and null timestamps.
+ * An S3 storage connection as returned by `GET /api/v1/storage-connections`.
+ * The secret key is write-only and NEVER returned; only `secretKeySet` is
+ * echoed. The synthetic `default` entry carries `isDefault: true` and null
+ * timestamps. `kind` is always `s3` in a response; it is optional here because
+ * the backend reads an absent `kind` as `s3` too.
  */
-export interface ApiStorageConnection {
+export interface ApiS3StorageConnection {
   id: string
+  kind?: 's3'
   name: string
   endpoint: string
   region: string
@@ -993,8 +1044,46 @@ export interface ApiStorageConnection {
   updatedAt: string | null
 }
 
-/** `POST` body. `secretKey` is write-only: sent once, encrypted server-side. */
+/** `osc`: open-live mints an OSC service access token; `static`: an optional bearer token. */
+export type TamsAuthMode = 'osc' | 'static'
+
+/**
+ * A TAMS gateway storage connection (OL-82 §3.1). The token is write-only:
+ * no response carries it, only `tokenSet`. Has no role, endpoint or bucket.
+ */
+export interface ApiTamsStorageConnection {
+  id: string
+  kind: 'tams'
+  name: string
+  /** Normalised gateway base URL (no trailing slash). Not secret. */
+  gatewayUrl: string
+  authMode: TamsAuthMode
+  /** True when `authMode` was set explicitly rather than detected from the URL. */
+  modeOverridden: boolean
+  /** `osc` only. */
+  oscServiceId?: string
+  tokenSet: boolean
+  /** Never set on a `tams` connection; present so `c.isDefault` reads on the union. */
+  isDefault?: undefined
+  createdAt: string | null
+  updatedAt: string | null
+}
+
+/** Any storage connection, discriminated by `kind` (absent = `s3`). */
+export type ApiStorageConnection = ApiS3StorageConnection | ApiTamsStorageConnection
+
+/** True for an S3 connection (including the synthetic `default` and a kind-less one). */
+export function isS3Connection(c: ApiStorageConnection): c is ApiS3StorageConnection {
+  return c.kind !== 'tams'
+}
+
+export function isTamsConnection(c: ApiStorageConnection): c is ApiTamsStorageConnection {
+  return c.kind === 'tams'
+}
+
+/** `POST` body of an S3 connection. `secretKey` is write-only: sent once, encrypted server-side. */
 export interface StorageConnectionCreateInput {
+  kind?: 's3'
   name: string
   endpoint: string
   accessKey: string
@@ -1005,8 +1094,37 @@ export interface StorageConnectionCreateInput {
   role?: StorageConnectionRole
 }
 
-/** `PATCH` body. Omitting `secretKey` keeps the stored secret. */
+/** `PATCH` body of an S3 connection. Omitting `secretKey` keeps the stored secret. */
 export type StorageConnectionPatchInput = Partial<StorageConnectionCreateInput>
+
+/** `POST` body of a TAMS connection. `authMode` omitted = detected from the URL host by the backend. */
+export interface TamsStorageCreateInput {
+  kind: 'tams'
+  name: string
+  gatewayUrl: string
+  authMode?: TamsAuthMode
+  /** `osc` only. */
+  oscServiceId?: string
+  /** `static` only; write-only. */
+  token?: string
+}
+
+/** `PATCH` body of a TAMS connection: any subset. `token: null` clears the stored token. */
+export interface TamsStoragePatchInput {
+  name?: string
+  gatewayUrl?: string
+  authMode?: TamsAuthMode
+  oscServiceId?: string
+  token?: string | null
+}
+
+/** Stage at which a TAMS `POST /:id/test` stopped. */
+export type TamsTestStage = 'credential' | 'connect' | 'auth' | 'response'
+
+/** TAMS `POST /:id/test` result (always HTTP 200). */
+export type TamsConnectionTestResult =
+  | { ok: true; stage: 'done'; latencyMs: number; gateway: { eventStreamMechanisms: string[] } }
+  | { ok: false; stage: TamsTestStage; error: string }
 
 /** Structured probe result of `POST /:id/test` (always HTTP 200). */
 export interface StorageConnectionTestResult {
@@ -1086,20 +1204,24 @@ export interface StorageListQuery {
 // they are `quiet` (no global toast) and the message is shown exactly once.
 export const storageConnectionsApi = {
   // Quiet: the Storage tab and the clip picker show a failed load inline.
-  list: () =>
-    request<ApiStorageConnection[]>('/api/v1/storage-connections', { quiet: true }),
+  // `kind` filters server-side (the `default` entry counts as `s3`).
+  list: (kind?: StorageConnectionKind) =>
+    request<ApiStorageConnection[]>(
+      kind ? `/api/v1/storage-connections?kind=${kind}` : '/api/v1/storage-connections',
+      { quiet: true },
+    ),
 
   get: (id: string) =>
     request<ApiStorageConnection>(`/api/v1/storage-connections/${encodeURIComponent(id)}`),
 
-  create: (body: StorageConnectionCreateInput) =>
+  create: (body: StorageConnectionCreateInput | TamsStorageCreateInput) =>
     request<ApiStorageConnection>('/api/v1/storage-connections', {
       method: 'POST',
       body: JSON.stringify(body),
       quiet: true,
     }),
 
-  update: (id: string, body: StorageConnectionPatchInput) =>
+  update: (id: string, body: StorageConnectionPatchInput | TamsStoragePatchInput) =>
     request<ApiStorageConnection>(`/api/v1/storage-connections/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
@@ -1118,6 +1240,14 @@ export const storageConnectionsApi = {
     request<StorageConnectionTestResult>(`/api/v1/storage-connections/${encodeURIComponent(id)}/test`, {
       method: 'POST',
       body: JSON.stringify({ from: 'open-live', ...(bucket ? { bucket } : {}) }),
+      quiet: true,
+    }),
+
+  /** Probe of a TAMS connection: credential, then `GET <gatewayUrl>/service`. The body must be empty. */
+  testTams: (id: string) =>
+    request<TamsConnectionTestResult>(`/api/v1/storage-connections/${encodeURIComponent(id)}/test`, {
+      method: 'POST',
+      body: JSON.stringify({}),
       quiet: true,
     }),
 
@@ -1237,117 +1367,83 @@ export const intercomConnectionApi = {
     }),
 }
 
-// --------------- TAMS connections (open-live #645 / PR #650, OL-81; studio#271) ---------------
-// Shapes mirror open-live `src/routes/tams-connections.ts` and
-// `src/lib/tams-connection.ts` (spec `docs/specs/tams-capture.md` §3.1). A
-// `static` connection's token is write-only: no response carries it, only
-// `tokenSet`.
+// ─── TAMS output and replay capture status (OL-82/OL-83) ─────────────────────
+// Shapes mirror open-live `src/routes/outputs.ts` (`toTamsApi`,
+// `GET /outputs/tams-defaults`), `src/routes/tams-status.ts` and
+// `src/lib/tams-capture.ts` on main; spec `docs/specs/tams-storage-output.md`
+// §3.2 to §3.4.
 
-/** `osc`: open-live mints an OSC service access token; `static`: an optional bearer token. */
-export type TamsAuthMode = 'osc' | 'static'
+export type TamsContainer = 'mpegts' | 'mp4'
 
-/** Resource view of one TAMS connection. */
-export interface ApiTamsConnection {
-  id: string
-  name: string
-  /** Normalised gateway base URL (no trailing slash). Not secret. */
-  gatewayUrl: string
-  authMode: TamsAuthMode
-  /** True when `authMode` was set explicitly rather than detected from the URL. */
-  modeOverridden: boolean
-  /** `osc` only. */
-  oscServiceId?: string
-  tokenSet: boolean
-  createdAt: string
-  updatedAt: string
-  /** Only on a `PATCH` response, when a production using it is active. */
-  appliesFrom?: 'next-activation'
+/** `OutputDoc.tams`: what is stored; an absent field is the instance default. */
+export interface TamsOutputSettings {
+  segmentMs?: number
+  /** 0 = keep everything; else 30 to 2 592 000 s (rolling buffer). */
+  retentionS?: number
+  container?: TamsContainer
+  videoBitrateKbps?: number
 }
 
-/** `POST` body. `authMode` omitted = detected from the URL host by the backend. */
-export interface TamsConnectionCreateInput {
-  name: string
-  gatewayUrl: string
-  authMode?: TamsAuthMode
-  /** `osc` only. */
-  oscServiceId?: string
-  /** `static` only; write-only. */
-  token?: string
+/** `PATCH` form of {@link TamsOutputSettings}: `null` returns a field to the instance default. */
+export type TamsOutputSettingsPatch = { [K in keyof TamsOutputSettings]?: TamsOutputSettings[K] | null }
+
+/** {@link TamsOutputSettings} with every default filled in. */
+export interface TamsEffectiveSettings {
+  segmentMs: number
+  retentionS: number
+  container: TamsContainer
+  videoBitrateKbps: number
 }
 
-/** `PATCH` body: any subset. `token: null` clears the stored token. */
-export interface TamsConnectionPatchInput {
-  name?: string
-  gatewayUrl?: string
-  authMode?: TamsAuthMode
-  oscServiceId?: string
-  token?: string | null
+export interface TamsDelayRange {
+  low: number
+  high: number
 }
 
-/** Stage at which `POST /:id/test` stopped. */
-export type TamsTestStage = 'credential' | 'connect' | 'auth' | 'response'
+export type TamsAppliesFrom = 'now' | 'next-activation'
 
-/** `POST /:id/test` result (HTTP 200 for any probe that ran). */
-export type TamsConnectionTestResult =
-  | { ok: true; stage: 'done'; latencyMs: number; gateway: { eventStreamMechanisms: string[] } }
-  | { ok: false; stage: TamsTestStage; error: string }
-
-/** 409 body of `DELETE` while productions still reference the connection. */
-export interface TamsConnectionInUse {
-  error: string
-  statusCode: 409
-  productionIds: string[]
+/** Whether this Strom can capture to TAMS (`builtin.tams_output` with `tams_key`). */
+export interface TamsCapability {
+  state: 'ok' | 'missing' | 'unknown'
+  reason?: string | null
 }
 
-// All calls are `quiet`: the Setup TAMS tab shows every error inline once.
-export const tamsConnectionsApi = {
-  list: async () =>
-    (await request<{ connections: ApiTamsConnection[] }>('/api/v1/tams-connections', { quiet: true })).connections,
-
-  get: (id: string) =>
-    request<ApiTamsConnection>(`/api/v1/tams-connections/${encodeURIComponent(id)}`, { quiet: true }),
-
-  create: (body: TamsConnectionCreateInput) =>
-    request<ApiTamsConnection>('/api/v1/tams-connections', {
-      method: 'POST',
-      body: JSON.stringify(body),
-      quiet: true,
-    }),
-
-  update: (id: string, body: TamsConnectionPatchInput) =>
-    request<ApiTamsConnection>(`/api/v1/tams-connections/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-      quiet: true,
-    }),
-
-  remove: (id: string) =>
-    request<void>(`/api/v1/tams-connections/${encodeURIComponent(id)}`, { method: 'DELETE', quiet: true }),
-
-  test: (id: string) =>
-    request<TamsConnectionTestResult>(`/api/v1/tams-connections/${encodeURIComponent(id)}/test`, {
-      method: 'POST',
-      quiet: true,
-    }),
+/** `GET /api/v1/outputs/tams-defaults`. */
+export interface TamsDefaultsView {
+  defaults: {
+    segmentMs: number
+    retentionS: number
+    container: TamsContainer
+    videoBitrateKbps: number
+    /** At most this many sources are captured per production. */
+    maxInputs: number
+  }
+  ranges: {
+    segmentMs: [number, number]
+    retentionS: [number, number]
+    videoBitrateKbps: [number, number]
+  }
+  capability: TamsCapability
 }
 
-// --------------- Replay capture to TAMS (open-live #646 / #648, OL-81; studio#272) ---------------
-// Shapes mirror open-live `docs/openapi.yaml` (`TamsCaptureView`,
-// `TamsCaptureSettingsInput`, `SourceCaptureResult`) and spec
-// `docs/specs/tams-capture.md` §3.2 / §3.3.
+/** `PATCH /api/v1/productions/:id/outputs/:outputId` response. */
+export interface OutputFeedsResult {
+  outputId: string
+  feeds: OutputFeeds
+  appliesFrom: TamsAppliesFrom
+}
 
 /** `off` | `unavailable` (asked for, not built) | `capturing` (every flow writing) | `degraded`. */
 export type TamsCaptureState = 'off' | 'unavailable' | 'capturing' | 'degraded'
 
-export type TamsCaptureContainer = 'mpegts' | 'mp4'
-
-/** Per captured flow (§3.2). */
+/** Per captured flow. */
 export type TamsCaptureFlowState = 'starting' | 'writing' | 'stalled' | 'error'
 
 export interface TamsCaptureFlowStatus {
   role: 'pgm' | 'iso'
+  /** Source id of an `iso` flow; null for `pgm`. */
   sourceId: string | null
-  /** Stored assignment key of an `iso` flow; null for `pgm`. */
+  /** Pad an `iso` flow is captured through; null for `pgm`. */
   mixerInput: string | null
   tamsKey: string
   label: string
@@ -1359,77 +1455,23 @@ export interface TamsCaptureFlowStatus {
   lastError: string | null
 }
 
-/** Stored settings with every absent field filled from the instance defaults. */
-export interface TamsCaptureSettings {
-  enabled: boolean
-  connectionId: string | null
-  program: boolean
-  segmentMs: number
-  retentionS: number
-  container: TamsCaptureContainer
-  videoBitrateKbps: number
-}
-
-/** `GET /api/v1/productions/:id/tams-capture` (§3.2). */
-export interface TamsCaptureView {
-  settings: TamsCaptureSettings
-  defaults: { segmentMs?: number; retentionS?: number; videoBitrateKbps?: number; maxInputs?: number }
-  expectedDelayMs: { low?: number; high?: number }
-  capability: { state: 'ok' | 'missing' | 'unknown'; reason?: string }
+/** `GET /api/v1/productions/:id/tams-status` (OL-82 §3.4). */
+export interface TamsStatusView {
+  /** Null (with `feeds` and `settings`) when no `tams` output is assigned. */
+  outputId: string | null
+  feeds: OutputFeeds | null
+  settings: (TamsEffectiveSettings & { connectionId: string | null }) | null
+  defaults: { segmentMs: number; retentionS: number; videoBitrateKbps: number; maxInputs: number }
+  expectedDelayMs: TamsDelayRange
+  capability: TamsCapability
   status: {
     state: TamsCaptureState
     reason: string | null
     segmentMs: number | null
     connectionId: string | null
+    outputId: string | null
     flows: TamsCaptureFlowStatus[]
   }
-  /** Only on a `PUT` response: `now` when the production is not live. */
-  appliesFrom?: 'now' | 'next-activation'
-}
-
-/**
- * `PUT` body. All fields but `enabled` are optional: omitted keeps the stored
- * value, `null` returns it to the instance default.
- */
-export interface TamsCaptureSettingsInput {
-  enabled: boolean
-  connectionId?: string | null
-  program?: boolean | null
-  segmentMs?: number | null
-  retentionS?: number | null
-  container?: TamsCaptureContainer | null
-  videoBitrateKbps?: number | null
-}
-
-/** Response of `PUT /api/v1/productions/:id/sources/:mixerInput/capture` (§3.3). */
-export interface SourceCaptureResult {
-  mixerInput: string
-  sourceId: string
-  capture: boolean
-  appliesFrom: 'next-activation'
-  /** Whether the running activation captures this input. */
-  currentlyCapturing: boolean
-  /** The production's `tamsCapture.enabled`. */
-  captureEnabled: boolean
-  /** The mixer input that captures this source after de-duplication; null when none is flagged. */
-  capturedVia: string | null
-  _rev: string
-}
-
-// All calls are `quiet`: the Replay capture panel shows every error inline.
-export const tamsCaptureApi = {
-  get: (productionId: string) =>
-    request<TamsCaptureView>(`/api/v1/productions/${encodeURIComponent(productionId)}/tams-capture`, { quiet: true }),
-
-  put: (productionId: string, body: TamsCaptureSettingsInput) =>
-    request<TamsCaptureView>(`/api/v1/productions/${encodeURIComponent(productionId)}/tams-capture`, {
-      method: 'PUT',
-      body: JSON.stringify(body),
-      quiet: true,
-    }),
-
-  remove: (productionId: string) =>
-    request<void>(`/api/v1/productions/${encodeURIComponent(productionId)}/tams-capture`, { method: 'DELETE', quiet: true }),
 }
 
 // ─── Recordings (open-live #42, #534, #550; studio#220, #229) ─────────────────

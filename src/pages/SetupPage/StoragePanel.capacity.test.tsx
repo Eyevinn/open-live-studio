@@ -10,7 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import type { ApiStorageCapacity, ApiStorageConnection } from '@/lib/api'
+import type { ApiS3StorageConnection, ApiStorageCapacity } from '@/lib/api'
 import {
   CAPACITY_FORBIDDEN_TEXT,
   CAPACITY_LOADING_TEXT,
@@ -22,7 +22,7 @@ import { StoragePanel } from './StoragePanel'
 
 const CHECKED_AT = '2026-11-02T10:00:00.000Z'
 
-function makeConnection(overrides: Partial<ApiStorageConnection> = {}): ApiStorageConnection {
+function makeConnection(overrides: Partial<ApiS3StorageConnection> = {}): ApiS3StorageConnection {
   return {
     id: 'stconn-1',
     name: 'Venue MinIO',
@@ -61,7 +61,7 @@ interface Reply {
   body?: unknown
 }
 
-let listed: ApiStorageConnection[] = []
+let listed: ApiS3StorageConnection[] = []
 let listReplies: Reply[] = []
 /** Capacity reply per connection id; a function is called per request. */
 let capacityReplies: Record<string, Reply | (() => Reply | Promise<Reply>)> = {}
@@ -93,7 +93,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Pr
   const one = path.match(/^\/api\/v1\/storage-connections\/([^/]+)$/)
   if (one && method === 'PATCH') {
     const id = decodeURIComponent(one[1]!)
-    const patch = JSON.parse(String(init?.body ?? '{}')) as Partial<ApiStorageConnection>
+    const patch = JSON.parse(String(init?.body ?? '{}')) as Partial<ApiS3StorageConnection>
     listed = listed.map((c) => (c.id === id ? { ...c, ...patch } : c))
     return json(200, listed.find((c) => c.id === id))
   }

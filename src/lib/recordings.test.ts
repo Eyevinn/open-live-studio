@@ -9,7 +9,7 @@ const upsertToastByTag = vi.fn()
 vi.mock('../store/toast.store', () => ({ useToastStore: { getState: () => ({ upsertToastByTag }) } }))
 vi.mock('../hooks/useConnectionCheck', () => ({ isInitialCheckDone: () => true }))
 
-import { ApiError, recordingsApi, type ApiRecording, type ApiStorageConnection } from './api'
+import { ApiError, recordingsApi, type ApiRecording, type ApiS3StorageConnection } from './api'
 import {
   RECORDINGS_EMPTY_MESSAGE,
   buildRecordingRows,
@@ -52,7 +52,7 @@ function rec(overrides: Partial<ApiRecording> = {}): ApiRecording {
   }
 }
 
-function conn(overrides: Partial<ApiStorageConnection> = {}): ApiStorageConnection {
+function conn(overrides: Partial<ApiS3StorageConnection> = {}): ApiS3StorageConnection {
   return {
     id: 'stconn-1',
     name: 'Customer archive',

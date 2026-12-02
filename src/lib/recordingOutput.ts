@@ -5,8 +5,8 @@
 // Storage selection is a string: '' is the instance default (the synthetic
 // `default` connection, MINIO_* env) and serializes to NO `connectionId` on
 // create, exactly like the clip picker. Any other value is a stored connection id.
-import type { ApiOutput, ApiStorageConnection, OutputCreateInput, OutputPatchInput } from '@/lib/api'
-import { ApiError, DEFAULT_STORAGE_CONNECTION_ID } from '@/lib/api'
+import type { ApiOutput, ApiS3StorageConnection, ApiStorageConnection, OutputCreateInput, OutputPatchInput } from '@/lib/api'
+import { ApiError, DEFAULT_STORAGE_CONNECTION_ID, isS3Connection } from '@/lib/api'
 
 /** Help line on a production's Recording slot (studio#216 item 16). */
 export const RECORDING_SLOT_HELP =
@@ -27,9 +27,15 @@ export function storageSelection(connectionId: string | undefined): string {
   return !connectionId || connectionId === DEFAULT_STORAGE_CONNECTION_ID ? '' : connectionId
 }
 
-/** Stored connections offered for recordings: role `recording` or `both` (not `default`). */
-export function recordingPickerConnections(all: ApiStorageConnection[]): ApiStorageConnection[] {
-  return all.filter((c) => c.id !== DEFAULT_STORAGE_CONNECTION_ID && (c.role === 'recording' || c.role === 'both'))
+/**
+ * Stored connections offered for recordings: `kind: 's3'` with role
+ * `recording` or `both` (not `default`). A TAMS gateway is never offered
+ * (OL-82 §3.1: the backend refuses it for a recording).
+ */
+export function recordingPickerConnections(all: ApiStorageConnection[]): ApiS3StorageConnection[] {
+  return all
+    .filter(isS3Connection)
+    .filter((c) => c.id !== DEFAULT_STORAGE_CONNECTION_ID && (c.role === 'recording' || c.role === 'both'))
 }
 
 export interface StorageOption {

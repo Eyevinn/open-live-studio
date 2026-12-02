@@ -5,6 +5,7 @@
 import {
   ApiError,
   DEFAULT_STORAGE_CONNECTION_ID,
+  isS3Connection,
   type ApiStorageConnection,
   type StorageFolder,
   type StorageListPage,
@@ -25,7 +26,8 @@ export function browseConnectionId(pickerValue: string): string {
  * always the case for the synthetic `default` entry, or an unknown connection).
  */
 export function initialBrowseBucket(connection: ApiStorageConnection | undefined): string | null {
-  return connection?.defaultBucket?.trim() || null
+  if (!connection || !isS3Connection(connection)) return null
+  return connection.defaultBucket?.trim() || null
 }
 
 export interface BreadcrumbItem {

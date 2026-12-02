@@ -351,7 +351,8 @@ export interface PendingSecret {
 export interface LiveItems {
   sources: ReadonlyArray<{ id: string; address?: string; auth?: { header?: { valueSet?: boolean } } }>
   outputs: ReadonlyArray<{ id: string; url?: string; rtmp?: { streamKeySet: boolean } }>
-  storage: ReadonlyArray<{ id: string; secretKeySet: boolean }>
+  /** S3 connections carry `secretKeySet`; TAMS gateways `tokenSet` (OL-82 §3.1). */
+  storage: ReadonlyArray<{ id: string; secretKeySet?: boolean; tokenSet?: boolean }>
   intercom?: { tokenSet: boolean; whipKeySet: boolean } | null
 }
 
@@ -381,7 +382,9 @@ export function secretIsSet(kind: ConfigItemKind, id: string, field: string, liv
     case 'storage': {
       const c = live.storage.find((x) => x.id === id)
       if (!c) return null
-      return field === 'secretKey' ? c.secretKeySet : null
+      if (field === 'secretKey') return c.secretKeySet === true
+      if (field === 'token') return c.tokenSet === true
+      return null
     }
     case 'intercom': {
       if (!live.intercom) return null
