@@ -78,8 +78,11 @@ export function TamsFeedsField({ productionId, outputId, feeds, assignments, sou
     s.productions.find((p) => p.id === productionId)?.outputAssignments.find((a) => a.outputId === outputId)?.feeds)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const current = storedFeeds ?? feeds ?? DEFAULT_FEEDS
+  const stored = storedFeeds ?? feeds ?? DEFAULT_FEEDS
   const options = feedSourceOptions(assignments, sourceName, padLabel)
+  // Defensive: never send or count a source id that is no longer on a pad.
+  const assignedIds = new Set(assignments.map((a) => a.sourceId))
+  const current = { ...stored, sources: stored.sources.filter((id) => assignedIds.has(id)) }
   const capReached = maxInputs !== undefined && current.sources.length >= maxInputs
   const flows = status?.outputId === outputId ? status.status.flows : undefined
   const tags = captureTags(productionId)

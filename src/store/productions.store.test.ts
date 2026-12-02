@@ -19,6 +19,7 @@ vi.mock('@/lib/api', () => ({
     unassignGraphic: vi.fn(),
     assignOutput: vi.fn(),
     unassignOutput: vi.fn(),
+    setOutputFeeds: vi.fn(),
   },
 }))
 
@@ -290,5 +291,49 @@ describe('setSourceRecord (OL-32, studio#233)', () => {
     await expect(useProductionsStore.getState().setSourceRecord('p1', 'video_in_1', 'transcode')).rejects.toThrow('409')
     const a = useProductionsStore.getState().productions[0]!.sources.find((s) => s.mixerInput === 'video_in_1')!
     expect(a.record).toBeUndefined()
+  })
+})
+
+describe('feeds.sources pruning on source changes (open-live withSourcesPruned)', () => {
+  const api = vi.mocked(productionsApi)
+  const assignment = (outputId: string, sources: string[]) => ({ outputId, feeds: { program: true, sources } })
+
+  beforeEach(() => {
+    useProductionsStore.setState({
+      productions: [makeProduction({
+        sources: [{ sourceId: 'src-a', mixerInput: 'video_in_0' }, { sourceId: 'src-c', mixerInput: 'video_in_1' }],
+        outputAssignments: [assignment('o1', ['src-a', 'src-c'])],
+      })],
+    })
+  })
+
+  it('drops a feed source that a pad swap takes off its last pad', async () => {
+    api.assignSource.mockResolvedValueOnce(undefined as never)
+    await useProductionsStore.getState().assignSource('p1', { sourceId: 'src-b', mixerInput: 'video_in_0' })
+    expect(useProductionsStore.getState().productions[0]!.outputAssignments[0]!.feeds?.sources).toEqual(['src-c'])
+  })
+
+  it('keeps a feed source that is still on another pad', async () => {
+    api.assignSource.mockResolvedValueOnce(undefined as never)
+    await useProductionsStore.getState().assignSource('p1', { sourceId: 'src-b', mixerInput: 'video_in_0' })
+    await useProductionsStore.getState().assignSource('p1', { sourceId: 'src-c', mixerInput: 'video_in_2' })
+    api.unassignSource.mockResolvedValueOnce(undefined as never)
+    await useProductionsStore.getState().unassignSource('p1', 'video_in_1')
+    expect(useProductionsStore.getState().productions[0]!.outputAssignments[0]!.feeds?.sources).toEqual(['src-c'])
+  })
+
+  it('drops a feed source when its pad is unassigned', async () => {
+    api.unassignSource.mockResolvedValueOnce(undefined as never)
+    await useProductionsStore.getState().unassignSource('p1', 'video_in_0')
+    expect(useProductionsStore.getState().productions[0]!.outputAssignments[0]!.feeds?.sources).toEqual(['src-c'])
+  })
+
+  it('a later feeds PATCH after a pad swap carries no stale id', async () => {
+    api.assignSource.mockResolvedValueOnce(undefined as never)
+    api.setOutputFeeds.mockResolvedValueOnce({ outputId: 'o1', feeds: { program: true, sources: ['src-c', 'src-b'] }, appliesFrom: 'next-activation' } as never)
+    await useProductionsStore.getState().assignSource('p1', { sourceId: 'src-b', mixerInput: 'video_in_0' })
+    const cur = useProductionsStore.getState().productions[0]!.outputAssignments[0]!.feeds!
+    await useProductionsStore.getState().setOutputFeeds('p1', 'o1', { sources: [...cur.sources, 'src-b'] })
+    expect(api.setOutputFeeds).toHaveBeenCalledWith('p1', 'o1', { sources: ['src-c', 'src-b'] })
   })
 })

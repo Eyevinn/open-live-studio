@@ -110,6 +110,18 @@ function fromApi(p: ApiProduction): Production {
   }
 }
 
+/**
+ * Mirrors the backend's `withSourcesPruned` (open-live `lib/output-feeds.ts`):
+ * every `feeds.sources` id no longer on any pad leaves the list, so a later
+ * feeds PATCH is not built from a stale id (the backend answers 400 for it).
+ */
+function pruneFeedSources(prod: Pick<Production, 'sources' | 'outputAssignments'>): void {
+  const assigned = new Set(prod.sources.map((s) => s.sourceId))
+  for (const a of prod.outputAssignments) {
+    if (a.feeds) a.feeds.sources = a.feeds.sources.filter((id) => assigned.has(id))
+  }
+}
+
 export const useProductionsStore = create<ProductionsState & ProductionsActions>()(
   devtools(
     immer((set, get) => ({
@@ -261,6 +273,7 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
           } else {
             prod.sources.push(assignment)
           }
+          pruneFeedSources(prod)
         })
       },
 
@@ -268,7 +281,9 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
         await productionsApi.unassignSource(id, mixerInput)
         set((state) => {
           const prod = state.productions.find((p) => p.id === id)
-          if (prod) prod.sources = prod.sources.filter((s) => s.mixerInput !== mixerInput)
+          if (!prod) return
+          prod.sources = prod.sources.filter((s) => s.mixerInput !== mixerInput)
+          pruneFeedSources(prod)
         })
       },
 
