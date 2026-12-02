@@ -28,6 +28,7 @@ import {
   replaceBlockedReason,
   resolutionChoices,
   secretIsSet,
+  secretLabel,
   type ConfigImportApplyResult,
   type ConfigImportPlan,
   type PlanItem,
@@ -188,6 +189,15 @@ describe('secrets', () => {
     expect(editLink('gateway', 'g1')).toBe('/setup?tab=gateways')
   })
 
+  it('names a storage token as the TAMS gateway token, set in its edit dialog (OL-83 §8.6)', () => {
+    expect(secretLabel('token', 'storage')).toBe('TAMS gateway token')
+    expect(secretLabel('token', 'gateway')).toBe('gateway token')
+    expect(secretLabel('token')).toBe('gateway token')
+    expect(secretLabel('secretKey', 'storage')).toBe('secret key')
+    expect(canEnterNow('storage', 'token')).toBe(false)
+    expect(canRunWithout('storage', 'token')).toBe(false)
+  })
+
   it('reads the live markers', () => {
     const live = {
       sources: [
@@ -254,6 +264,21 @@ describe('productionMissingSecrets', () => {
     expect(missingSecretsMessage(missing)).toBe('Set before going live: Cam 1 (SRT passphrase); Archive (secret key); YouTube (stream key).')
   })
 
+  it("counts a tams output's TAMS gateway as used, and names its token", () => {
+    const tamsProd = { sources: [], outputAssignments: [{ outputId: 'out-tams' }] }
+    const tamsLive = {
+      sources: [],
+      outputs: [{ id: 'out-tams', name: 'Replay', outputType: 'tams', connectionId: 'c-tams' }],
+      storage: [{ id: 'c-tams', tokenSet: false }],
+    }
+    const pending = [{ kind: 'storage' as const, id: 'c-tams', name: 'Replay gateway', fields: ['token'] }]
+    const missing = productionMissingSecrets(tamsProd, pending, tamsLive)
+    expect(missing).toEqual([{ kind: 'storage', id: 'c-tams', name: 'Replay gateway', fields: ['token'] }])
+    expect(missingSecretsMessage(missing)).toBe('Set before going live: Replay gateway (TAMS gateway token).')
+    const tokenSet = { ...tamsLive, storage: [{ id: 'c-tams', tokenSet: true }] }
+    expect(productionMissingSecrets(tamsProd, pending, tokenSet)).toEqual([])
+  })
+
   it('is empty once the markers say the secrets are set', () => {
     const pending = [{ kind: 'output' as const, id: 'out-yt', name: 'YouTube', fields: ['rtmp.streamKey'] }]
     const setLive = { ...live, outputs: outputs.map((o) => (o.id === 'out-yt' ? { ...o, rtmp: { streamKeySet: true } } : o)) }
@@ -264,8 +289,16 @@ describe('productionMissingSecrets', () => {
 describe('error messages', () => {
   it('passes the server reason for a refused file through (newer version, not a config file)', () => {
     const msg = 'This file has schemaVersion 2, but this server reads schemaVersion 1 and older. Update Open Live to import it.'
-    expect(planErrorMessage(new ApiError(msg, 400))).toBe(`This file can't be restored: ${msg}`)
+    expect(planErrorMessage(new ApiError(msg, 400))).toBe(msg)
+    expect(planErrorMessage(new ApiError('Invalid config file: kind must be "io" or "production"', 400)))
+      .toBe('This file can\'t be restored: Invalid config file: kind must be "io" or "production".')
     expect(planErrorMessage(new ApiError('Database unavailable', 503))).toMatch(/Nothing was changed/)
+  })
+
+  it("shows the server's 400 for an OL-81 TAMS layout file as written (OL-82 §6)", () => {
+    const msg = 'This file uses the TAMS layout of an OL-81 development build (tams section, tamsCapture or capture), ' +
+      'which this version no longer reads. Export it again from this version.'
+    expect(planErrorMessage(new ApiError(msg, 400))).toBe(msg)
   })
 
   it('says nothing changed for every apply refusal except a failed rollback', () => {
