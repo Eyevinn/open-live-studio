@@ -115,6 +115,9 @@ export function SaveIoConfigDialog({ onClose }: { onClose: () => void }) {
         <p className="text-xs text-[--color-text-muted]">
           Gateways and storage that saved items use are included even when their section is not ticked.
         </p>
+        <p className="text-xs text-[--color-text-muted]">
+          TAMS gateways are saved with Storage and TAMS outputs with Outputs. A production's feed choice is saved with the production.
+        </p>
         {query === null && <p className="text-xs text-orange-400">Tick at least one section.</p>}
       </SaveDialogBody>
     </Modal>

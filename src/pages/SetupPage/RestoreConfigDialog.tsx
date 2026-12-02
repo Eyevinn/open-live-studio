@@ -257,7 +257,7 @@ function PlanStep({ file, fileName, plan, use, onBack, onClose, onDone }: {
           await setSecret(kind, id, field, value)
         } catch (err) {
           fields.push(field)
-          errors.push(`${secretLabel(field)} not set: ${err instanceof ApiError || err instanceof Error ? err.message : 'request failed'}`)
+          errors.push(`${secretLabel(field, kind)} not set: ${err instanceof ApiError || err instanceof Error ? err.message : 'request failed'}`)
         }
       }
       if (fields.length === 0) return
@@ -490,11 +490,11 @@ function PlanRow({ item, resolution, secrets, noSecret, blockedReason, disabled,
           const key = `${item.ref}:${field}`
           return canEnterNow(item.kind, field) ? (
             <label key={field} className="flex flex-col gap-0.5 text-[--color-text-secondary]">
-              Needs a {secretLabel(field)}: type it now, or set it later
+              Needs a {secretLabel(field, item.kind)}: type it now, or set it later
               <input
                 type="password"
                 autoComplete="off"
-                aria-label={`${secretLabel(field)} for ${item.name}`}
+                aria-label={`${secretLabel(field, item.kind)} for ${item.name}`}
                 className={cn(inputCls, 'py-1 text-xs')}
                 value={secrets[key] ?? ''}
                 disabled={disabled}
@@ -503,11 +503,11 @@ function PlanRow({ item, resolution, secrets, noSecret, blockedReason, disabled,
             </label>
           ) : canRunWithout(item.kind, field) ? (
             <div key={field} className="flex flex-col gap-0.5 text-[--color-text-secondary]">
-              <span>Needs a {secretLabel(field)}: set it after the restore in its edit dialog, or run without one.</span>
+              <span>Needs a {secretLabel(field, item.kind)}: set it after the restore in its edit dialog, or run without one.</span>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
-                  aria-label={`Run ${item.name} without ${secretLabel(field)}`}
+                  aria-label={`Run ${item.name} without ${secretLabel(field, item.kind)}`}
                   checked={noSecret[key] ?? false}
                   disabled={disabled}
                   onChange={(e) => onNoSecret(key, e.target.checked)}
@@ -517,7 +517,7 @@ function PlanRow({ item, resolution, secrets, noSecret, blockedReason, disabled,
             </div>
           ) : (
             <span key={field} className="text-[--color-text-secondary]">
-              Needs a {secretLabel(field)}: set it after the restore in its edit dialog.
+              Needs a {secretLabel(field, item.kind)}: set it after the restore in its edit dialog.
             </span>
           )
         })}
@@ -602,7 +602,7 @@ function SummaryStep({ result, secrets: left, onClose }: {
                     <Link to={editLink(s.kind, s.id)} onClick={onClose} className="text-orange-500 hover:underline">
                       {ENTRY_KIND_LABELS[s.kind]}: {s.name}
                     </Link>
-                    <span className="text-[--color-text-secondary]"> · {s.fields.map(secretLabel).join(', ')}</span>
+                    <span className="text-[--color-text-secondary]"> · {s.fields.map((f) => secretLabel(f, s.kind)).join(', ')}</span>
                   </span>
                   {s.fields.filter((f) => canRunWithout(s.kind, f)).map((f) => (
                     <button

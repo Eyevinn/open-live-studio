@@ -44,6 +44,17 @@ describe('SaveIoConfigDialog', () => {
     expect(exportIo).toHaveBeenCalledWith('sections=sources,gateways,storage,intercom,graphics,outputs,recordings')
   })
 
+  it('has no TAMS section: storage and outputs carry the TAMS items (OL-83 §8.6)', async () => {
+    exportIo.mockResolvedValueOnce(FILE)
+    render(<SaveIoConfigDialog onClose={vi.fn()} />)
+    expect(screen.getAllByRole('checkbox')).toHaveLength(7)
+    expect(screen.queryByRole('checkbox', { name: /TAMS|Replay/i })).toBeNull()
+    expect(screen.getByText(/TAMS gateways are saved with Storage and TAMS outputs with Outputs\. A production's feed choice is saved with the production\./)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(exportIo).toHaveBeenCalled())
+    expect(exportIo.mock.calls[0]![0]).not.toMatch(/tams/)
+  })
+
   it('leaves unticked sections out of the request', async () => {
     exportIo.mockResolvedValueOnce(FILE)
     render(<SaveIoConfigDialog onClose={vi.fn()} />)

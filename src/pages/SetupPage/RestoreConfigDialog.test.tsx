@@ -345,7 +345,7 @@ describe('AC4: a file that is not a config file, or is too new', () => {
     plan.mockRejectedValueOnce(new ApiError(msg, 400))
     renderDialog()
     pick(fileOf(JSON.stringify({ ...IO_FILE, schemaVersion: 2 })))
-    expect((await screen.findByRole('alert')).textContent).toBe(`This file can't be restored: ${msg}`)
+    expect((await screen.findByRole('alert')).textContent).toBe(msg)
     expect(apply).not.toHaveBeenCalled()
   })
 })
@@ -397,5 +397,65 @@ describe('an SRT passphrase the operator runs without (studio#269)', () => {
     expect(screen.queryByRole('link', { name: 'Output: Distribution' })).toBeNull()
     expect(screen.getByRole('link', { name: 'Source: Cam 1' })).toBeTruthy()
     expect(loadPendingSecrets()).toEqual([{ kind: 'source', id: 'src-9', name: 'Cam 1', fields: ['passphrase'] }])
+  })
+})
+
+describe('TAMS items (OL-83 §8.6, AC6)', () => {
+  // An I/O file as open-live#668 writes it: the gateway under storage, the
+  // output under outputs; no top-level `tams` section.
+  const TAMS_FILE: ConfigFile = {
+    format: 'open-live-config', schemaVersion: 1, kind: 'io', exportedAt: '2026-12-02T16:00:00.000Z',
+    openLiveVersion: '1.3.0', sections: ['storage', 'outputs'],
+    storage: [{ ref: 'tams-a', kind: 'tams', name: 'Replay gateway', gatewayUrl: 'https://tams.example.com', authMode: 'static', modeOverridden: false, secretSet: true }],
+    outputs: [{ ref: 'replay', name: 'Replay', outputType: 'tams', storageRef: 'tams-a', tams: {} }],
+  }
+  const planT: ConfigImportPlan = {
+    warnings: [],
+    items: [
+      { kind: 'storage', ref: 'tams-a', name: 'Replay gateway', status: 'new', needsSecret: ['token'] },
+      { kind: 'output', ref: 'replay', name: 'Replay', status: 'new' },
+    ],
+  }
+  const resultT: ConfigImportApplyResult = {
+    ...EMPTY_RESULT,
+    created: [
+      { kind: 'storage', ref: 'tams-a', id: 'st-tams', name: 'Replay gateway' },
+      { kind: 'output', ref: 'replay', id: 'out-tams', name: 'Replay' },
+    ],
+    refMap: { 'tams-a': 'st-tams', replay: 'out-tams' },
+    needsSecret: [{ kind: 'storage', id: 'st-tams', fields: ['token'] }],
+  }
+
+  it('lists a TAMS storage item with a stored token under "needs a secret", linked to its edit dialog', async () => {
+    plan.mockResolvedValueOnce(planT)
+    apply.mockResolvedValueOnce(resultT)
+    const update = vi.spyOn(storageConnectionsApi, 'update')
+    renderDialog()
+    pick(fileOf(JSON.stringify(TAMS_FILE)))
+    const row = await screen.findByTestId('plan-row-tams-a')
+    // The token is set in the storage edit dialog, not typed here.
+    expect(within(row).getByText('Needs a TAMS gateway token: set it after the restore in its edit dialog.')).toBeTruthy()
+    expect(within(row).queryByLabelText(/TAMS gateway token for/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    await screen.findByText('Restore complete')
+    expect(apply).toHaveBeenCalledWith({ file: TAMS_FILE })
+    expect(update).not.toHaveBeenCalled()
+    expect(screen.getByText(/Still needs a secret \(1\)/)).toBeTruthy()
+    const link = screen.getByRole('link', { name: 'Storage: Replay gateway' })
+    expect(link.getAttribute('href')).toBe('/setup?tab=storage&edit=st-tams')
+    expect(screen.getByText(/TAMS gateway token/, { selector: 'span' })).toBeTruthy()
+    expect(usePendingSecretsStore.getState().items).toEqual([{ kind: 'storage', id: 'st-tams', name: 'Replay gateway', fields: ['token'] }])
+  })
+
+  it("shows the server's 400 text for an old file with a top-level tams section, and changes nothing", async () => {
+    const msg = 'This file uses the TAMS layout of an OL-81 development build (tams section, tamsCapture or capture), ' +
+      'which this version no longer reads. Export it again from this version.'
+    plan.mockRejectedValueOnce(new ApiError(msg, 400))
+    renderDialog()
+    const old = { ...IO_FILE, sections: ['tams'], tams: [{ ref: 'g', name: 'Old gateway', gatewayUrl: 'https://tams.example.com' }] }
+    pick(fileOf(JSON.stringify(old)))
+    expect((await screen.findByRole('alert')).textContent).toBe(msg)
+    expect(plan).toHaveBeenCalledWith(old)
+    expect(apply).not.toHaveBeenCalled()
   })
 })

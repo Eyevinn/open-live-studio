@@ -282,7 +282,13 @@ const SECRET_LABELS: Record<string, string> = {
   token: 'gateway token',
 }
 
-export function secretLabel(field: string): string {
+/**
+ * A secret field said plainly. `token` is the ingest gateway's minted token,
+ * except on a storage item, where it is a TAMS gateway's static token
+ * (OL-82 §6: a `tams` storage item with `secretSet` needs `token`).
+ */
+export function secretLabel(field: string, kind?: ConfigItemKind): string {
+  if (kind === 'storage' && field === 'token') return 'TAMS gateway token'
   return SECRET_LABELS[field] ?? field
 }
 
@@ -409,8 +415,9 @@ export interface MissingSecret {
  * The items a production uses that still miss a secret: those a restore in
  * this browser left without one and whose live marker still says unset, plus
  * any assigned RTMP output with no stream key (it cannot publish without one,
- * whoever restored it). A recording output's storage connection counts as
- * used. Items not loaded yet are left out rather than guessed.
+ * whoever restored it). The storage connection of a recording or `tams`
+ * output counts as used (a TAMS gateway's token, OL-83 §8.6). Items not
+ * loaded yet are left out rather than guessed.
  */
 export function productionMissingSecrets(
   production: {
@@ -426,7 +433,7 @@ export function productionMissingSecrets(
   const outputIds = new Set((production.outputAssignments ?? []).map((o) => o.outputId))
   const storageIds = new Set<string>()
   for (const o of live.outputs) {
-    if (outputIds.has(o.id) && o.outputType === 'recording' && o.connectionId) storageIds.add(o.connectionId)
+    if (outputIds.has(o.id) && (o.outputType === 'recording' || o.outputType === 'tams') && o.connectionId) storageIds.add(o.connectionId)
   }
   const uses = (kind: ConfigItemKind, id: string) =>
     kind === 'source' ? sourceIds.has(id)
@@ -459,7 +466,7 @@ export function productionMissingSecrets(
 
 /** The warning line for a production about to be activated. */
 export function missingSecretsMessage(missing: readonly MissingSecret[]): string {
-  const parts = missing.map((m) => `${m.name} (${m.fields.map(secretLabel).join(', ')})`)
+  const parts = missing.map((m) => `${m.name} (${m.fields.map((f) => secretLabel(f, m.kind)).join(', ')})`)
   return `Set before going live: ${parts.join('; ')}.`
 }
 
@@ -472,10 +479,26 @@ function bare(message: string): string {
   return message.trim().replace(/[.\s]+$/, '')
 }
 
+/**
+ * A `400` that already says what is wrong with the file and what to do
+ * ("This file has schemaVersion 2, … Update Open Live to import it.", or an
+ * OL-81 development build's TAMS layout, OL-82 §6: "This file uses the TAMS
+ * layout … Export it again from this version.") is shown as the server wrote it.
+ *
+ * The "This file" prefix is a server contract: open-live's `400` messages for
+ * schemaVersion and the OL-81 layout refusal start with it. Editing either
+ * backend message must keep the prefix, or the Studio wraps it a second time.
+ */
+function isWholeFileMessage(message: string): boolean {
+  return /^This file\b/.test(message.trim())
+}
+
 /** A failed plan, said plainly. Nothing changed: the plan only reads. */
 export function planErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.status === 400) return `This file can't be restored: ${bare(err.message)}.`
+    if (err.status === 400) {
+      return isWholeFileMessage(err.message) ? err.message.trim() : `This file can't be restored: ${bare(err.message)}.`
+    }
     if (err.status === 503) return 'The server could not read its configuration from the database (503). Nothing was changed. Try again in a moment.'
     return `Could not check the file (${err.status}): ${bare(err.message)}. Nothing was changed.`
   }

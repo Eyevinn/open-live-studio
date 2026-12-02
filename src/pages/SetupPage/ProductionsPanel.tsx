@@ -1496,7 +1496,7 @@ export function ProductionsPanel() {
                         <Link to={editLink(m.kind, m.id)} onClick={(e) => e.stopPropagation()} className="underline hover:text-orange-400">
                           {m.name}
                         </Link>
-                        {' '}({m.fields.map(secretLabel).join(', ')})
+                        {' '}({m.fields.map((f) => secretLabel(f, m.kind)).join(', ')})
                       </span>
                     ))}
                   </p>
