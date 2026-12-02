@@ -484,6 +484,10 @@ function bare(message: string): string {
  * ("This file has schemaVersion 2, … Update Open Live to import it.", or an
  * OL-81 development build's TAMS layout, OL-82 §6: "This file uses the TAMS
  * layout … Export it again from this version.") is shown as the server wrote it.
+ *
+ * The "This file" prefix is a server contract: open-live's `400` messages for
+ * schemaVersion and the OL-81 layout refusal start with it. Editing either
+ * backend message must keep the prefix, or the Studio wraps it a second time.
  */
 function isWholeFileMessage(message: string): boolean {
   return /^This file\b/.test(message.trim())

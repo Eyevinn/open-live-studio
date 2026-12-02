@@ -49,7 +49,7 @@ describe('SaveIoConfigDialog', () => {
     render(<SaveIoConfigDialog onClose={vi.fn()} />)
     expect(screen.getAllByRole('checkbox')).toHaveLength(7)
     expect(screen.queryByRole('checkbox', { name: /TAMS|Replay/i })).toBeNull()
-    expect(screen.getByText(/TAMS gateways are saved with Storage, and TAMS outputs .* with Outputs/)).toBeTruthy()
+    expect(screen.getByText(/TAMS gateways are saved with Storage and TAMS outputs with Outputs\. A production's feed choice is saved with the production\./)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(exportIo).toHaveBeenCalled())
     expect(exportIo.mock.calls[0]![0]).not.toMatch(/tams/)
