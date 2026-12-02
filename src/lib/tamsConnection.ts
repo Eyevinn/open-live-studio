@@ -1,8 +1,9 @@
-// ─── TAMS connection form helpers (studio#271, OL-81 ticket 5) ───────────────
-// Pure helpers behind the Setup TAMS tab, kept out of the component so the
-// auth-mode handling and the write-only token are unit-testable. Contract:
-// open-live `src/routes/tams-connections.ts` (PR #650), spec
-// `docs/specs/tams-capture.md` §3.1 / §8.1.
+// ─── TAMS gateway storage connection form helpers (OL-83, studio#276) ────────
+// Pure helpers behind the TAMS form of the Setup Storage tab, kept out of the
+// component so the auth-mode handling and the write-only token are
+// unit-testable. Contract: open-live `src/routes/storage-connections.ts`
+// (`kind: 'tams'`, PR #664), spec `docs/specs/tams-storage-output.md` §3.1 /
+// §8.1 (the field rules are those of `tams-capture.md` §3.1).
 //
 // The token is NEVER read back from the API (only `tokenSet` is), never logged
 // and never toasted; these helpers only put it in a request body when the
@@ -14,11 +15,11 @@
 // the backend will pick; the backend stays the authority (Studio never sends
 // the detected mode as an explicit one).
 import type {
-  ApiTamsConnection,
+  ApiTamsStorageConnection,
   TamsAuthMode,
-  TamsConnectionCreateInput,
-  TamsConnectionPatchInput,
   TamsConnectionTestResult,
+  TamsStorageCreateInput,
+  TamsStoragePatchInput,
   TamsTestStage,
 } from '@/lib/api'
 import { ApiError } from '@/lib/api'
@@ -62,7 +63,7 @@ export const emptyTamsConnectionForm: TamsConnectionForm = {
  * detected mode stays `auto`; an explicitly set one is shown as such (the
  * backend has no way to go back to detection once a mode was set).
  */
-export function formFromTamsConnection(c: ApiTamsConnection): TamsConnectionForm {
+export function formFromTamsConnection(c: ApiTamsStorageConnection): TamsConnectionForm {
   return {
     name: c.name,
     gatewayUrl: c.gatewayUrl,
@@ -119,7 +120,7 @@ function originOf(raw: string): string | null {
  * static token only while the gateway origin is unchanged, so a token is never
  * sent to a host the operator did not re-enter it for.
  */
-export function tokenDroppedByUrlChange(form: TamsConnectionForm, original: ApiTamsConnection | null): boolean {
+export function tokenDroppedByUrlChange(form: TamsConnectionForm, original: ApiTamsStorageConnection | null): boolean {
   if (!original?.tokenSet || form.token || form.clearToken) return false
   if (effectiveTamsAuthMode(form) !== 'static') return false
   const next = originOf(form.gatewayUrl)
@@ -130,7 +131,7 @@ export function tokenDroppedByUrlChange(form: TamsConnectionForm, original: ApiT
 export function validateTamsConnectionForm(form: TamsConnectionForm): string | null {
   const name = form.name.trim()
   if (!name) return 'Name is required'
-  if (name.length > 100) return 'Name must be at most 100 characters'
+  if (name.length > 256) return 'Name must be at most 256 characters'
   if (!form.gatewayUrl.trim()) return 'Gateway URL is required'
   const u = parseHttpUrl(form.gatewayUrl)
   if (!u) return 'Gateway URL must be a valid http(s) URL'
@@ -147,8 +148,8 @@ export function validateTamsConnectionForm(form: TamsConnectionForm): string | n
 }
 
 /** Builds the `POST` body. Mode-specific fields are only sent for that mode. */
-export function buildTamsCreateInput(form: TamsConnectionForm): TamsConnectionCreateInput {
-  const body: TamsConnectionCreateInput = { name: form.name.trim(), gatewayUrl: form.gatewayUrl.trim() }
+export function buildTamsCreateInput(form: TamsConnectionForm): TamsStorageCreateInput {
+  const body: TamsStorageCreateInput = { kind: 'tams', name: form.name.trim(), gatewayUrl: form.gatewayUrl.trim() }
   if (form.authMode !== 'auto') body.authMode = form.authMode
   const mode = effectiveTamsAuthMode(form)
   const serviceId = form.oscServiceId.trim()
@@ -162,8 +163,8 @@ export function buildTamsCreateInput(form: TamsConnectionForm): TamsConnectionCr
  * when typed (or `null` when the operator asked to clear it), and only in
  * `static` mode; otherwise it is absent and the backend keeps it.
  */
-export function buildTamsPatchInput(form: TamsConnectionForm, original: ApiTamsConnection): TamsConnectionPatchInput {
-  const patch: TamsConnectionPatchInput = {}
+export function buildTamsPatchInput(form: TamsConnectionForm, original: ApiTamsStorageConnection): TamsStoragePatchInput {
+  const patch: TamsStoragePatchInput = {}
   const name = form.name.trim()
   if (name !== original.name) patch.name = name
   if (normalizeGatewayUrl(form.gatewayUrl) !== original.gatewayUrl) patch.gatewayUrl = form.gatewayUrl.trim()
@@ -204,14 +205,6 @@ export function tamsErrorMessage(err: unknown, fallback: string): string {
     return `${err.message}: ${detail}`
   }
   return err.message
-}
-
-/** Production ids from a `DELETE` 409 (connection still in use), else null. */
-export function productionIdsInUse(err: unknown): string[] | null {
-  if (!(err instanceof ApiError) || err.status !== 409) return null
-  const ids = (err.body as { productionIds?: unknown } | undefined)?.productionIds
-  if (!Array.isArray(ids)) return null
-  return ids.filter((id): id is string => typeof id === 'string')
 }
 
 export const TAMS_TEST_STAGE_LABELS: Record<TamsTestStage | 'done', string> = {

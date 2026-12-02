@@ -23,8 +23,22 @@ import {
   recordingStorageOptions,
   storageSelection,
 } from '@/lib/recordingOutput'
+import {
+  TAMS_NEXT_ACTIVATION,
+  TAMS_OUTPUT_LABEL,
+  emptyTamsOutputForm,
+  formFromTamsOutput,
+  tamsCreateInput,
+  tamsPatchInput,
+  tamsSettingsSummary,
+  tamsStorageLabel,
+  validateTamsOutputForm,
+  type TamsOutputForm,
+} from '@/lib/tamsOutput'
+import { useTamsDefaults } from '@/hooks/useTamsDefaults'
+import { TamsOutputFields, tamsStorageReady, useTamsStorageConnections } from './TamsOutputFields'
 
-const CREATABLE_OUTPUT_TYPES: OutputType[] = ['mpegtssrt', 'efpsrt', 'rtmp', 'recording']
+const CREATABLE_OUTPUT_TYPES: OutputType[] = ['mpegtssrt', 'efpsrt', 'rtmp', 'recording', 'tams']
 
 const OUTPUT_TYPE_LABELS: Record<OutputType, string> = {
   mpegtssrt: 'MPEG-TS/SRT',
@@ -32,6 +46,15 @@ const OUTPUT_TYPE_LABELS: Record<OutputType, string> = {
   whep: 'WHEP',
   rtmp: 'RTMP',
   recording: 'Recording',
+  tams: TAMS_OUTPUT_LABEL,
+}
+
+/**
+ * A TAMS output may be edited while a production using it is live: its
+ * settings are read at activation (OL-82 §3.2). Every other type is locked.
+ */
+function editLockedWhileLive(o: Pick<Output, 'outputType'>): boolean {
+  return o.outputType !== 'tams'
 }
 
 const LISTENER_LABEL = 'Listener'
@@ -94,6 +117,8 @@ interface EditState {
   connectionId?: string
   /** Storage selector value: '' = default, else a stored connection id. */
   storage: string
+  // TAMS-only fields (present when outputType === 'tams').
+  tams: TamsOutputForm
 }
 
 interface RecordingStorageFieldProps {
@@ -243,6 +268,14 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
   const [newCustomUrl, setNewCustomUrl] = useState('')
   const [newStreamKey, setNewStreamKey] = useState('')
   const [newStorage, setNewStorage] = useState('')
+  const [newTams, setNewTams] = useState<TamsOutputForm>(emptyTamsOutputForm)
+  /** "<name> saved … applies from the next activation" after a TAMS edit while live. */
+  const [notice, setNotice] = useState<string | null>(null)
+  const tamsFormOpen = (addOpen && newType === 'tams') || editTarget?.outputType === 'tams'
+  const tamsDefaults = useTamsDefaults(tamsFormOpen)
+  const tamsStorage = useTamsStorageConnections(tamsFormOpen)
+  // The TAMS storage picker starts on the first TAMS gateway, like the recording one.
+  const newTamsConnection = newTams.connectionId || tamsStorage.connections[0]?.id || ''
 
   function resetAdd() {
     setNewName('')
@@ -256,6 +289,7 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
     setNewCustomUrl('')
     setNewStreamKey('')
     setNewStorage('')
+    setNewTams(emptyTamsOutputForm)
     setAddUrlError(null)
     setAddError(null)
   }
@@ -273,7 +307,9 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
     ? newStorage
     : (addStorageOptions.find((o) => !o.disabled)?.value ?? newStorage)
   const addReady = !!newName.trim() && !saving && (
-    newType === 'rtmp'
+    newType === 'tams'
+      ? tamsStorageReady(tamsStorage, newTamsConnection)
+      : newType === 'rtmp'
       ? rtmpAddReady
       : newType === 'recording'
         ? recordingStorageReady(storageConnections, storageLoaded, newStorageValue)
@@ -299,6 +335,13 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
 
   async function handleAdd() {
     if (!addReady) return
+    if (newType === 'tams') {
+      const form = { ...newTams, connectionId: newTamsConnection }
+      const invalid = validateTamsOutputForm(form, tamsDefaults)
+      if (invalid) { setAddError(invalid); return }
+      await submitAdd(tamsCreateInput(newName, form))
+      return
+    }
     if (newType === 'recording') {
       await submitAdd(recordingCreateInput(newName, newStorageValue))
       return
@@ -362,13 +405,14 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
       clearKey: false,
       connectionId: o.connectionId,
       storage: storageSelection(o.connectionId),
+      tams: formFromTamsOutput(o),
     })
     setEditUrlError(null)
     setEditError(null)
   }
 
-  // Not while a production that uses it is live: the row's Edit is off then too.
-  useEditFromLink(editId, outputs, (o) => { if (!activeOutputIds.has(o.id)) openEdit(o) }, onEditOpened)
+  // Not while a production that uses it is live (a TAMS output aside): the row's Edit is off then too.
+  useEditFromLink(editId, outputs, (o) => { if (!activeOutputIds.has(o.id) || !editLockedWhileLive(o)) openEdit(o) }, onEditOpened)
 
   function closeEdit() {
     setEditTarget(null)
@@ -377,7 +421,9 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
   }
 
   const editReady = !!editTarget && !!editTarget.name.trim() && !saving && (
-    editTarget.outputType === 'recording'
+    editTarget.outputType === 'tams'
+      ? tamsStorageReady(tamsStorage, editTarget.tams.connectionId)
+      : editTarget.outputType === 'recording'
       ? recordingStorageReady(storageConnections, storageLoaded, editTarget.storage, storageSelection(editTarget.connectionId)) ||
         // Unchanged storage (even one no longer offered) can be kept on a rename.
         editTarget.storage === storageSelection(editTarget.connectionId)
@@ -394,7 +440,12 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
     setEditError(null)
     setSaving(true)
     try {
-      if (Object.keys(body).length > 0) await updateOutput(id, body)
+      if (Object.keys(body).length > 0) {
+        const updated = await updateOutput(id, body)
+        setNotice(updated.appliesFrom === 'next-activation'
+          ? `${updated.name} saved. A production using it is live: ${TAMS_NEXT_ACTIVATION.toLowerCase()}.`
+          : null)
+      }
       closeEdit()
       return true
     } catch (err) {
@@ -412,6 +463,16 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
 
   async function handleEdit() {
     if (!editTarget || !editReady) return
+    if (editTarget.outputType === 'tams') {
+      const invalid = validateTamsOutputForm(editTarget.tams, tamsDefaults)
+      if (invalid) { setEditError(invalid); return }
+      const original = outputs.find((o) => o.id === editTarget.id)
+      await submitEdit(
+        editTarget.id,
+        tamsPatchInput(editTarget.name, { name: original?.name ?? '', connectionId: original?.connectionId, tams: original?.tams }, editTarget.tams),
+      )
+      return
+    }
     if (editTarget.outputType === 'recording') {
       const original = outputs.find((o) => o.id === editTarget.id)
       await submitEdit(
@@ -485,19 +546,27 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
         <Button size="sm" variant="active" onClick={() => setAddOpen(true)}>+ New Output</Button>
       </div>
 
+      {notice && (
+        <div role="status" className="flex items-center justify-between rounded border border-amber-600 px-3 py-2 text-xs text-amber-300">
+          <span>{notice}</span>
+          <Button size="sm" variant="ghost" onClick={() => setNotice(null)}>Dismiss</Button>
+        </div>
+      )}
+
       <div className="flex flex-col gap-1">
         {outputs.map((o) => {
           const inActiveProd = activeOutputIds.has(o.id)
+          const editLocked = inActiveProd && editLockedWhileLive(o)
           const viewer = o.url ? dialInAddress(o.url, o.connect, info?.stromHost) : null
           return (
             <div
               key={o.id}
               className={`flex items-center gap-3 px-3 py-2.5 rounded bg-[--color-surface-3] border transition-colors ${
-                inActiveProd
+                editLocked
                   ? 'border-[--color-border] hover:border-zinc-600 cursor-not-allowed'
                   : 'border-[--color-border] hover:border-orange-500 cursor-pointer'
               }`}
-              onClick={() => !inActiveProd && openEdit(o)}
+              onClick={() => !editLocked && openEdit(o)}
             >
               <StatusDot color={inActiveProd ? 'red' : 'gray'} />
               <div className="flex-1 min-w-0">
@@ -512,6 +581,12 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
                 {o.outputType === 'recording' && (
                   <span className="text-xs text-[--color-text-muted] font-mono truncate block">
                     Storage: {storageLoaded ? recordingStorageLabel(o.connectionId, storageConnections) : (storageSelection(o.connectionId) || 'Default')}
+                  </span>
+                )}
+                {o.outputType === 'tams' && (
+                  <span className="text-xs text-[--color-text-muted] font-mono truncate block">
+                    Storage: {storageLoaded ? tamsStorageLabel(o.connectionId, storageConnections) : (o.connectionId ?? '(none)')}
+                    {tamsSettingsSummary(o) ? ` · ${tamsSettingsSummary(o)}` : ''}
                   </span>
                 )}
                 {o.rtmp && (
@@ -529,10 +604,10 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={(e) => { e.stopPropagation(); if (!inActiveProd) openEdit(o) }}
-                disabled={inActiveProd}
+                onClick={(e) => { e.stopPropagation(); if (!editLocked) openEdit(o) }}
+                disabled={editLocked}
                 className="text-white hover:text-orange-500 disabled:opacity-30 disabled:cursor-not-allowed"
-                title={inActiveProd ? 'Cannot edit output in an active production' : 'Edit output'}
+                title={editLocked ? 'Cannot edit output in an active production' : inActiveProd ? `Edit output (${TAMS_NEXT_ACTIVATION.toLowerCase()})` : 'Edit output'}
               >
                 Edit
               </Button>
@@ -593,7 +668,7 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
               type="text"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder={newType === 'recording' ? 'Program recording' : 'Program SRT'}
+              placeholder={newType === 'recording' ? 'Program recording' : newType === 'tams' ? 'Replay 1 s' : 'Program SRT'}
               className={inputCls}
             />
           </div>
@@ -616,7 +691,15 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
               ))}
             </div>
           </div>
-          {newType === 'recording' ? (
+          {newType === 'tams' ? (
+            <TamsOutputFields
+              form={{ ...newTams, connectionId: newTamsConnection }}
+              onChange={(next) => { setNewTams((f) => ({ ...f, connectionId: newTamsConnection, ...next })); setAddError(null) }}
+              storage={tamsStorage}
+              defaults={tamsDefaults}
+              onOpenStorage={onOpenStorage ? () => { resetAdd(); setAddOpen(false); onOpenStorage() } : undefined}
+            />
+          ) : newType === 'recording' ? (
             <RecordingStorageField
               value={newStorageValue}
               onChange={(v) => { setNewStorage(v); setAddError(null) }}
@@ -694,7 +777,20 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
                 className={inputCls}
               />
             </div>
-            {editTarget.outputType === 'recording' ? (
+            {editTarget.outputType === 'tams' ? (
+              <>
+                <TamsOutputFields
+                  form={editTarget.tams}
+                  onChange={(next) => { setEditTarget({ ...editTarget, tams: { ...editTarget.tams, ...next } }); setEditError(null) }}
+                  storage={tamsStorage}
+                  defaults={tamsDefaults}
+                  onOpenStorage={onOpenStorage ? () => { closeEdit(); onOpenStorage() } : undefined}
+                />
+                {activeOutputIds.has(editTarget.id) && (
+                  <p role="note" className="text-xs text-amber-300">A production using this output is live. {TAMS_NEXT_ACTIVATION}.</p>
+                )}
+              </>
+            ) : editTarget.outputType === 'recording' ? (
               <RecordingStorageField
                 value={editTarget.storage}
                 current={storageSelection(editTarget.connectionId)}

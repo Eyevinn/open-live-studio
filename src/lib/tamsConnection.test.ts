@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('./base.js', () => ({ BASE: 'http://test' }))
 vi.mock('./sat.js', () => ({ authenticateWithOpenLive: vi.fn(), getApiToken: vi.fn() }))
 
-import { ApiError, type ApiTamsConnection } from './api'
+import { ApiError, type ApiTamsStorageConnection } from './api'
 import {
   buildTamsCreateInput,
   buildTamsPatchInput,
@@ -15,7 +15,6 @@ import {
   formFromTamsConnection,
   isUntrustedTamsHostError,
   normalizeGatewayUrl,
-  productionIdsInUse,
   tamsErrorMessage,
   tamsTestSummary,
   tokenDroppedByUrlChange,
@@ -26,9 +25,10 @@ import {
 const OSC_URL = 'https://acme-replay.eyevinn-tams-gateway.auto.prod.osaas.io'
 const VENUE_URL = 'https://tams.venue.example.com'
 
-function makeConnection(overrides: Partial<ApiTamsConnection> = {}): ApiTamsConnection {
+function makeConnection(overrides: Partial<ApiTamsStorageConnection> = {}): ApiTamsStorageConnection {
   return {
-    id: 'tamsconn-1',
+    id: 'stconn-tams-1',
+    kind: 'tams',
     name: 'Venue store',
     gatewayUrl: VENUE_URL,
     authMode: 'static',
@@ -93,16 +93,17 @@ describe('validateTamsConnectionForm', () => {
 
 describe('buildTamsCreateInput', () => {
   it('omits authMode on auto so the backend detects it', () => {
-    expect(buildTamsCreateInput(form({ gatewayUrl: OSC_URL }))).toEqual({ name: 'Store', gatewayUrl: OSC_URL })
+    expect(buildTamsCreateInput(form({ gatewayUrl: OSC_URL }))).toEqual({ kind: 'tams', name: 'Store', gatewayUrl: OSC_URL })
   })
 
   it('sends the token only in static mode', () => {
-    expect(buildTamsCreateInput(form({ token: 'secret' }))).toEqual({ name: 'Store', gatewayUrl: VENUE_URL, token: 'secret' })
+    expect(buildTamsCreateInput(form({ token: 'secret' }))).toEqual({ kind: 'tams', name: 'Store', gatewayUrl: VENUE_URL, token: 'secret' })
     expect(buildTamsCreateInput(form({ gatewayUrl: OSC_URL, token: 'secret' }))).not.toHaveProperty('token')
   })
 
   it('sends the OSC service id only in osc mode and when set', () => {
     expect(buildTamsCreateInput(form({ gatewayUrl: OSC_URL, authMode: 'osc', oscServiceId: ' my-gw ' }))).toEqual({
+      kind: 'tams',
       name: 'Store',
       gatewayUrl: OSC_URL,
       authMode: 'osc',
@@ -159,17 +160,6 @@ describe('tokenDroppedByUrlChange', () => {
 })
 
 describe('errors', () => {
-  it('reads the production ids of a delete 409', () => {
-    const err = new ApiError('TAMS connection is used by 2 production(s) and cannot be deleted', 409, {
-      error: 'TAMS connection is used by 2 production(s) and cannot be deleted',
-      statusCode: 409,
-      productionIds: ['prod-a', 'prod-b'],
-    })
-    expect(productionIdsInUse(err)).toEqual(['prod-a', 'prod-b'])
-    expect(productionIdsInUse(new ApiError('Database unavailable', 503, {}))).toBeNull()
-    expect(productionIdsInUse(new Error('x'))).toBeNull()
-  })
-
   it('recognises the TRUSTED_TAMS_HOSTS gate and appends zod issues', () => {
     expect(isUntrustedTamsHostError(new ApiError('host not in TRUSTED_TAMS_HOSTS', 400))).toBe(true)
     const zod = new ApiError('Validation error', 400, { issues: [{ path: ['name'], message: 'Too long' }] })

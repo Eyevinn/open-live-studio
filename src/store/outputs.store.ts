@@ -15,8 +15,11 @@ interface OutputsActions {
   fetchAll: () => Promise<void>
   /** Rethrows the `ApiError` so the dialog can show the backend message inline. */
   addOutput: (body: OutputCreateInput) => Promise<ApiOutput>
-  /** Rethrows the `ApiError` so the dialog can show the backend message inline. */
-  updateOutput: (id: string, body: OutputPatchInput) => Promise<void>
+  /**
+   * Rethrows the `ApiError` so the dialog can show the backend message inline.
+   * Resolves to the response (a `tams` one carries `appliesFrom`).
+   */
+  updateOutput: (id: string, body: OutputPatchInput) => Promise<ApiOutput>
   removeOutput: (id: string) => Promise<void>
 }
 
@@ -53,6 +56,7 @@ export const useOutputsStore = create<OutputsState & OutputsActions>()(
           const idx = state.outputs.findIndex((o) => o.id === id)
           if (idx >= 0) state.outputs[idx] = updated
         })
+        return updated
       },
 
       removeOutput: async (id) => {

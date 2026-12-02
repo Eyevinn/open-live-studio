@@ -4,13 +4,14 @@
 // back from the API (only `secretKeySet` is), never logged and never toasted;
 // these helpers only ever put it in a request body when the operator typed one.
 import type {
+  ApiS3StorageConnection,
   ApiStorageConnection,
   StorageConnectionCreateInput,
   StorageConnectionPatchInput,
   StorageConnectionRole,
   StorageConnectionTestResult,
 } from '@/lib/api'
-import { ApiError, DEFAULT_STORAGE_CONNECTION_ID } from '@/lib/api'
+import { ApiError, DEFAULT_STORAGE_CONNECTION_ID, isS3Connection } from '@/lib/api'
 
 export const STORAGE_ROLE_LABELS: Record<StorageConnectionRole, string> = {
   clip: 'Clips',
@@ -42,7 +43,7 @@ export const emptyStorageConnectionForm: StorageConnectionForm = {
 }
 
 /** Seeds the edit form from a stored connection. The secret is always empty. */
-export function formFromConnection(c: ApiStorageConnection): StorageConnectionForm {
+export function formFromConnection(c: ApiS3StorageConnection): StorageConnectionForm {
   return {
     name: c.name,
     endpoint: c.endpoint,
@@ -62,7 +63,7 @@ export function formFromConnection(c: ApiStorageConnection): StorageConnectionFo
  */
 export function validateStorageConnectionForm(
   form: StorageConnectionForm,
-  original?: ApiStorageConnection,
+  original?: ApiS3StorageConnection,
 ): string | null {
   if (!form.name.trim()) return 'Name is required'
   if (!form.endpoint.trim()) return 'Endpoint is required'
@@ -96,7 +97,7 @@ export function buildCreateInput(form: StorageConnectionForm): StorageConnection
  */
 export function buildPatchInput(
   form: StorageConnectionForm,
-  original: ApiStorageConnection,
+  original: ApiS3StorageConnection,
 ): StorageConnectionPatchInput {
   const patch: StorageConnectionPatchInput = {}
   const name = form.name.trim()
@@ -151,7 +152,13 @@ export function testOutcome(r: StorageConnectionTestResult): TestOutcome {
   return 'error'
 }
 
-/** Connections offered by the clip picker: default plus role `clip`/`both`. */
-export function clipPickerConnections(all: ApiStorageConnection[]): ApiStorageConnection[] {
-  return all.filter((c) => c.id !== DEFAULT_STORAGE_CONNECTION_ID && (c.role === 'clip' || c.role === 'both'))
+/**
+ * Stored connections offered by the clip picker: `kind: 's3'` with role
+ * `clip`/`both` (a TAMS gateway can never hold a clip, OL-82 §3.1). The
+ * `default` entry is offered separately.
+ */
+export function clipPickerConnections(all: ApiStorageConnection[]): ApiS3StorageConnection[] {
+  return all
+    .filter(isS3Connection)
+    .filter((c) => c.id !== DEFAULT_STORAGE_CONNECTION_ID && (c.role === 'clip' || c.role === 'both'))
 }

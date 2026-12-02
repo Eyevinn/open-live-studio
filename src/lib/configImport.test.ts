@@ -195,7 +195,8 @@ describe('secrets', () => {
         { id: 's2', address: 'srt://:9001?mode=listener', auth: { header: { valueSet: true } } },
       ],
       outputs: [{ id: 'o1', rtmp: { streamKeySet: false } }, { id: 'o2', url: 'srt://:9100?passphrase=***' }],
-      storage: [{ id: 'c1', secretKeySet: true }],
+      // A TAMS gateway carries `tokenSet`, not `secretKeySet` (OL-82 §3.1).
+      storage: [{ id: 'c1', secretKeySet: true }, { id: 'c2', tokenSet: true }],
       intercom: { tokenSet: false, whipKeySet: true },
     }
     expect(secretIsSet('source', 's1', 'passphrase', live)).toBe(true)
@@ -204,6 +205,8 @@ describe('secrets', () => {
     expect(secretIsSet('output', 'o1', 'rtmp.streamKey', live)).toBe(false)
     expect(secretIsSet('recording', 'o2', 'passphrase', live)).toBe(true)
     expect(secretIsSet('storage', 'c1', 'secretKey', live)).toBe(true)
+    expect(secretIsSet('storage', 'c2', 'token', live)).toBe(true)
+    expect(secretIsSet('storage', 'c2', 'secretKey', live)).toBe(false)
     expect(secretIsSet('intercom', 'intercom', 'apiKey', live)).toBe(false)
     expect(secretIsSet('intercom', 'intercom', 'whipKey', live)).toBe(true)
     expect(secretIsSet('output', 'missing', 'rtmp.streamKey', live)).toBeNull()

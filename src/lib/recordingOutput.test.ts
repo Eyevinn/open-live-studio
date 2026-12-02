@@ -8,7 +8,7 @@ const upsertToastByTag = vi.fn()
 vi.mock('../store/toast.store', () => ({ useToastStore: { getState: () => ({ upsertToastByTag }) } }))
 vi.mock('../hooks/useConnectionCheck', () => ({ isInitialCheckDone: () => true }))
 
-import { ApiError, outputsApi, type ApiOutput, type ApiStorageConnection } from './api'
+import { ApiError, outputsApi, type ApiOutput, type ApiS3StorageConnection, type ApiTamsStorageConnection } from './api'
 import {
   ONE_RECORDING_PER_PRODUCTION,
   outputSaveErrorMessage,
@@ -21,7 +21,7 @@ import {
   storageSelection,
 } from './recordingOutput'
 
-function conn(overrides: Partial<ApiStorageConnection> = {}): ApiStorageConnection {
+function conn(overrides: Partial<ApiS3StorageConnection> = {}): ApiS3StorageConnection {
   return {
     id: 'stconn-1', name: 'Archive', endpoint: 's3.example.com', region: 'us-east-1', useSsl: true,
     defaultBucket: 'recordings', role: 'recording', accessKey: 'AK', secretKeySet: true,
@@ -29,6 +29,10 @@ function conn(overrides: Partial<ApiStorageConnection> = {}): ApiStorageConnecti
   }
 }
 
+const TAMS_GATEWAY: ApiTamsStorageConnection = {
+  id: 'stconn-tams', kind: 'tams', name: 'Replay store', gatewayUrl: 'https://tams.example.com',
+  authMode: 'static', modeOverridden: false, tokenSet: false, createdAt: null, updatedAt: null,
+}
 const DEFAULT = conn({ id: 'default', name: 'Default (instance storage)', role: 'both', isDefault: true })
 
 function output(overrides: Partial<ApiOutput> = {}): ApiOutput {
@@ -42,6 +46,12 @@ describe('recordingPickerConnections', () => {
   it('offers role recording and both, never clip or the synthetic default', () => {
     const all = [DEFAULT, conn({ id: 'a', role: 'recording' }), conn({ id: 'b', role: 'both' }), conn({ id: 'c', role: 'clip' })]
     expect(recordingPickerConnections(all).map((c) => c.id)).toEqual(['a', 'b'])
+  })
+
+  it('never offers a TAMS gateway (kind tams), and filters on kind as well as role (OL-83 §8.3)', () => {
+    const all = [DEFAULT, conn({ id: 'a', kind: 's3', role: 'recording' }), TAMS_GATEWAY]
+    expect(recordingPickerConnections(all).map((c) => c.id)).toEqual(['a'])
+    expect(recordingStorageOptions(all).options.map((o) => o.value)).toEqual(['', 'a'])
   })
 })
 

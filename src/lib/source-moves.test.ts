@@ -161,37 +161,6 @@ describe('compactSources: kept pads (studio#260)', () => {
   })
 })
 
-describe('replay capture carry-over (OL-81)', () => {
-  /** Records the assignments each move POSTs. */
-  function postingOps() {
-    const posts: ProductionSourceAssignment[] = []
-    const ops: SourceMoveOps = {
-      assign: async (a) => { posts.push(a) },
-      unassign: async () => {},
-      setRecord: async () => {},
-    }
-    return { ops, posts }
-  }
-  const cap = (mixerInput: string, sourceId: string): ProductionSourceAssignment => ({ mixerInput, sourceId, capture: true })
-
-  it('syncRemoveShift carries capture on the POST of each moved source', async () => {
-    const stored = [off('video_in_0', 'A'), cap('video_in_1', 'B'), off('video_in_2', 'C')]
-    const { ops, posts } = postingOps()
-    const before = assignmentsByPad(stored)
-    const after = shiftAssignments(before, 0, 3)
-    const captures = new Set(stored.filter((s) => s.capture).map((s) => s.mixerInput))
-    expect(await syncRemoveShift(before, after, 0, 3, records(stored), ops, captures)).toBeNull()
-    expect(posts).toEqual([{ mixerInput: 'video_in_0', sourceId: 'B', capture: true }, { mixerInput: 'video_in_1', sourceId: 'C' }])
-  })
-
-  it('compactSources carries capture on the move', async () => {
-    const stored = [off('video_in_0', 'A'), cap('video_in_2', 'C')]
-    const { ops, posts } = postingOps()
-    expect(await compactSources(stored, ops)).toBeNull()
-    expect(posts).toEqual([{ mixerInput: 'video_in_1', sourceId: 'C', capture: true }])
-  })
-})
-
 describe('sourceMoveErrorMessage', () => {
   it('explains a record refusal and a plain failure', () => {
     const cap = new ApiError('At most 4 inputs can be recorded', 409, { reason: 'record-cap-reached' })

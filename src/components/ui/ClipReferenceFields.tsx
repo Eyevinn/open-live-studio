@@ -3,7 +3,7 @@ import { BucketBrowserModal } from '@/components/ui/BucketBrowserModal'
 import { Button } from '@/components/ui/Button'
 import { inputCls, labelCls } from '@/components/ui/SrtDirectionFields'
 import { CLIP_REF_LABELS, type ClipRefState, type ClipRefType } from '@/lib/clipRef'
-import { DEFAULT_STORAGE_CONNECTION_ID } from '@/lib/api'
+import { DEFAULT_STORAGE_CONNECTION_ID, isS3Connection } from '@/lib/api'
 import { clipPickerConnections } from '@/lib/storageConnection'
 import { useStorageStore } from '@/store/storage.store'
 
@@ -51,7 +51,7 @@ function ConnectionPicker({ value, onChange }: { value: ClipRefState; onChange: 
         {!currentListed && (
           <option value={current}>
             {currentStored
-              ? `${currentStored.name} (role: ${currentStored.role})`
+              ? `${currentStored.name} (${isS3Connection(currentStored) ? `role: ${currentStored.role}` : 'TAMS gateway, not for clips'})`
               : loaded ? `Unknown connection (${current})` : `${current} (loading…)`}
           </option>
         )}
