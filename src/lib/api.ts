@@ -1073,8 +1073,11 @@ export interface ApiTamsStorageConnection {
   /** Normalised gateway base URL (no trailing slash). Not secret. */
   gatewayUrl: string
   authMode: TamsAuthMode
-  /** True when `authMode` was set explicitly rather than detected from the URL. */
-  modeOverridden: boolean
+  /**
+   * No longer returned since open-live#672 (OL-84): the mode always follows
+   * the gateway URL. Kept optional only for responses from an older backend.
+   */
+  modeOverridden?: boolean
   /** `osc` only. */
   oscServiceId?: string
   tokenSet: boolean

@@ -35,6 +35,7 @@ import {
   formFromTamsConnection,
   isUntrustedTamsHostError,
   tamsErrorMessage,
+  tamsSaveBlocked,
   validateTamsConnectionForm,
   type TamsConnectionForm,
 } from '@/lib/tamsConnection'
@@ -510,7 +511,11 @@ export function StoragePanel({ editId, onEditOpened }: {
           footer={
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={closeForm}>Cancel</Button>
-              <Button variant="active" onClick={() => void handleSave()} disabled={saving}>
+              <Button
+                variant="active"
+                onClick={() => void handleSave()}
+                disabled={saving || (formState.kind === 'tams' && tamsSaveBlocked(formState.form))}
+              >
                 {saving ? 'Saving…' : 'Save'}
               </Button>
             </div>
