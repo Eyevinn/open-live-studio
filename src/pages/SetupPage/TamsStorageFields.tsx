@@ -1,28 +1,21 @@
+import { useState } from 'react'
 import { inputCls, labelCls } from '@/components/ui/SrtDirectionFields'
 import type { ApiTamsStorageConnection, TamsConnectionTestResult } from '@/lib/api'
 import {
   DEFAULT_TAMS_OSC_SERVICE_ID,
-  TAMS_AUTH_MODE_LABELS,
   TAMS_TEST_STAGE_LABELS,
-  detectTamsAuthMode,
-  effectiveTamsAuthMode,
+  tamsFormGatewayKind,
+  tamsLiivoAddressError,
   tamsTestSummary,
   tokenDroppedByUrlChange,
-  type TamsAuthModeChoice,
   type TamsConnectionForm,
 } from '@/lib/tamsConnection'
-
-const MODE_CHOICES: TamsAuthModeChoice[] = ['auto', 'osc', 'static']
-
-function modeChoiceLabel(choice: TamsAuthModeChoice): string {
-  return choice === 'auto' ? 'Detect from URL' : TAMS_AUTH_MODE_LABELS[choice]
-}
 
 /** Subtitle of a TAMS row in the Storage list: URL plus service id or token state. */
 export function tamsRowDetail(c: ApiTamsStorageConnection): string {
   const auth = c.authMode === 'osc'
-    ? `${TAMS_AUTH_MODE_LABELS.osc}${c.modeOverridden ? '' : ' (detected)'} · service ${c.oscServiceId ?? DEFAULT_TAMS_OSC_SERVICE_ID}`
-    : `${TAMS_AUTH_MODE_LABELS.static}${c.modeOverridden ? '' : ' (detected)'} · ${c.tokenSet ? 'Token set' : 'No token'}`
+    ? `service ${c.oscServiceId ?? DEFAULT_TAMS_OSC_SERVICE_ID}`
+    : c.tokenSet ? 'Token set' : 'No token'
   return `${c.gatewayUrl} · ${auth}`
 }
 
@@ -63,19 +56,24 @@ interface Props {
 }
 
 /**
- * The TAMS gateway form of the Storage tab (OL-83 §8.1): name, gateway URL,
- * auth mode ("detected from URL" when not overridden), OSC service id under
- * Advanced (`osc` only) and a write-only token (`static` only) with "Clear
- * token". The token lives only in the dialog's state while typed.
+ * The TAMS gateway form of the Storage tab (OL-83 §8.1, OL-85): name, gateway
+ * URL and one line under it saying what the URL means. There is no
+ * authentication choice: a Liivo gateway instance gets its token from
+ * open-live (service id under Advanced), any other host is self-hosted with a
+ * write-only token and "Clear token". A Liivo address that is not a gateway
+ * instance shows an error line (Save is disabled by the panel). The token
+ * lives only in the dialog's state while typed.
  */
 export function TamsStorageFields({ form, editing, onChange }: Props) {
-  const detected = detectTamsAuthMode(form.gatewayUrl)
-  const mode = effectiveTamsAuthMode(form)
+  const kind = tamsFormGatewayKind(form)
+  const isLiivo = kind === 'liivo' || kind === 'liivo-invalid'
+  // Forced open while the address is wrong; stays open once shown (onToggle).
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   return (
     <>
       <div>
         <label className={labelCls} htmlFor="tams-name">Name</label>
-        <input id="tams-name" type="text" value={form.name} onChange={(e) => onChange({ name: e.target.value })} placeholder="OSC replay store" className={inputCls} />
+        <input id="tams-name" type="text" value={form.name} onChange={(e) => onChange({ name: e.target.value })} placeholder="Liivo replay store" className={inputCls} />
       </div>
       <div>
         <label className={labelCls} htmlFor="tams-url">Gateway URL</label>
@@ -87,49 +85,24 @@ export function TamsStorageFields({ form, editing, onChange }: Props) {
           placeholder="https://acme-replay.eyevinn-tams-gateway.auto.prod.osaas.io"
           className={inputCls}
         />
-      </div>
-      <div>
-        <label className={labelCls}>Authentication</label>
-        <div className="grid grid-cols-3 gap-2">
-          {MODE_CHOICES.map((choice) => {
-            // The backend cannot go back to detection once a mode was set explicitly.
-            const disabled = choice === 'auto' && editing?.modeOverridden === true
-            return (
-              <button
-                key={choice}
-                type="button"
-                disabled={disabled}
-                aria-pressed={form.authMode === choice}
-                onClick={() => onChange({ authMode: choice })}
-                className={`py-2 rounded text-sm border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                  form.authMode === choice
-                    ? 'bg-[var(--color-accent)] border-[var(--color-accent)] text-white'
-                    : 'bg-[var(--color-surface-2)] border-[var(--color-border-strong)] text-[var(--color-text-muted)] hover:text-orange-500'
-                }`}
-              >
-                {modeChoiceLabel(choice)}
-              </button>
-            )
-          })}
-        </div>
-        <p data-testid="tams-mode-note" className="text-xs text-[--color-text-muted] mt-1">
-          {form.authMode === 'auto'
-            ? detected
-              ? `Detected from URL: ${TAMS_AUTH_MODE_LABELS[detected]}${detected === 'osc' ? ' (OSC host)' : ''}`
-              : 'Detected from URL once a valid URL is entered (OSC hosts use an OSC service token)'
-            : detected && detected !== form.authMode
-              ? `Set explicitly; the URL suggests ${TAMS_AUTH_MODE_LABELS[detected]}`
-              : 'Set explicitly'}
-        </p>
+        {kind === 'liivo' && (
+          <p data-testid="tams-url-line" className="text-xs text-[--color-text-muted] mt-1">
+            Liivo gateway: Open Live uses this instance&apos;s Liivo access token. No token is stored here.
+          </p>
+        )}
+        {kind === 'liivo-invalid' && (
+          <p data-testid="tams-url-line" role="alert" className="text-xs text-red-400 mt-1">
+            {tamsLiivoAddressError(form)}
+          </p>
+        )}
+        {kind === 'self-hosted' && (
+          <p data-testid="tams-url-line" className="text-xs text-[--color-text-muted] mt-1">
+            Self-hosted gateway: add a bearer token if it needs one.
+          </p>
+        )}
       </div>
 
-      {mode === 'osc' && (
-        <p className="text-xs text-[--color-text-muted]">
-          open-live mints an OSC service access token with this instance&apos;s OSC access token. No token is stored.
-        </p>
-      )}
-
-      {mode === 'static' && (
+      {kind === 'self-hosted' && (
         <div>
           <label className={labelCls} htmlFor="tams-token">Token</label>
           <input
@@ -164,11 +137,16 @@ export function TamsStorageFields({ form, editing, onChange }: Props) {
         </div>
       )}
 
-      {mode === 'osc' && (
-        <details className="rounded border border-[--color-border] px-3 py-2">
+      {isLiivo && (
+        <details
+          data-testid="tams-advanced"
+          open={advancedOpen || kind === 'liivo-invalid'}
+          onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}
+          className="rounded border border-[--color-border] px-3 py-2"
+        >
           <summary className="text-xs text-[--color-text-muted] cursor-pointer">Advanced</summary>
           <div className="mt-2">
-            <label className={labelCls} htmlFor="tams-osc-service">OSC service id</label>
+            <label className={labelCls} htmlFor="tams-osc-service">Service id</label>
             <input
               id="tams-osc-service"
               type="text"
@@ -177,7 +155,7 @@ export function TamsStorageFields({ form, editing, onChange }: Props) {
               placeholder={DEFAULT_TAMS_OSC_SERVICE_ID}
               className={inputCls}
             />
-            <p className="text-xs text-[--color-text-muted] mt-1">Leave empty for {DEFAULT_TAMS_OSC_SERVICE_ID}.</p>
+            <p className="text-xs text-[--color-text-muted] mt-1">Liivo service of the gateway. Leave empty for {DEFAULT_TAMS_OSC_SERVICE_ID}.</p>
           </div>
         </details>
       )}
