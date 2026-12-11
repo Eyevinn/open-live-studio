@@ -17,6 +17,8 @@ import {
   parseRecordingStateFrame,
   recordedInputSet,
   recordingOutputMissing,
+  s3CapFromRefusal,
+  s3CapNote,
   sourceRecordErrorMessage,
 } from './input-recording'
 
@@ -76,6 +78,26 @@ describe('sourceRecordErrorMessage', () => {
     expect(sourceRecordErrorMessage(new ApiError('Source assignment not found', 404, {}))).toContain('no longer assigned')
     expect(sourceRecordErrorMessage(new ApiError('Database unavailable', 503, {}))).toBe('Could not change recording: Database unavailable')
     expect(sourceRecordErrorMessage(new TypeError('Failed to fetch'))).toBe('Could not reach open-live: Failed to fetch')
+  })
+})
+
+describe('S3 cap (RECORDING_MAX_INPUTS, OL-87)', () => {
+  const capErr = (message: string) => new ApiError(message, 409, { error: message, statusCode: 409, reason: 'record-cap-reached' })
+
+  it('learns the cap from the refusal text, else from the inputs already recorded', () => {
+    expect(s3CapFromRefusal(capErr('At most 4 inputs can be recorded per production (RECORDING_MAX_INPUTS)'), 2)).toBe(4)
+    expect(s3CapFromRefusal(capErr('Input recording is turned off on this instance (RECORDING_MAX_INPUTS=0)'), 0)).toBe(0)
+    expect(s3CapFromRefusal(capErr('cap reached'), 3)).toBe(3)
+  })
+
+  it('ignores any other error', () => {
+    expect(s3CapFromRefusal(new ApiError('nope', 400, { error: 'nope', statusCode: 400, reason: 'record-source-unsupported' }), 1)).toBeNull()
+    expect(s3CapFromRefusal(new Error('network'), 1)).toBeNull()
+  })
+
+  it('names the cap in the tooltip', () => {
+    expect(s3CapNote(4)).toBe('At most 4 inputs are recorded to S3 per production')
+    expect(s3CapNote(0)).toContain('turned off')
   })
 })
 

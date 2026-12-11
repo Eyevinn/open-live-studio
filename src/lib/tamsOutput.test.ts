@@ -7,18 +7,19 @@ vi.mock('./sat.js', () => ({ authenticateWithOpenLive: vi.fn(), getApiToken: vi.
 
 import { ApiError, type ApiOutput, type ApiStorageConnection, type TamsCaptureFlowStatus, type TamsDefaultsView } from './api'
 import {
+  DEFAULT_TAMS_FEEDS,
   ONE_TAMS_PER_PRODUCTION,
   emptyTamsOutputForm,
   expectedDelayMs,
   expectedDelayText,
   feedSourceCapped,
-  feedSourceOptions,
   flowForFeed,
   flowIndicator,
   formFromTamsOutput,
   assignErrorMessage,
   segmentForDelay,
   tamsCreateInput,
+  tamsFeedsOf,
   tamsPatchInput,
   tamsPickerConnections,
   tamsSettingsSummary,
@@ -60,8 +61,8 @@ describe('expectedDelayMs (spec §3.2 formula)', () => {
   })
 
   it('formats the range in seconds with one decimal', () => {
-    expect(expectedDelayText(expectedDelayMs(1000))).toBe('Expected replay delay ≈ 2.5 to 3.7 s')
-    expect(expectedDelayText({ low: 1100, high: 1500 })).toBe('Expected replay delay ≈ 1.1 to 1.5 s')
+    expect(expectedDelayText(expectedDelayMs(1000))).toBe('Expected delay behind live ≈ 2.5 to 3.7 s')
+    expect(expectedDelayText({ low: 1100, high: 1500 })).toBe('Expected delay behind live ≈ 1.1 to 1.5 s')
   })
 
   it('uses the typed segment, else the instance default, and nothing while out of range', () => {
@@ -158,25 +159,12 @@ describe('tamsSlotConflict (one TAMS output per production)', () => {
   })
 })
 
-describe('feeds', () => {
-  const names: Record<string, string> = { 'cam-1': 'Camera 1', 'cam-2': 'Camera 2', __test1__: 'Test pattern 1' }
-  const nameOf = (id: string) => names[id] ?? id
-
-  it('offers one checkbox per distinct assigned source, in pad order', () => {
-    const options = feedSourceOptions(
-      [
-        { mixerInput: 'video_in_2', sourceId: 'cam-2' },
-        { mixerInput: 'video_in_0', sourceId: 'cam-1' },
-        { mixerInput: 'video_in_3', sourceId: '__test1__' },
-        { mixerInput: 'video_in_1', sourceId: '__test1__' },
-      ],
-      nameOf,
-    )
-    expect(options).toEqual([
-      { sourceId: 'cam-1', label: 'Camera 1 (input 1)', note: null },
-      { sourceId: '__test1__', label: 'Test pattern 1 (inputs 2, 4)', note: 'lowest input is captured' },
-      { sourceId: 'cam-2', label: 'Camera 2 (input 3)', note: null },
-    ])
+describe('TAMS record choices (OL-87)', () => {
+  it("reads a tams assignment's feeds, and the server defaults without them", () => {
+    expect(tamsFeedsOf({ program: false, sources: ['a'] })).toEqual({ program: false, sources: ['a'] })
+    expect(tamsFeedsOf(undefined)).toEqual(DEFAULT_TAMS_FEEDS)
+    // A recording's program flag is never read as TAMS feeds.
+    expect(tamsFeedsOf({ program: false })).toEqual({ program: true, sources: [] })
   })
 
   it('ticks and unticks a source without duplicates', () => {
@@ -215,10 +203,11 @@ describe('per-feed status (§8.5)', () => {
 
   it('is green writing, amber starting/stalled, red error with lastError as tooltip', () => {
     expect(flowIndicator(flow({ state: 'writing' })).tone).toBe('green')
+    expect(flowIndicator(flow({ state: 'writing' })).title).toBe('TAMS capture: writing')
     expect(flowIndicator(flow({ state: 'starting' })).tone).toBe('amber')
     expect(flowIndicator(flow({ state: 'stalled' })).tone).toBe('amber')
     expect(flowIndicator(flow({ state: 'error', lastError: 'HTTP 503' }))).toEqual({
-      tone: 'red', label: 'Error', title: 'Replay capture error: HTTP 503',
+      tone: 'red', label: 'Error', title: 'TAMS capture error: HTTP 503',
     })
   })
 })

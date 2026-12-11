@@ -7,7 +7,7 @@ import { useSourcesStore } from '@/store/sources.store'
 import { useGraphicsStore } from '@/store/graphics.store'
 import { useOutputsStore } from '@/store/outputs.store'
 import { ApiError, productionsApi, productionConfigsApi, serverInfoApi } from '@/lib/api'
-import type { ProductionConfig, ProductionGraphicAssignment } from '@/lib/api'
+import type { ApiOutput, OutputFeeds, ProductionConfig, ProductionGraphicAssignment } from '@/lib/api'
 import { PRODUCTION_PROPERTIES, type TemplateProperty } from '@/lib/production-schema'
 import { Button } from '@/components/ui/Button'
 import { InlineCopyButton } from '@/components/ui/InlineCopyButton'
@@ -18,13 +18,18 @@ import { Modal } from '@/components/ui/Modal'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { selectCls, inputCls, InfoTip, ConfigFieldGroup } from '@/components/ui/ProductionConfigFields'
 import { useIsPhone } from '@/hooks/usePhoneLayout'
-import { ONE_RECORDING_PER_PRODUCTION, RECORDING_SLOT_HELP, isRecordingOutput, recordingSlotConflict } from '@/lib/recordingOutput'
-import { RECORD_NO_OUTPUT_WARNING, hasRecordingOutputAssigned, isRecordableSource, recordingOutputMissing } from '@/lib/input-recording'
-import { RecordToggle } from './RecordToggle'
-import { TamsFeedsField } from './TamsFeedsField'
+import { ONE_RECORDING_PER_PRODUCTION, RECORDING_SLOT_HELP, isRecordingOutput, recordingSlotConflict, recordsProgram } from '@/lib/recordingOutput'
+import {
+  RECORD_LIVE_NOTE, RECORD_NO_OUTPUT_WARNING, RECORD_UNSUPPORTED_SOURCE, isRecordableSource, recordingOutputMissing,
+  s3CapFromRefusal, s3CapNote, sourceRecordErrorMessage,
+} from '@/lib/input-recording'
+import { CaptureFlowIndicator, RecordTargets } from './RecordTargets'
 import { useTamsStatus } from '@/hooks/useTamsStatus'
 import { useTamsDefaults } from '@/hooks/useTamsDefaults'
-import { ONE_TAMS_PER_PRODUCTION, TAMS_OUTPUT_LABEL, assignErrorMessage, isTamsOutput, tamsSlotConflict } from '@/lib/tamsOutput'
+import {
+  ONE_TAMS_PER_PRODUCTION, TAMS_LOWEST_INPUT_NOTE, TAMS_OUTPUT_LABEL, assignErrorMessage, feedSourceCapped, flowForFeed, isTamsOutput,
+  maxInputsNote, tamsFeedsOf, tamsSlotConflict, toggleFeedSource, type FeedKey,
+} from '@/lib/tamsOutput'
 import { SaveProductionDialog } from './SaveConfigDialog'
 import { RestoreConfigDialog } from './RestoreConfigDialog'
 import { editLink, missingSecretsMessage, productionMissingSecrets, secretLabel } from '@/lib/configImport'
@@ -290,7 +295,7 @@ const OUTPUT_TYPE_LABELS: Record<string, string> = {
   tams: TAMS_OUTPUT_LABEL,
 }
 
-const OUTPUTS_INFO = 'Output destinations for the programme signal: SRT transmitters, EFP encoders, RTMP platforms, a Recording to object storage, and a TAMS output for Replay capture (choose its feeds below it).'
+const OUTPUTS_INFO = 'Output destinations for the programme signal: SRT transmitters, EFP encoders, RTMP platforms, a Recording to object storage, and a TAMS output.'
 
 /** Why a slot may not hold `candidateId`: one Recording and one TAMS output per production. */
 function outputSlotConflict(slotIds: string[], slotIndex: number, candidateId: string, outputs: Parameters<typeof recordingSlotConflict>[3]): string | null {
@@ -313,11 +318,9 @@ interface OutputSlotRowProps {
   /** May reject (for example the server's one-TAMS `409`); the message is shown on the slot. */
   onChange: (id: string) => void | Promise<void>
   onRemove: () => void
-  /** Shown under the slot (the TAMS output's Feeds). */
-  children?: ReactNode
 }
 
-function OutputSlotRow({ value, slotIndex, usedIds, canRemove, onChange, onRemove, children }: OutputSlotRowProps) {
+function OutputSlotRow({ value, slotIndex, usedIds, canRemove, onChange, onRemove }: OutputSlotRowProps) {
   const outputs = useOutputsStore((s) => s.outputs)
   const [refused, setRefused] = useState<string | null>(null)
   const selected = outputs.find((o) => o.id === value)
@@ -392,7 +395,6 @@ function OutputSlotRow({ value, slotIndex, usedIds, canRemove, onChange, onRemov
       {isRecording && otherRecordings && <p className="text-[10px] text-[--color-text-muted]">{ONE_RECORDING_PER_PRODUCTION}</p>}
       {isTams && otherTams && <p className="text-[10px] text-[--color-text-muted]">{ONE_TAMS_PER_PRODUCTION}</p>}
       {refused && <p className="text-[10px] text-amber-400" role="alert">{refused}</p>}
-      {children}
     </div>
   )
 }
@@ -409,12 +411,12 @@ function TamsTag() {
 // ---------------------------------------------------------------------------
 
 /**
- * Footer shown while the production is live. "Record this input" (OL-32) and
- * the TAMS output's feeds (OL-83 §8.4) stay editable while live (they apply
- * from the next activation); everything else is read-only (OL-40).
+ * Footer shown while the production is live. The record choices (S3 and TAMS
+ * per feed, OL-87) stay editable while live (they apply from the next
+ * activation); everything else is read-only (OL-40).
  */
 export const LIVE_OPTIONS_FOOTER =
-  'This production is live. Only \u201cRecord this input\u201d and the TAMS output\u2019s feeds can be changed, and they apply from the next activation. Deactivate the production to change anything else.'
+  'This production is live. Only the record choices can be changed, and they apply from the next activation. Deactivate the production to change anything else.'
 
 interface OptionsModalProps {
   production: Production
@@ -422,7 +424,7 @@ interface OptionsModalProps {
 }
 
 export function ProductionOptionsModal({ production, onClose }: OptionsModalProps) {
-  const { assignSource, unassignSource, setSourceRecord, fetchAll, assignGraphic, unassignGraphic, updateValues, updateName, assignOutput, unassignOutput } = useProductionsStore()
+  const { assignSource, unassignSource, setSourceRecord, setOutputFeeds, fetchAll, assignGraphic, unassignGraphic, updateValues, updateName, assignOutput, unassignOutput } = useProductionsStore()
   const sources = useSourcesStore((s) => s.sources)
   const graphics = useGraphicsStore((s) => s.graphics)
   const catalogueOutputs = useOutputsStore((s) => s.outputs)
@@ -490,61 +492,115 @@ export function ProductionOptionsModal({ production, onClose }: OptionsModalProp
   const sourceIds = new Set(sources.map((s) => s.id))
   const isValidSource = (sourceId: string) => sourceIds.has(sourceId) || sourceId in VIRTUAL_SOURCE_NAMES
 
-  // ISO input recording (OL-32, studio#233): one Record toggle per assigned
-  // input. It writes through `PUT .../sources/:mixerInput/record`, so it works
-  // while live too (applies from the next activation).
-  const hasRecOutput = hasRecordingOutputAssigned(outputList, catalogueOutputs)
+  // Record rows (OL-87): Program and every source say where they are recorded,
+  // S3 (a Recording output is assigned) and/or TAMS (a TAMS output is). Each
+  // box writes through its own endpoint, so they stay editable while live
+  // (applies from the next activation):
+  //   Program S3   PATCH .../outputs/:recordingId { feeds: { program } } (OL-86)
+  //   source S3    PUT .../sources/:mixerInput/record (OL-32)
+  //   Program TAMS PATCH .../outputs/:tamsId { feeds: { program } }
+  //   source TAMS  PATCH .../outputs/:tamsId { feeds: { sources } } (OL-82 §3.3)
+  // The store holds what the last write stored; the prop is the fallback.
+  const stored = useProductionsStore((s) => s.productions.find((p) => p.id === production.id)) ?? production
+  const sourceName = (sourceId: string) => sources.find((s) => s.id === sourceId)?.name ?? VIRTUAL_SOURCE_NAMES[sourceId] ?? sourceId
+  const assignedOf = (match: (o: ApiOutput | undefined) => boolean) => stored.outputAssignments.find(
+    (a) => outputList.includes(a.outputId) && match(catalogueOutputs.find((o) => o.id === a.outputId)),
+  )
+  const recordingAssignment = assignedOf(isRecordingOutput)
+  const tamsAssignment = assignedOf(isTamsOutput)
+  const tamsOutputId = tamsAssignment?.outputId
+  const tamsStatus = useTamsStatus(production.id, isActive && !!tamsOutputId)
+  const tamsDefaults = useTamsDefaults(!!tamsOutputId)
+  const tamsFeeds = tamsFeedsOf(tamsAssignment?.feeds)
+  const tamsMaxInputs = tamsStatus?.defaults.maxInputs ?? tamsDefaults?.defaults.maxInputs
+  const tamsFlows = tamsStatus?.outputId === tamsOutputId ? tamsStatus?.status.flows : undefined
   const recordedNow = new Set((production.inputRecordings ?? []).map((r) => r.mixerInput))
-  function recordToggle(pad: string, sourceId: string, label?: string) {
-    if (!sourceId) return null
-    const stored = production.sources.find((s) => s.mixerInput === pad)
-    // Disabled until the assignment for this source is stored.
-    const record = stored && stored.sourceId === sourceId ? (stored.record ?? 'off') : null
-    const name = label ?? sourceName(sourceId)
+  // RECORDING_MAX_INPUTS is not published: learned from a `record-cap-reached` refusal.
+  const [s3Cap, setS3Cap] = useState<number | null>(null)
+  const s3RecordedCount = stored.sources.filter((a) => a.record === 'transcode').length
+  const hasRecordTargets = !!recordingAssignment || !!tamsAssignment
+
+  function saveFeeds(outputId: string, feeds: Partial<OutputFeeds>) {
+    return setOutputFeeds(production.id, outputId, feeds).then(() => undefined)
+  }
+  function captureIndicator(feed: FeedKey, name: string, ticked: boolean) {
+    if (!isActive || !ticked) return null
+    const flow = flowForFeed(tamsFlows, feed)
+    return flow ? <CaptureFlowIndicator flow={flow} name={name} /> : null
+  }
+
+  function programRecordRow() {
     return (
-      <RecordToggle
-        key={`${pad}:${sourceId}`}
-        productionId={production.id}
-        mixerInput={pad}
-        sourceLabel={name}
-        record={record}
-        recordable={isRecordableSource(sourceId, sources)}
-        isLive={isActive}
-        currentlyRecording={recordedNow.has(pad)}
-        hasRecordingOutput={hasRecOutput}
+      <RecordTargets
+        idPrefix={`record-${production.id}-program`}
+        name="Program"
+        s3={recordingAssignment ? {
+          checked: recordsProgram(recordingAssignment),
+          onChange: (next) => saveFeeds(recordingAssignment.outputId, { program: next }),
+          errorMessage: (err) => assignErrorMessage(err),
+        } : null}
+        tams={tamsAssignment ? {
+          checked: tamsFeeds.program,
+          onChange: (next) => saveFeeds(tamsAssignment.outputId, { program: next }),
+          errorMessage: (err) => assignErrorMessage(err),
+          status: captureIndicator({ role: 'pgm' }, 'Program', tamsFeeds.program),
+        } : null}
       />
     )
   }
 
-  // TAMS output (OL-83 §8.4/§8.5): the assigned one, its feeds, the cap and
-  // the per-feed status polled every 5 s while live.
-  const sourceName = (sourceId: string) => sources.find((s) => s.id === sourceId)?.name ?? VIRTUAL_SOURCE_NAMES[sourceId] ?? sourceId
-  const tamsOutputId = outputList.find((id) => isTamsOutput(catalogueOutputs.find((o) => o.id === id)))
-  const tamsStatus = useTamsStatus(production.id, isActive && !!tamsOutputId)
-  const tamsDefaults = useTamsDefaults(!!tamsOutputId)
-  const guestPads = guestSlotAssignments(production.sources).map((a) => a.mixerInput)
-  const feedPadLabel = (mi: string) => {
-    const g = guestPads.indexOf(mi)
-    return g >= 0 ? `guest slot ${g + 1}` : `input ${padIndex(mi) + 1}`
-  }
-  function tamsFeeds(outputId: string) {
-    // Only once the assignment is stored: the feeds PATCH needs it.
-    const assignment = production.outputAssignments.find((a) => a.outputId === outputId)
-    if (outputId !== tamsOutputId || !assignment) return null
+  function recordToggle(pad: string, sourceId: string, label?: string) {
+    if (!sourceId) return null
+    const assignment = stored.sources.find((s) => s.mixerInput === pad)
+    // Disabled until the assignment for this source is stored.
+    const isStored = !!assignment && assignment.sourceId === sourceId
+    const s3On = isStored && assignment.record === 'transcode'
+    const recordable = isRecordableSource(sourceId, sources)
+    const name = label ?? sourceName(sourceId)
+    const tamsOn = tamsFeeds.sources.includes(sourceId)
+    const tamsCapped = feedSourceCapped(tamsFeeds, sourceId, tamsMaxInputs)
+    const onSeveralPads = stored.sources.filter((s) => s.sourceId === sourceId).length > 1
     return (
-      <TamsFeedsField
-        productionId={production.id}
-        outputId={outputId}
-        feeds={assignment.feeds}
-        assignments={production.sources}
-        sourceName={sourceName}
-        padLabel={feedPadLabel}
-        isActive={isActive}
-        status={tamsStatus}
-        maxInputs={tamsStatus?.defaults.maxInputs ?? tamsDefaults?.defaults.maxInputs}
+      <RecordTargets
+        key={`${pad}:${sourceId}`}
+        idPrefix={`record-${production.id}-${pad}`}
+        name={name}
+        s3={recordingAssignment ? {
+          checked: s3On,
+          pending: !isStored,
+          blockedReason: !recordable
+            ? RECORD_UNSUPPORTED_SOURCE
+            : s3Cap !== null && s3RecordedCount >= s3Cap ? s3CapNote(s3Cap) : null,
+          onChange: async (next) => {
+            try {
+              await setSourceRecord(production.id, pad, next ? 'transcode' : 'off')
+            } catch (err) {
+              const cap = s3CapFromRefusal(err, s3RecordedCount)
+              if (cap !== null) setS3Cap(cap)
+              throw err
+            }
+          },
+          errorMessage: sourceRecordErrorMessage,
+          status: isActive && recordedNow.has(pad)
+            ? <span className="text-[9px] font-bold uppercase tracking-wider text-red-400">Recording now</span>
+            : null,
+        } : null}
+        tams={tamsAssignment ? {
+          checked: tamsOn,
+          pending: !isStored,
+          blockedReason: tamsCapped && tamsMaxInputs !== undefined ? maxInputsNote(tamsMaxInputs) : null,
+          hint: onSeveralPads ? TAMS_LOWEST_INPUT_NOTE : undefined,
+          onChange: (next) => saveFeeds(tamsAssignment.outputId, {
+            // Defensive: never send a source id that is no longer on a pad.
+            sources: toggleFeedSource(tamsFeeds.sources.filter((id) => stored.sources.some((s) => s.sourceId === id)), sourceId, next),
+          }),
+          errorMessage: (err) => assignErrorMessage(err),
+          status: captureIndicator({ role: 'iso', sourceId }, name, tamsOn),
+        } : null}
       />
     )
   }
+
   const guestSlotPad = (i: number) => guestSlotAssignments(production.sources)[i]?.mixerInput ?? guestSlotMixerInput(i)
 
   // Non-guest assignments by pad. Guest slots (returnFeed assignments) are
@@ -782,6 +838,14 @@ export function ProductionOptionsModal({ production, onClose }: OptionsModalProp
                 <InfoTip text="Camera feeds and other inputs assigned to mixer slots. Each source connects to a video input on the vision mixer." />
               </div>
               {sourceMoveError && <p role="alert" className="text-xs text-red-400">{sourceMoveError}</p>}
+              {/* Once for every record row (OL-87 item 4). */}
+              {isActive && hasRecordTargets && <p role="note" className="text-[10px] text-amber-400">{RECORD_LIVE_NOTE}</p>}
+              {hasRecordTargets && (
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-xs text-[--color-text-primary]">Program</span>
+                  {programRecordRow()}
+                </div>
+              )}
               {isActive ? (
                 <div className="flex flex-col gap-1.5">
                   {production.sources.filter((s) => !isGuestSlotAssignment(s)).length === 0
@@ -887,8 +951,6 @@ export function ProductionOptionsModal({ production, onClose }: OptionsModalProp
                             </div>
                             {/* The recorder is wired at activation (studio#216 item 16). */}
                             {isRecordingOutput(out) && <p className="text-[10px] text-amber-400" role="note">{RECORDING_SLOT_HELP}</p>}
-                            {/* Feeds stay editable while live (next activation, OL-83 §8.4). */}
-                            {tamsFeeds(outputId)}
                           </div>
                         )
                       })
@@ -897,9 +959,7 @@ export function ProductionOptionsModal({ production, onClose }: OptionsModalProp
               ) : (
                 <div className="flex flex-col gap-2">
                   {outputList.map((id, i) => (
-                    <OutputSlotRow key={i} value={id} slotIndex={i} usedIds={outputList} canRemove={true} onChange={(newId) => handleOutputChange(i, newId)} onRemove={() => void handleOutputRemove(i)}>
-                      {id ? tamsFeeds(id) : null}
-                    </OutputSlotRow>
+                    <OutputSlotRow key={i} value={id} slotIndex={i} usedIds={outputList} canRemove={true} onChange={(newId) => handleOutputChange(i, newId)} onRemove={() => void handleOutputRemove(i)} />
                   ))}
                   {outputList.length < MAX_OUTPUTS && (
                     <button type="button" onClick={() => setOutputList((prev) => [...prev, ''])} className="text-xs text-[--color-accent] hover:opacity-80 text-left transition-opacity">+ New Output</button>

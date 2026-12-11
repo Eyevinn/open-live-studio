@@ -77,7 +77,7 @@ function retentionDefaultLabel(defaults: TamsDefaultsView | null): string {
 
 /**
  * The TAMS output's fields in the New/Edit Output dialog (OL-83 §8.3): TAMS
- * storage picker, segment length with the expected replay delay, rolling
+ * storage picker, segment length with the expected delay behind live, rolling
  * buffer, container and video bitrate. An empty field is the instance default,
  * shown as the placeholder.
  */

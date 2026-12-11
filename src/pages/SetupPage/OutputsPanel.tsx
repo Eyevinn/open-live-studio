@@ -668,7 +668,7 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
               type="text"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder={newType === 'recording' ? 'Program recording' : newType === 'tams' ? 'Replay 1 s' : 'Program SRT'}
+              placeholder={newType === 'recording' ? 'Program recording' : newType === 'tams' ? 'TAMS 1 s' : 'Program SRT'}
               className={inputCls}
             />
           </div>

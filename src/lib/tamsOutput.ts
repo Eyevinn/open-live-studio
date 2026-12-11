@@ -1,6 +1,6 @@
 // ─── TAMS output, feeds and capture status (OL-83, studio#276) ──────────────
-// Pure helpers behind the "TAMS (Replay capture)" output type in the Outputs
-// tab, the Feeds choice on a production's TAMS output slot and the per-feed
+// Pure helpers behind the "TAMS" output type in the Outputs tab, the TAMS
+// record choices on a production's record rows (OL-87) and the per-feed
 // capture indicators, kept out of the components so they are unit-tested.
 // Contract: open-live `docs/specs/tams-storage-output.md` §3.2 to §3.4 and
 // §8.3 to §8.5; shapes from open-live `src/routes/outputs.ts`,
@@ -14,7 +14,7 @@ import {
   type OutputCreateInput,
   type OutputFeeds,
   type OutputPatchInput,
-  type ProductionSourceAssignment,
+  type ProgramFeeds,
   type TamsCaptureFlowState,
   type TamsCaptureFlowStatus,
   type TamsContainer,
@@ -23,9 +23,10 @@ import {
   type TamsOutputSettings,
   type TamsOutputSettingsPatch,
 } from '@/lib/api'
+import { isOutputFeeds } from '@/lib/outputFeeds'
 
 /** Label of the output type in the Outputs tab (§8.3). */
-export const TAMS_OUTPUT_LABEL = 'TAMS (Replay capture)'
+export const TAMS_OUTPUT_LABEL = 'TAMS'
 
 /** Why a second TAMS output is refused before the call (§8.4). */
 export const ONE_TAMS_PER_PRODUCTION = 'Only one TAMS output is used per production.'
@@ -42,7 +43,7 @@ export const NO_TAMS_STORAGE = 'No TAMS storage'
 
 /** Help text next to the segment length (from the removed OL-81 capture panel). */
 export const TAMS_SEGMENT_HELP =
-  'Shorter segments make clips available sooner in Open Replay but write more objects to the gateway.'
+  'Shorter segments make media readable from the store sooner, but write more objects to the gateway.'
 
 /** Studio polls `GET .../tams-status` this often while a live production has a TAMS output (§3.4). */
 export const TAMS_STATUS_POLL_MS = 5000
@@ -61,10 +62,10 @@ export function isTamsOutput(o: Pick<ApiOutput, 'outputType'> | undefined): bool
   return o?.outputType === 'tams'
 }
 
-// ─── Expected replay delay (§3.2) ───────────────────────────────────────────
+// ─── Expected delay behind live (§3.2) ──────────────────────────────────────
 
 /**
- * Expected replay delay behind live for segment length `segmentMs` (ADR-015
+ * Expected delay behind live, for a reader following the live edge, for segment length `segmentMs` (ADR-015
  * latency budget, spec §3.2): `M = clamp(S + 400, 800, 3000)`,
  * `low = S + 100 + M`, `high = 2·S + 300 + M`. Mirrors open-live
  * `expectedDelayMs` so the form can update as the value is typed.
@@ -74,9 +75,9 @@ export function expectedDelayMs(segmentMs: number): TamsDelayRange {
   return { low: segmentMs + 100 + m, high: 2 * segmentMs + 300 + m }
 }
 
-/** "Expected replay delay ≈ 2.5 to 3.7 s". */
+/** "Expected delay behind live ≈ 2.5 to 3.7 s". */
 export function expectedDelayText(range: TamsDelayRange): string {
-  return `Expected replay delay ≈ ${(range.low / 1000).toFixed(1)} to ${(range.high / 1000).toFixed(1)} s`
+  return `Expected delay behind live ≈ ${(range.low / 1000).toFixed(1)} to ${(range.high / 1000).toFixed(1)} s`
 }
 
 // ─── Output form (§8.3) ─────────────────────────────────────────────────────
@@ -257,49 +258,21 @@ export function assignErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Could not assign the output'
 }
 
-// ─── Feeds (§8.4) ───────────────────────────────────────────────────────────
+// ─── TAMS record choices (§8.4, OL-87) ──────────────────────────────────────
 
-/** One source checkbox of the Feeds choice. */
-export interface FeedSourceOption {
-  sourceId: string
-  /** "Camera 2 (input 3)", or "Camera 2 (inputs 1, 3)" for a source on several pads. */
-  label: string
-  /** Shown for a source on several pads: only the lowest one is captured. */
-  note: string | null
-}
-
-function padIndex(mixerInput: string): number {
-  return parseInt(/(\d+)$/.exec(mixerInput)?.[1] ?? '0', 10)
-}
+/** The server's defaults for a `tams` assignment (program on, no sources). */
+export const DEFAULT_TAMS_FEEDS: OutputFeeds = { program: true, sources: [] }
 
 /**
- * One option per **distinct** assigned source id, in the order of its lowest
- * pad (§8.4). `nameOf` gives the source's display name; `padLabel` the pad's
- * (default "input N", 1-based like the source slots).
+ * The TAMS feeds of a stored assignment; the server defaults while it has
+ * none (or, defensively, while it carries a recording's `{ program }` shape).
  */
-export function feedSourceOptions(
-  assignments: readonly ProductionSourceAssignment[],
-  nameOf: (sourceId: string) => string,
-  padLabel: (mixerInput: string) => string = (p) => `input ${padIndex(p) + 1}`,
-): FeedSourceOption[] {
-  const pads = new Map<string, string[]>()
-  for (const a of [...assignments].sort((x, y) => padIndex(x.mixerInput) - padIndex(y.mixerInput))) {
-    if (!a.sourceId) continue
-    const list = pads.get(a.sourceId) ?? []
-    list.push(a.mixerInput)
-    pads.set(a.sourceId, list)
-  }
-  return [...pads.entries()].map(([sourceId, list]) => {
-    const labels = list.map(padLabel)
-    const several = list.length > 1
-    const where = several ? `inputs ${labels.map((l) => l.replace(/^input /, '')).join(', ')}` : labels[0]
-    return {
-      sourceId,
-      label: `${nameOf(sourceId)} (${where})`,
-      note: several ? 'lowest input is captured' : null,
-    }
-  })
+export function tamsFeedsOf(feeds: OutputFeeds | ProgramFeeds | undefined): OutputFeeds {
+  return isOutputFeeds(feeds) ? feeds : DEFAULT_TAMS_FEEDS
 }
+
+/** Tooltip on the TAMS box of a source on several pads: one flow, from its lowest pad. */
+export const TAMS_LOWEST_INPUT_NOTE = 'This source is on several inputs: its lowest input is captured.'
 
 /** `feeds.sources` with `sourceId` ticked or unticked; order kept, no duplicates. */
 export function toggleFeedSource(sources: readonly string[], sourceId: string, checked: boolean): string[] {
@@ -307,7 +280,7 @@ export function toggleFeedSource(sources: readonly string[], sourceId: string, c
   return checked ? [...without, sourceId] : without
 }
 
-/** "At most N sources are captured per production" (§8.4). */
+/** "At most N sources are captured per production" (§8.4): the TAMS cap tooltip. */
 export function maxInputsNote(maxInputs: number): string {
   return `At most ${maxInputs} sources are captured per production`
 }
@@ -345,17 +318,6 @@ const FLOW_STATE_LABELS: Record<TamsCaptureFlowState, string> = {
 export function flowIndicator(flow: TamsCaptureFlowStatus): { tone: FlowIndicatorTone; label: string; title: string } {
   const tone: FlowIndicatorTone = flow.state === 'writing' ? 'green' : flow.state === 'error' ? 'red' : 'amber'
   const label = FLOW_STATE_LABELS[flow.state]
-  const title = flow.state === 'error' && flow.lastError ? `Replay capture error: ${flow.lastError}` : `Replay capture: ${label.toLowerCase()}`
+  const title = flow.state === 'error' && flow.lastError ? `TAMS capture error: ${flow.lastError}` : `TAMS capture: ${label.toLowerCase()}`
   return { tone, label, title }
-}
-
-// ─── Open Replay tags (ADR-015 A12 / A14) ───────────────────────────────────
-
-/**
- * The tags that select a production's captured sources in Open Replay. Tag
- * names have no dot (A14). Both are needed (A12): the program flow carries the
- * production tag too, with `openlive-role=pgm`.
- */
-export function captureTags(productionId: string): { production: string; role: string } {
-  return { production: `openlive-production=${productionId}`, role: 'openlive-role=iso' }
 }

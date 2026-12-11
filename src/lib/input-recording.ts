@@ -12,19 +12,40 @@ export const RECORDABLE_STREAM_TYPES: readonly StreamType[] = ['whip', 'srt', 'e
 /** Id of the virtual WHIP input source; it is a WHIP source and so recordable. */
 const VIRTUAL_WHIP_SOURCE_ID = 'Whip'
 
-/** `record` is read at activation (`appliesFrom: 'next-activation'`). */
-export const RECORD_APPLIES_NOTE = 'Applies from the next activation.'
-
-/** A running production keeps recording what it was activated with. */
+/**
+ * Shown once above the record rows while live (OL-87 item 4): `record` and the
+ * output `feeds` are read at activation, so a running production keeps
+ * recording what it was activated with.
+ */
 export const RECORD_LIVE_NOTE =
-  'This production is live: the change applies from the next activation. Inputs record what they were activated with until then.'
+  'This production is live: record choices apply from the next activation. Until then it records what it was activated with.'
 
 /** `recordingOutputAssigned: false` with `record: 'transcode'` (OL-32 Q1). */
 export const RECORD_NO_OUTPUT_WARNING =
   'No Recording output is assigned to this production. Add one, or this input is not recorded when the production is activated.'
 
-/** Toggle disabled for test, HTML and clip sources. */
+/** Tooltip of the disabled S3 box on test, HTML and clip sources. */
 export const RECORD_UNSUPPORTED_SOURCE = 'Only WHIP, SRT and EFP sources can be recorded.'
+
+/** Tooltip of an S3 box disabled by `RECORDING_MAX_INPUTS` (0 = input recording turned off). */
+export function s3CapNote(cap: number): string {
+  return cap === 0
+    ? 'Recording inputs to S3 is turned off on this instance (RECORDING_MAX_INPUTS=0).'
+    : `At most ${cap} inputs are recorded to S3 per production`
+}
+
+/**
+ * `RECORDING_MAX_INPUTS`, learned from a `record-cap-reached` refusal (the
+ * backend does not publish it otherwise): the number in its message, else
+ * `recordedCount` (the inputs already recorded when the refusal came). Null
+ * for any other error.
+ */
+export function s3CapFromRefusal(err: unknown, recordedCount: number): number | null {
+  if (!(err instanceof ApiError) || errorReason(err.body) !== 'record-cap-reached') return null
+  if (/RECORDING_MAX_INPUTS=0|turned off/i.test(err.message)) return 0
+  const n = /At most (\d+)/i.exec(err.message)?.[1]
+  return n !== undefined ? parseInt(n, 10) : recordedCount
+}
 
 const RECORD_REASON_TEXT: Record<InputRecordingErrorReason, string> = {
   'record-mode-unsupported': 'This recording mode is not supported.',

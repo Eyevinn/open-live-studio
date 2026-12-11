@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ApiProduction } from '@/lib/api'
+import type { ApiProduction, OutputFeeds } from '@/lib/api'
 
 // Mock the API layer so the store under test never performs real network I/O.
 // Each method is a vi.fn() whose behaviour is configured per test.
@@ -310,7 +310,7 @@ describe('feeds.sources pruning on source changes (open-live withSourcesPruned)'
   it('drops a feed source that a pad swap takes off its last pad', async () => {
     api.assignSource.mockResolvedValueOnce(undefined as never)
     await useProductionsStore.getState().assignSource('p1', { sourceId: 'src-b', mixerInput: 'video_in_0' })
-    expect(useProductionsStore.getState().productions[0]!.outputAssignments[0]!.feeds?.sources).toEqual(['src-c'])
+    expect((useProductionsStore.getState().productions[0]!.outputAssignments[0]!.feeds as OutputFeeds).sources).toEqual(['src-c'])
   })
 
   it('keeps a feed source that is still on another pad', async () => {
@@ -319,21 +319,43 @@ describe('feeds.sources pruning on source changes (open-live withSourcesPruned)'
     await useProductionsStore.getState().assignSource('p1', { sourceId: 'src-c', mixerInput: 'video_in_2' })
     api.unassignSource.mockResolvedValueOnce(undefined as never)
     await useProductionsStore.getState().unassignSource('p1', 'video_in_1')
-    expect(useProductionsStore.getState().productions[0]!.outputAssignments[0]!.feeds?.sources).toEqual(['src-c'])
+    expect((useProductionsStore.getState().productions[0]!.outputAssignments[0]!.feeds as OutputFeeds).sources).toEqual(['src-c'])
   })
 
   it('drops a feed source when its pad is unassigned', async () => {
     api.unassignSource.mockResolvedValueOnce(undefined as never)
     await useProductionsStore.getState().unassignSource('p1', 'video_in_0')
-    expect(useProductionsStore.getState().productions[0]!.outputAssignments[0]!.feeds?.sources).toEqual(['src-c'])
+    expect((useProductionsStore.getState().productions[0]!.outputAssignments[0]!.feeds as OutputFeeds).sources).toEqual(['src-c'])
   })
 
   it('a later feeds PATCH after a pad swap carries no stale id', async () => {
     api.assignSource.mockResolvedValueOnce(undefined as never)
     api.setOutputFeeds.mockResolvedValueOnce({ outputId: 'o1', feeds: { program: true, sources: ['src-c', 'src-b'] }, appliesFrom: 'next-activation' } as never)
     await useProductionsStore.getState().assignSource('p1', { sourceId: 'src-b', mixerInput: 'video_in_0' })
-    const cur = useProductionsStore.getState().productions[0]!.outputAssignments[0]!.feeds!
+    const cur = useProductionsStore.getState().productions[0]!.outputAssignments[0]!.feeds as OutputFeeds
     await useProductionsStore.getState().setOutputFeeds('p1', 'o1', { sources: [...cur.sources, 'src-b'] })
     expect(api.setOutputFeeds).toHaveBeenCalledWith('p1', 'o1', { sources: ['src-c', 'src-b'] })
+  })
+
+  it("leaves a recording assignment's program flag alone (OL-86)", async () => {
+    useProductionsStore.setState({
+      productions: [makeProduction({
+        sources: [{ sourceId: 'src-a', mixerInput: 'video_in_0' }],
+        outputAssignments: [{ outputId: 'rec', feeds: { program: false } }, assignment('o1', ['src-a'])],
+      })],
+    })
+    api.unassignSource.mockResolvedValueOnce(undefined as never)
+    await useProductionsStore.getState().unassignSource('p1', 'video_in_0')
+    const [rec, tams] = useProductionsStore.getState().productions[0]!.outputAssignments
+    expect(rec!.feeds).toEqual({ program: false })
+    expect(tams!.feeds).toEqual({ program: true, sources: [] })
+  })
+
+  it('mirrors the effective program flag of a recording assignment', async () => {
+    useProductionsStore.setState({ productions: [makeProduction({ outputAssignments: [{ outputId: 'rec' }] })] })
+    api.setOutputFeeds.mockResolvedValueOnce({ outputId: 'rec', feeds: { program: false }, appliesFrom: 'now' } as never)
+    await useProductionsStore.getState().setOutputFeeds('p1', 'rec', { program: false })
+    expect(api.setOutputFeeds).toHaveBeenCalledWith('p1', 'rec', { program: false })
+    expect(useProductionsStore.getState().productions[0]!.outputAssignments[0]!.feeds).toEqual({ program: false })
   })
 })

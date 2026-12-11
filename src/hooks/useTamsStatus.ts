@@ -3,7 +3,7 @@ import { productionsApi, type TamsStatusView } from '@/lib/api'
 import { TAMS_STATUS_POLL_MS } from '@/lib/tamsOutput'
 
 /**
- * Replay capture status of one production (`GET
+ * TAMS capture status of one production (`GET
  * /api/v1/productions/:id/tams-status`, OL-82 §3.4). While `enabled` (the
  * production is live with a TAMS output assigned) it loads once, then polls
  * every 5 s (§8.5: no WebSocket message, Studio polls). A poll never overlaps

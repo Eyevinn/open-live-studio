@@ -5,7 +5,7 @@
 // Storage selection is a string: '' is the instance default (the synthetic
 // `default` connection, MINIO_* env) and serializes to NO `connectionId` on
 // create, exactly like the clip picker. Any other value is a stored connection id.
-import type { ApiOutput, ApiS3StorageConnection, ApiStorageConnection, OutputCreateInput, OutputPatchInput } from '@/lib/api'
+import type { ApiOutput, ApiS3StorageConnection, ApiStorageConnection, OutputCreateInput, OutputPatchInput, ProductionOutputAssignment } from '@/lib/api'
 import { ApiError, DEFAULT_STORAGE_CONNECTION_ID, isS3Connection } from '@/lib/api'
 
 /** Help line on a production's Recording slot (studio#216 item 16). */
@@ -20,6 +20,14 @@ export const NO_STORAGE_AVAILABLE = 'No storage available'
 
 export function isRecordingOutput(o: Pick<ApiOutput, 'outputType'> | undefined): boolean {
   return o?.outputType === 'recording'
+}
+
+/**
+ * Whether a `recording` assignment records program (OL-86, open-live#673): only
+ * a stored `feeds.program: false` turns it off; no `feeds` = program recorded.
+ */
+export function recordsProgram(assignment: Pick<ProductionOutputAssignment, 'feeds'> | undefined): boolean {
+  return assignment?.feeds?.program !== false
 }
 
 /** Normalizes a stored `connectionId` to the selector value ('' = default). */

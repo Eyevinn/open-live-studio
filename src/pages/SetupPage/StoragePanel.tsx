@@ -473,7 +473,7 @@ export function StoragePanel({ editId, onEditOpened }: {
         ))}
         {connections.length === 0 && !isLoading && !loadError && (
           <p className="text-sm text-[--color-text-muted] py-4 text-center">
-            No storage connections. Add an S3 bucket to play clips and keep recordings, or a TAMS gateway for Replay capture.
+            No storage connections. Add an S3 bucket for clips and recordings, or a TAMS gateway for time-addressable recordings.
           </p>
         )}
       </div>
@@ -496,7 +496,7 @@ export function StoragePanel({ editId, onEditOpened }: {
               ))}
             </div>
             <p className="text-xs text-[--color-text-muted]">
-              S3: clips and recordings in an S3-compatible bucket. TAMS gateway: Replay capture for Open Replay.
+              S3: clips and recordings in an S3-compatible bucket. TAMS gateway: time-addressable media storage.
             </p>
           </div>
         </Modal>
