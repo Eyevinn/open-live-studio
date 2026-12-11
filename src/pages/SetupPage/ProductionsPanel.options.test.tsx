@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Production Options footer while live (studio#235, OL-40). The Record toggle
- * stays editable on a live production (OL-32), so the footer must not claim
- * that nothing can be changed.
+ * Production Options footer while live (studio#235, OL-40). The record
+ * choices stay editable on a live production (OL-32, OL-87), so the footer must
+ * not claim that nothing can be changed.
  *
  * Slots whose source no longer exists (studio#260): listed as missing at their
  * own pad, removable, never moved by compaction, and counted the same on the
@@ -40,15 +40,18 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('ProductionOptionsModal footer', () => {
-  it('says only "Record this input" and the TAMS feeds can be changed while live, and the toggle stays enabled', () => {
-    render(<ProductionOptionsModal production={production()} onClose={() => {}} />)
+  it('says only the record choices can be changed while live, and the S3 box stays enabled', () => {
+    useOutputsStore.setState({
+      outputs: [{ id: 'rec', name: 'Archive', outputType: 'recording', createdAt: '', updatedAt: '' }],
+      isLoading: false, lastFetchedAt: Date.now(),
+    })
+    render(<ProductionOptionsModal production={production({ outputAssignments: [{ outputId: 'rec' }] })} onClose={() => {}} />)
     const footer = screen.getByText(LIVE_OPTIONS_FOOTER)
     expect(footer.textContent).toBe(
-      'This production is live. Only “Record this input” and the TAMS output’s feeds can be changed, and they apply from the next activation. Deactivate the production to change anything else.',
+      'This production is live. Only the record choices can be changed, and they apply from the next activation. Deactivate the production to change anything else.',
     )
-    expect(footer.textContent).toContain('Record this input')
     expect(screen.queryByText('Deactivate this production to make changes.')).toBeNull()
-    const toggle = screen.getByRole('checkbox', { name: 'Record Cam 1' }) as HTMLInputElement
+    const toggle = screen.getByRole('checkbox', { name: 'Record Cam 1 to S3' }) as HTMLInputElement
     expect(toggle.disabled).toBe(false)
   })
 

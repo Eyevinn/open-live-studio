@@ -18,6 +18,7 @@ import {
   recordingSlotConflict,
   recordingStorageLabel,
   recordingStorageOptions,
+  recordsProgram,
   storageSelection,
 } from './recordingOutput'
 
@@ -41,6 +42,15 @@ function output(overrides: Partial<ApiOutput> = {}): ApiOutput {
     createdAt: '2026-10-19T00:00:00.000Z', updatedAt: '2026-10-19T00:00:00.000Z', ...overrides,
   }
 }
+
+describe('recordsProgram (OL-86)', () => {
+  it('records program unless the assignment stores program: false', () => {
+    expect(recordsProgram({})).toBe(true)
+    expect(recordsProgram(undefined)).toBe(true)
+    expect(recordsProgram({ feeds: { program: true } })).toBe(true)
+    expect(recordsProgram({ feeds: { program: false } })).toBe(false)
+  })
+})
 
 describe('recordingPickerConnections', () => {
   it('offers role recording and both, never clip or the synthetic default', () => {

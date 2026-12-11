@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * Outputs tab, "TAMS (Replay capture)" output type (OL-83 §8.3, AC3): the
+ * Outputs tab, "TAMS" output type (OL-83 §8.3, AC3): the
  * storage picker lists `?kind=tams` connections (empty state with Save
  * disabled), the fields show the instance defaults as placeholders, the
- * expected replay delay follows the typed segment length, empty fields are
+ * expected delay behind live follows the typed segment length, empty fields are
  * omitted on create and sent as null on patch, and the capability banner.
  * A TAMS output stays editable while a production using it is live.
  */
@@ -60,7 +60,7 @@ async function openNewTams() {
   render(<OutputsPanel />)
   await screen.findByText('Replay')
   fireEvent.click(screen.getByRole('button', { name: '+ New Output' }))
-  fireEvent.click(screen.getByRole('button', { name: 'TAMS (Replay capture)' }))
+  fireEvent.click(screen.getByRole('button', { name: 'TAMS' }))
 }
 
 function saveButton(): HTMLButtonElement {
@@ -80,18 +80,18 @@ describe('Outputs tab — TAMS output', () => {
     expect(screen.getByRole('option', { name: 'Instance default (MPEG-TS)' })).toBeTruthy()
   })
 
-  it('shows the expected replay delay and changes it as the segment length is typed', async () => {
+  it('shows the expected delay behind live and changes it as the segment length is typed', async () => {
     await openNewTams()
-    expect((await screen.findByTestId('tams-output-delay')).textContent).toBe('Expected replay delay ≈ 2.5 to 3.7 s')
+    expect((await screen.findByTestId('tams-output-delay')).textContent).toBe('Expected delay behind live ≈ 2.5 to 3.7 s')
     fireEvent.change(screen.getByLabelText('Segment length (ms)'), { target: { value: '500' } })
-    expect(screen.getByTestId('tams-output-delay').textContent).toBe('Expected replay delay ≈ 1.5 to 2.2 s')
+    expect(screen.getByTestId('tams-output-delay').textContent).toBe('Expected delay behind live ≈ 1.5 to 2.2 s')
   })
 
   it('creates with empty fields omitted', async () => {
     const create = vi.spyOn(outputsApi, 'create').mockResolvedValue({ ...REPLAY, id: 'out-new', name: 'Replay 1 s', tams: {} })
     await openNewTams()
     await screen.findByLabelText('Storage')
-    fireEvent.change(screen.getByPlaceholderText('Replay 1 s'), { target: { value: 'Replay 1 s' } })
+    fireEvent.change(screen.getByPlaceholderText('TAMS 1 s'), { target: { value: 'Replay 1 s' } })
     fireEvent.change(screen.getByLabelText('Container'), { target: { value: 'mp4' } })
     fireEvent.click(saveButton())
     await waitFor(() => expect(create).toHaveBeenCalledWith({
@@ -103,7 +103,7 @@ describe('Outputs tab — TAMS output', () => {
     listSpy.mockResolvedValue([])
     await openNewTams()
     expect(await screen.findByText(NO_TAMS_STORAGE)).toBeTruthy()
-    fireEvent.change(screen.getByPlaceholderText('Replay 1 s'), { target: { value: 'Replay' } })
+    fireEvent.change(screen.getByPlaceholderText('TAMS 1 s'), { target: { value: 'Replay' } })
     expect(saveButton().disabled).toBe(true)
   })
 

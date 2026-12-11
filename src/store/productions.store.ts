@@ -3,6 +3,7 @@ import { immer } from 'zustand/middleware/immer'
 import { devtools } from 'zustand/middleware'
 import { productionsApi, type ApiProduction, type InputRecordMode, type InputRecordingState, type SourceRecordResult, type ProductionSourceAssignment, type OutputFeeds, type OutputFeedsResult, type ProductionGraphicAssignment, type ProductionOutputAssignment, type RecordingUploadSummary } from '@/lib/api'
 import type { ActivationWarning } from '@/lib/activation-warnings'
+import { isOutputFeeds } from '@/lib/outputFeeds'
 
 export type ProductionStatus = 'active' | 'inactive' | 'activating'
 
@@ -71,13 +72,14 @@ interface ProductionsActions {
   unassignGraphic: (id: string, dskInput: string) => Promise<void>
   /**
    * Assigns an output; a `tams` assignment comes back with its `feeds`
-   * (defaults filled in). Quiet: rethrows so the slot shows the refusal
+   * (defaults filled in), a `recording` one with its effective `{ program }`
+   * (OL-86). Quiet: rethrows so the slot shows the refusal
    * (for example the one-TAMS `409`) inline.
    */
   assignOutput: (id: string, outputId: string) => Promise<void>
   /**
-   * Changes the feeds of a `tams` assignment (OL-82 §3.3) and mirrors the
-   * stored result. Rethrows on failure; the assignment is unchanged then.
+   * Changes the feeds of a `tams` assignment (OL-82 §3.3), or the program flag
+   * of a `recording` one (OL-86), and mirrors the stored result. Rethrows on failure; the assignment is unchanged then.
    */
   setOutputFeeds: (id: string, outputId: string, feeds: Partial<OutputFeeds>) => Promise<OutputFeedsResult>
   unassignOutput: (id: string, outputId: string) => Promise<void>
@@ -118,7 +120,8 @@ function fromApi(p: ApiProduction): Production {
 function pruneFeedSources(prod: Pick<Production, 'sources' | 'outputAssignments'>): void {
   const assigned = new Set(prod.sources.map((s) => s.sourceId))
   for (const a of prod.outputAssignments) {
-    if (a.feeds) a.feeds.sources = a.feeds.sources.filter((id) => assigned.has(id))
+    // Only a `tams` assignment's feeds have sources; a recording's `{ program }` is left alone (OL-86).
+    if (isOutputFeeds(a.feeds)) a.feeds.sources = a.feeds.sources.filter((id) => assigned.has(id))
   }
 }
 

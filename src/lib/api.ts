@@ -204,8 +204,8 @@ export interface ProductionGraphicAssignment {
  * active (open-live #41, #534). Its storage target is `connectionId` (absent or
  * `"default"` = the instance's env storage).
  *
- * `tams` writes the production's chosen feeds to a TAMS gateway for Open
- * Replay (OL-82/OL-83, open-live `docs/specs/tams-storage-output.md` §3.2). Its
+ * `tams` writes the production's chosen feeds to a TAMS gateway (OL-82/OL-83,
+ * open-live `docs/specs/tams-storage-output.md` §3.2). Its
  * `connectionId` is a `kind: 'tams'` storage connection; which feeds go to it
  * is the production assignment's `feeds`.
  */
@@ -342,7 +342,7 @@ export interface ApiOutput {
   tams?: TamsOutputSettings
   /** `tams` only: the settings with every default filled in. */
   tamsEffective?: TamsEffectiveSettings
-  /** `tams` only: the ADR-015 replay-delay budget for `tamsEffective.segmentMs`. */
+  /** `tams` only: the ADR-015 delay-behind-live budget for `tamsEffective.segmentMs`. */
   expectedDelayMs?: TamsDelayRange
   /** `tams` only, on a `PATCH` response: `next-activation` while a production using it is active. */
   appliesFrom?: TamsAppliesFrom
@@ -361,11 +361,25 @@ export interface OutputFeeds {
   sources: string[]
 }
 
+/**
+ * The program flag of a `recording` output assignment (OL-86, open-live#673):
+ * `program: false` records only the inputs set to `record`. Stored only when
+ * false, so an assignment without `feeds` records program.
+ */
+export interface ProgramFeeds {
+  program: boolean
+}
+
 export interface ProductionOutputAssignment {
   outputId: string
-  /** Only on a `tams` assignment, always with the defaults filled in (program on, no sources). */
-  feeds?: OutputFeeds
+  /**
+   * `OutputFeeds` on a `tams` assignment, always with the defaults filled in
+   * (program on, no sources); `ProgramFeeds` on a `recording` one, absent =
+   * program recorded. Absent on every other output type.
+   */
+  feeds?: OutputFeeds | ProgramFeeds
 }
+
 
 export interface ApiProduction {
   id: string
@@ -532,8 +546,9 @@ export const productionsApi = {
     }),
 
   /**
-   * Changes the feeds of a `tams` output assignment (OL-82 §3.3); an omitted
-   * field keeps its stored value. Read at activation. Quiet: the feed
+   * Changes the feeds of a `tams` output assignment (OL-82 §3.3), or the
+   * program flag of a `recording` one (`{ program }` only, OL-86); an omitted
+   * field keeps its stored value. Read at activation. Quiet: the record
    * checkboxes show a failure inline.
    */
   setOutputFeeds: (id: string, outputId: string, feeds: Partial<OutputFeeds>) =>
@@ -542,7 +557,7 @@ export const productionsApi = {
       { method: 'PATCH', body: JSON.stringify({ feeds }), quiet: true },
     ),
 
-  /** Replay capture status of the production's `tams` output (OL-82 §3.4). Quiet: polled. */
+  /** TAMS capture status of the production's `tams` output (OL-82 §3.4). Quiet: polled. */
   tamsStatus: (id: string) =>
     request<TamsStatusView>(`/api/v1/productions/${encodeURIComponent(id)}/tams-status`, { quiet: true }),
 
@@ -1367,7 +1382,7 @@ export const intercomConnectionApi = {
     }),
 }
 
-// ─── TAMS output and replay capture status (OL-82/OL-83) ─────────────────────
+// ─── TAMS output and TAMS capture status (OL-82/OL-83) ───────────────────────
 // Shapes mirror open-live `src/routes/outputs.ts` (`toTamsApi`,
 // `GET /outputs/tams-defaults`), `src/routes/tams-status.ts` and
 // `src/lib/tams-capture.ts` on main; spec `docs/specs/tams-storage-output.md`
@@ -1429,7 +1444,8 @@ export interface TamsDefaultsView {
 /** `PATCH /api/v1/productions/:id/outputs/:outputId` response. */
 export interface OutputFeedsResult {
   outputId: string
-  feeds: OutputFeeds
+  /** The stored `tams` feeds, or the effective `{ program }` of a `recording` assignment. */
+  feeds: OutputFeeds | ProgramFeeds
   appliesFrom: TamsAppliesFrom
 }
 

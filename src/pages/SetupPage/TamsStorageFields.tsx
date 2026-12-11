@@ -75,7 +75,7 @@ export function TamsStorageFields({ form, editing, onChange }: Props) {
     <>
       <div>
         <label className={labelCls} htmlFor="tams-name">Name</label>
-        <input id="tams-name" type="text" value={form.name} onChange={(e) => onChange({ name: e.target.value })} placeholder="OSC replay store" className={inputCls} />
+        <input id="tams-name" type="text" value={form.name} onChange={(e) => onChange({ name: e.target.value })} placeholder="Liivo TAMS store" className={inputCls} />
       </div>
       <div>
         <label className={labelCls} htmlFor="tams-url">Gateway URL</label>
@@ -84,7 +84,7 @@ export function TamsStorageFields({ form, editing, onChange }: Props) {
           type="text"
           value={form.gatewayUrl}
           onChange={(e) => onChange({ gatewayUrl: e.target.value })}
-          placeholder="https://acme-replay.eyevinn-tams-gateway.auto.prod.osaas.io"
+          placeholder="https://acme-store.eyevinn-tams-gateway.auto.prod.osaas.io"
           className={inputCls}
         />
       </div>
