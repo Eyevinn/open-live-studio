@@ -1,22 +1,21 @@
-// ─── TAMS gateway storage connection form helpers (OL-83, studio#276) ────────
+// ─── TAMS gateway storage connection form helpers (OL-83, studio#276; OL-85) ─
 // Pure helpers behind the TAMS form of the Setup Storage tab, kept out of the
-// component so the auth-mode handling and the write-only token are
-// unit-testable. Contract: open-live `src/routes/storage-connections.ts`
-// (`kind: 'tams'`, PR #664), spec `docs/specs/tams-storage-output.md` §3.1 /
-// §8.1 (the field rules are those of `tams-capture.md` §3.1).
+// component so the URL rule and the write-only token are unit-testable.
+// Contract: open-live `src/routes/storage-connections.ts` (`kind: 'tams'`),
+// spec `docs/specs/tams-storage-output.md` §3.1 / §8.1.
 //
 // The token is NEVER read back from the API (only `tokenSet` is), never logged
 // and never toasted; these helpers only put it in a request body when the
-// operator typed one and the effective mode is `static`.
+// operator typed one for a self-hosted gateway.
 //
-// "Detected from URL": with no explicit mode the backend infers it from the
-// gateway host (`osaas.io` or a subdomain → `osc`, else `static`).
-// `detectTamsAuthMode` mirrors that rule only to show the operator which mode
-// the backend will pick; the backend stays the authority (Studio never sends
-// the detected mode as an explicit one).
+// OL-85: the form has no authentication choice and never sends `authMode`.
+// The URL decides it on the backend (open-live `validateTamsTarget`): any
+// `osaas.io` host is a Liivo gateway and must be an https instance host of the
+// service id (`isOscServiceHost`), anything else is self-hosted with an
+// optional bearer token. `classifyTamsGatewayUrl` applies the same rule so the
+// form never promises a save the backend refuses.
 import type {
   ApiTamsStorageConnection,
-  TamsAuthMode,
   TamsConnectionTestResult,
   TamsStorageCreateInput,
   TamsStoragePatchInput,
@@ -24,35 +23,25 @@ import type {
 } from '@/lib/api'
 import { ApiError } from '@/lib/api'
 
-/** OSC service id of the Eyevinn TAMS Gateway, the backend default for `osc`. */
+/** Liivo (OSC) service id of the Eyevinn TAMS Gateway, the backend default. */
 export const DEFAULT_TAMS_OSC_SERVICE_ID = 'eyevinn-tams-gateway'
 
 const OSC_SERVICE_ID_RE = /^[a-z0-9-]{1,64}$/
 
-/** The form's mode choice: `auto` = let the backend detect it from the URL. */
-export type TamsAuthModeChoice = 'auto' | TamsAuthMode
-
-export const TAMS_AUTH_MODE_LABELS: Record<TamsAuthMode, string> = {
-  osc: 'OSC service token',
-  static: 'Static token',
-}
-
 export interface TamsConnectionForm {
   name: string
   gatewayUrl: string
-  authMode: TamsAuthModeChoice
-  /** `osc` only (Advanced). Empty = the backend default. */
+  /** Liivo gateways only (Advanced). Empty = the backend default. */
   oscServiceId: string
-  /** Write-only. Never prefilled; only sent in `static` mode when typed. */
+  /** Write-only. Never prefilled; only sent for a self-hosted gateway when typed. */
   token: string
-  /** `static` only: clear the stored token on save (`token: null`). */
+  /** Self-hosted only: clear the stored token on save (`token: null`). */
   clearToken: boolean
 }
 
 export const emptyTamsConnectionForm: TamsConnectionForm = {
   name: '',
   gatewayUrl: '',
-  authMode: 'auto',
   oscServiceId: '',
   token: '',
   clearToken: false,
@@ -60,14 +49,13 @@ export const emptyTamsConnectionForm: TamsConnectionForm = {
 
 /**
  * Seeds the edit form from a stored connection. The token is always empty. A
- * detected mode stays `auto`; an explicitly set one is shown as such (the
- * backend has no way to go back to detection once a mode was set).
+ * stored auth mode (explicit or detected) is not part of the form: the URL
+ * decides it (OL-85).
  */
 export function formFromTamsConnection(c: ApiTamsStorageConnection): TamsConnectionForm {
   return {
     name: c.name,
     gatewayUrl: c.gatewayUrl,
-    authMode: c.modeOverridden ? c.authMode : 'auto',
     oscServiceId: c.oscServiceId ?? '',
     token: '',
     clearToken: false,
@@ -92,16 +80,60 @@ export function isOscHost(hostname: string): boolean {
   return host === 'osaas.io' || host.endsWith('.osaas.io')
 }
 
-/** The mode the backend detects for `url`, or null when the URL does not parse yet. */
-export function detectTamsAuthMode(url: string): TamsAuthMode | null {
-  const u = parseHttpUrl(url)
-  if (!u) return null
-  return isOscHost(u.hostname) ? 'osc' : 'static'
+/**
+ * True when `hostname` is an instance host of the Liivo (OSC) service
+ * `serviceId`: `<tenant>-<name>.<serviceId>.<…>.osaas.io` with at least one
+ * label between `<serviceId>` and `osaas.io`. Must stay identical to open-live
+ * `isOscServiceHost` (`src/lib/tams-connection.ts`).
+ */
+export function isOscServiceHost(hostname: string, serviceId: string): boolean {
+  if (!OSC_SERVICE_ID_RE.test(serviceId)) return false
+  const host = hostname.toLowerCase().replace(/\.$/, '')
+  const labels = host.split('.')
+  // tenant-instance, serviceId, ≥1 region label, osaas, io
+  if (labels.length < 5) return false
+  if (labels.some((l) => l === '')) return false
+  if (labels[labels.length - 2] !== 'osaas' || labels[labels.length - 1] !== 'io') return false
+  if (!/^[a-z0-9]+-[a-z0-9-]+$/.test(labels[0]!)) return false
+  return labels[1] === serviceId
 }
 
-/** The mode a save will use: the explicit choice, else the detected one (null = unknown yet). */
-export function effectiveTamsAuthMode(form: TamsConnectionForm): TamsAuthMode | null {
-  return form.authMode === 'auto' ? detectTamsAuthMode(form.gatewayUrl) : form.authMode
+/** The service id a save will use: the typed one, else the backend default. */
+export function effectiveTamsServiceId(form: Pick<TamsConnectionForm, 'oscServiceId'>): string {
+  return form.oscServiceId.trim() || DEFAULT_TAMS_OSC_SERVICE_ID
+}
+
+/**
+ * What the gateway URL means (OL-85):
+ * - `none`: no valid http(s) URL yet;
+ * - `liivo`: an https instance host of the service id (open-live mints the token);
+ * - `liivo-invalid`: an `osaas.io` host that is not one, which the backend refuses;
+ * - `self-hosted`: any other host (optional bearer token).
+ */
+export type TamsGatewayKind = 'none' | 'liivo' | 'liivo-invalid' | 'self-hosted'
+
+export function classifyTamsGatewayUrl(url: string, serviceId: string = DEFAULT_TAMS_OSC_SERVICE_ID): TamsGatewayKind {
+  const u = parseHttpUrl(url)
+  if (!u) return 'none'
+  if (!isOscHost(u.hostname)) return 'self-hosted'
+  return u.protocol === 'https:' && isOscServiceHost(u.hostname, serviceId) ? 'liivo' : 'liivo-invalid'
+}
+
+/** The kind of the form's gateway URL, using its effective service id. */
+export function tamsFormGatewayKind(form: TamsConnectionForm): TamsGatewayKind {
+  return classifyTamsGatewayUrl(form.gatewayUrl, effectiveTamsServiceId(form))
+}
+
+/** The error line for a `liivo-invalid` URL. */
+export function tamsLiivoAddressError(form: TamsConnectionForm): string {
+  const u = parseHttpUrl(form.gatewayUrl)
+  if (u && u.protocol !== 'https:') return 'Liivo gateways are only reachable over https. Use an https:// URL.'
+  return `This Liivo address is not a ${effectiveTamsServiceId(form)} instance. Check the URL, or the service id under Advanced.`
+}
+
+/** True when Save must stay disabled: the URL is a Liivo address the backend would refuse. */
+export function tamsSaveBlocked(form: TamsConnectionForm): boolean {
+  return tamsFormGatewayKind(form) === 'liivo-invalid'
 }
 
 /** Canonical gateway URL for comparison (trailing slashes dropped), mirroring the backend. */
@@ -122,7 +154,7 @@ function originOf(raw: string): string | null {
  */
 export function tokenDroppedByUrlChange(form: TamsConnectionForm, original: ApiTamsStorageConnection | null): boolean {
   if (!original?.tokenSet || form.token || form.clearToken) return false
-  if (effectiveTamsAuthMode(form) !== 'static') return false
+  if (tamsFormGatewayKind(form) !== 'self-hosted') return false
   const next = originOf(form.gatewayUrl)
   return next !== null && next !== originOf(original.gatewayUrl)
 }
@@ -138,47 +170,47 @@ export function validateTamsConnectionForm(form: TamsConnectionForm): string | n
   if (u.search || u.hash || form.gatewayUrl.includes('?') || form.gatewayUrl.includes('#')) {
     return 'Gateway URL must not contain a query string or fragment'
   }
-  const mode = effectiveTamsAuthMode(form)
-  if (mode === 'osc') {
+  const kind = tamsFormGatewayKind(form)
+  if (kind === 'liivo' || kind === 'liivo-invalid') {
     const id = form.oscServiceId.trim()
-    if (id && !OSC_SERVICE_ID_RE.test(id)) return 'OSC service id may only contain a-z, 0-9 and "-" (at most 64)'
+    if (id && !OSC_SERVICE_ID_RE.test(id)) return 'Service id may only contain a-z, 0-9 and "-" (at most 64)'
   }
-  if (mode === 'static' && form.token.length > 4096) return 'Token must be at most 4096 characters'
+  if (kind === 'liivo-invalid') return tamsLiivoAddressError(form)
+  if (kind === 'self-hosted' && form.token.length > 4096) return 'Token must be at most 4096 characters'
   return null
 }
 
-/** Builds the `POST` body. Mode-specific fields are only sent for that mode. */
+/**
+ * Builds the `POST` body. Never sends `authMode` (the backend infers it from
+ * the URL); the service id is only sent for a Liivo gateway, the token only for
+ * a self-hosted one.
+ */
 export function buildTamsCreateInput(form: TamsConnectionForm): TamsStorageCreateInput {
   const body: TamsStorageCreateInput = { kind: 'tams', name: form.name.trim(), gatewayUrl: form.gatewayUrl.trim() }
-  if (form.authMode !== 'auto') body.authMode = form.authMode
-  const mode = effectiveTamsAuthMode(form)
+  const kind = tamsFormGatewayKind(form)
   const serviceId = form.oscServiceId.trim()
-  if (mode === 'osc' && serviceId) body.oscServiceId = serviceId
-  if (mode === 'static' && form.token) body.token = form.token
+  if (kind === 'liivo' && serviceId) body.oscServiceId = serviceId
+  if (kind === 'self-hosted' && form.token) body.token = form.token
   return body
 }
 
 /**
- * Builds the `PATCH` body with only what changed. The token is included only
- * when typed (or `null` when the operator asked to clear it), and only in
- * `static` mode; otherwise it is absent and the backend keeps it.
+ * Builds the `PATCH` body with only what changed. Never sends `authMode`. The
+ * token is included only when typed (or `null` when the operator asked to
+ * clear it), and only for a self-hosted gateway; otherwise it is absent and
+ * the backend keeps it.
  */
 export function buildTamsPatchInput(form: TamsConnectionForm, original: ApiTamsStorageConnection): TamsStoragePatchInput {
   const patch: TamsStoragePatchInput = {}
   const name = form.name.trim()
   if (name !== original.name) patch.name = name
   if (normalizeGatewayUrl(form.gatewayUrl) !== original.gatewayUrl) patch.gatewayUrl = form.gatewayUrl.trim()
-  // An explicit choice is sent when it differs from what is stored, or when
-  // the stored mode was only detected (choosing it pins it).
-  if (form.authMode !== 'auto' && (form.authMode !== original.authMode || !original.modeOverridden)) {
-    patch.authMode = form.authMode
-  }
-  const mode = effectiveTamsAuthMode(form)
-  if (mode === 'osc') {
+  const kind = tamsFormGatewayKind(form)
+  if (kind === 'liivo') {
     const serviceId = form.oscServiceId.trim()
     if (serviceId && serviceId !== (original.oscServiceId ?? '')) patch.oscServiceId = serviceId
   }
-  if (mode === 'static') {
+  if (kind === 'self-hosted') {
     if (form.token) patch.token = form.token
     else if (form.clearToken && original.tokenSet) patch.token = null
   }
