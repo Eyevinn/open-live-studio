@@ -206,9 +206,17 @@ export function buildTamsPatchInput(form: TamsConnectionForm, original: ApiTamsS
   if (name !== original.name) patch.name = name
   if (normalizeGatewayUrl(form.gatewayUrl) !== original.gatewayUrl) patch.gatewayUrl = form.gatewayUrl.trim()
   const kind = tamsFormGatewayKind(form)
-  if (kind === 'liivo') {
-    const serviceId = form.oscServiceId.trim()
-    if (serviceId && serviceId !== (original.oscServiceId ?? '')) patch.oscServiceId = serviceId
+  if (kind === 'liivo' || kind === 'liivo-invalid') {
+    // The backend validates a PATCH against `body.oscServiceId ?? <stored id>`,
+    // while this form treats an empty field as the default. So send the
+    // effective id whenever it differs from the stored one, including a
+    // cleared field over a custom stored id (sent as the default explicitly).
+    // A static connection stores no id, which the backend reads as the default.
+    // (`liivo-invalid` keeps Save blocked; the body still states the id the
+    // client validated against, so both sides always check the same id.)
+    const serviceId = effectiveTamsServiceId(form)
+    const stored = original.authMode === 'osc' ? (original.oscServiceId ?? DEFAULT_TAMS_OSC_SERVICE_ID) : DEFAULT_TAMS_OSC_SERVICE_ID
+    if (serviceId !== stored) patch.oscServiceId = serviceId
   }
   if (kind === 'self-hosted') {
     if (form.token) patch.token = form.token

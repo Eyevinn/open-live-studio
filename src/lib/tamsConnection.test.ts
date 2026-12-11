@@ -228,6 +228,28 @@ describe('buildTamsPatchInput', () => {
       oscServiceId: 'other-gw',
     })
   })
+
+  describe('a cleared service id over a custom stored one (matches the backend PATCH)', () => {
+    const customUrl = 'https://acme-replay.my-tams.auto.prod.osaas.io'
+    const custom = makeConnection({ gatewayUrl: customUrl, authMode: 'osc', oscServiceId: 'my-tams', tokenSet: false })
+
+    it('URL unchanged: sends the default id explicitly, and the form blocks Save as the backend would refuse it', () => {
+      const f = { ...formFromTamsConnection(custom), oscServiceId: '' }
+      expect(buildTamsPatchInput(f, custom)).toEqual({ oscServiceId: DEFAULT_TAMS_OSC_SERVICE_ID })
+      expect(tamsSaveBlocked(f)).toBe(true)
+    })
+
+    it('URL changed to a default-service host: sends the default id with it, so the backend validates the same id', () => {
+      const f = { ...formFromTamsConnection(custom), gatewayUrl: OSC_URL, oscServiceId: '' }
+      expect(tamsSaveBlocked(f)).toBe(false)
+      expect(buildTamsPatchInput(f, custom)).toEqual({ gatewayUrl: OSC_URL, oscServiceId: DEFAULT_TAMS_OSC_SERVICE_ID })
+    })
+
+    it('sends no id when the field is cleared over a stored default id', () => {
+      const c = makeConnection({ gatewayUrl: OSC_URL, authMode: 'osc', oscServiceId: DEFAULT_TAMS_OSC_SERVICE_ID, tokenSet: false })
+      expect(buildTamsPatchInput({ ...formFromTamsConnection(c), oscServiceId: '' }, c)).toEqual({})
+    })
+  })
 })
 
 describe('tokenDroppedByUrlChange', () => {
