@@ -25,7 +25,7 @@ function fakeBackend(initial: ProductionSourceAssignment[], opts: { failAssignTo
     const others = sources.filter((s) => s.record === 'transcode' && s.mixerInput !== mixerInput).length
     if (others + 1 > CAP) {
       refusals.push(mixerInput)
-      throw new ApiError(`At most ${CAP} inputs can be recorded per production (RECORDING_MAX_INPUTS)`, 409, {
+      throw new ApiError(`At most ${CAP} inputs can be recorded per production`, 409, {
         error: 'cap', statusCode: 409, reason: 'record-cap-reached',
       })
     }

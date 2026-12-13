@@ -8,6 +8,8 @@
  * `feeds.sources` on the TAMS assignment. There is no Feeds block and no TAMS
  * tags block under the TAMS output; the capture indicators sit on the rows.
  * The one-TAMS rule and the polled status are kept from OL-83 §8.4/§8.5.
+ * The S3 limit comes from server-info `recording.maxInputs` (OL-90,
+ * open-live-studio#284), else from the first `record-cap-reached` refusal.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -19,6 +21,7 @@ import {
   type ApiOutput,
   type OutputFeeds,
   type ProgramFeeds,
+  type ServerInfo,
   type SourceRecordResult,
   type TamsCaptureFlowStatus,
   type TamsDefaultsView,
@@ -30,6 +33,11 @@ import { useOutputsStore } from '@/store/outputs.store'
 import { ONE_TAMS_PER_PRODUCTION, TAMS_LOWEST_INPUT_NOTE, TAMS_STATUS_POLL_MS } from '@/lib/tamsOutput'
 import { RECORD_LIVE_NOTE, RECORD_UNSUPPORTED_SOURCE } from '@/lib/input-recording'
 import { ProductionOptionsModal } from './ProductionsPanel'
+
+// Server-info as the shared hook returns it; null is an older backend (no route).
+let mockInfo: ServerInfo | null = null
+const refreshServerInfo = vi.fn(async () => {})
+vi.mock('@/hooks/useServerInfo', () => ({ refreshServerInfo: () => refreshServerInfo(), useServerInfo: () => ({ info: mockInfo, loaded: true }) }))
 
 const TS = '2026-12-02T00:00:00.000Z'
 const CAM1: Source = { id: 'cam-1', name: 'Cam 1', address: 'srt://cam1', streamType: 'srt', status: 'active', color: '#fff' }
@@ -95,6 +103,8 @@ function recordResult(mixerInput: string, record: 'off' | 'transcode'): SourceRe
 }
 
 beforeEach(() => {
+  mockInfo = null
+  refreshServerInfo.mockClear()
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
   vi.spyOn(productionConfigsApi, 'list').mockResolvedValue([])
   vi.spyOn(outputsApi, 'tamsDefaults').mockResolvedValue(DEFAULTS)
@@ -204,8 +214,9 @@ describe('Program S3 (AC 3, OL-86)', () => {
     await waitFor(() => expect(box('Record Cam 2 to S3').checked).toBe(true))
   })
 
-  it('learns RECORDING_MAX_INPUTS from a cap refusal and disables further S3 boxes with it as tooltip', async () => {
-    const msg = 'At most 1 inputs can be recorded per production (RECORDING_MAX_INPUTS)'
+  it('with an older backend (no published limit) learns it from a cap refusal and disables further S3 boxes with it as tooltip (OL-90 AC3)', async () => {
+    mockInfo = { stromHost: 'strom.example.com' }
+    const msg = 'At most 1 inputs can be recorded per production'
     vi.spyOn(productionsApi, 'setSourceRecord').mockRejectedValue(new ApiError(msg, 409, { error: msg, statusCode: 409, reason: 'record-cap-reached' }))
     renderModal(production({
       outputAssignments: [{ outputId: 'out-rec' }],
@@ -221,6 +232,89 @@ describe('Program S3 (AC 3, OL-86)', () => {
     expect(box('Record Cam 3 to S3').title).toBe('At most 1 inputs are recorded to S3 per production')
     // The ticked one can still be unticked.
     expect(box('Record Cam 1 to S3').disabled).toBe(false)
+  })
+})
+
+describe('S3 limit published by the backend (OL-90)', () => {
+  const nine: Source[] = Array.from({ length: 9 }, (_, i) => ({
+    id: `cam-${i + 1}`, name: `Cam ${i + 1}`, address: `srt://cam${i + 1}`, streamType: 'srt', status: 'active', color: '#fff',
+  }))
+  function withLimit(maxInputs: number) {
+    mockInfo = { stromHost: 'strom.example.com', recording: { maxInputs } }
+  }
+
+  it('reads server-info again when Production Options opens', () => {
+    renderModal(production())
+    expect(refreshServerInfo).toHaveBeenCalled()
+  })
+
+  it('AC1: once the limit is reached every unticked S3 box is disabled with the tooltip, with no refused click first', async () => {
+    withLimit(2)
+    const record = vi.spyOn(productionsApi, 'setSourceRecord')
+    renderModal(production({
+      outputAssignments: [{ outputId: 'out-rec' }],
+      sources: [
+        { sourceId: 'cam-1', mixerInput: 'video_in_0', record: 'transcode' },
+        { sourceId: 'cam-2', mixerInput: 'video_in_1', record: 'transcode' },
+        { sourceId: 'cam-3', mixerInput: 'video_in_2' },
+      ],
+    }))
+    expect(box('Record Cam 3 to S3').disabled).toBe(true)
+    expect(box('Record Cam 3 to S3').title).toBe('At most 2 inputs are recorded to S3 per production')
+    // The ticked ones can still be unticked, and Program is not an input.
+    expect(box('Record Cam 1 to S3').disabled).toBe(false)
+    expect(box('Record Cam 2 to S3').disabled).toBe(false)
+    expect(box('Record Program to S3').disabled).toBe(false)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(record).not.toHaveBeenCalled()
+  })
+
+  it('AC1: below the limit the S3 boxes stay enabled', () => {
+    withLimit(8)
+    renderModal(production({ outputAssignments: [{ outputId: 'out-rec' }] }))
+    expect(box('Record Cam 3 to S3').disabled).toBe(false)
+  })
+
+  it('AC2: with the default limit of 8, 8 sources can be ticked for S3 and 8 for TAMS in one production', async () => {
+    withLimit(8)
+    vi.spyOn(outputsApi, 'tamsDefaults').mockResolvedValue({ ...DEFAULTS, defaults: { ...DEFAULTS.defaults, maxInputs: 8 } })
+    useSourcesStore.setState({ sources: nine })
+    const record = vi.spyOn(productionsApi, 'setSourceRecord').mockResolvedValue(recordResult('video_in_7', 'transcode'))
+    const patch = mockFeedsPatch()
+    const firstSeven = nine.slice(0, 7).map((s) => s.id)
+    renderModal(production({
+      sources: nine.map((s, i) => ({ sourceId: s.id, mixerInput: `video_in_${i}`, ...(i < 7 ? { record: 'transcode' as const } : {}) })),
+      outputAssignments: [{ outputId: 'out-rec' }, { outputId: 'out-tams-a', feeds: { program: true, sources: firstSeven } }],
+    }))
+    // Seven of each: the eighth can be ticked for both.
+    await waitFor(() => expect(box('Record Cam 8 to TAMS').disabled).toBe(false))
+    expect(box('Record Cam 8 to S3').disabled).toBe(false)
+
+    fireEvent.click(box('Record Cam 8 to S3'))
+    await waitFor(() => expect(record).toHaveBeenCalledWith('p1', 'video_in_7', 'transcode'))
+    await waitFor(() => expect(box('Record Cam 8 to S3').checked).toBe(true))
+    fireEvent.click(box('Record Cam 8 to TAMS'))
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('p1', 'out-tams-a', { sources: [...firstSeven, 'cam-8'] }))
+    await waitFor(() => expect(box('Record Cam 8 to TAMS').checked).toBe(true))
+
+    // 8 S3 and 8 TAMS at once; only the ninth is blocked, on both.
+    for (let i = 1; i <= 8; i++) {
+      expect(box(`Record Cam ${i} to S3`).checked).toBe(true)
+      expect(box(`Record Cam ${i} to TAMS`).checked).toBe(true)
+    }
+    await waitFor(() => expect(box('Record Cam 9 to TAMS').disabled).toBe(true))
+    expect(box('Record Cam 9 to S3').disabled).toBe(true)
+    expect(box('Record Cam 9 to S3').title).toBe('At most 8 inputs are recorded to S3 per production')
+  })
+
+  it('AC4: a limit of 0 disables every S3 source box with a tooltip that names no environment variable', () => {
+    withLimit(0)
+    renderModal(production({ outputAssignments: [{ outputId: 'out-rec' }] }))
+    for (const name of ['Cam 2', 'Cam 3']) {
+      expect(box(`Record ${name} to S3`).disabled).toBe(true)
+      expect(box(`Record ${name} to S3`).title).toBe('Recording inputs to S3 is turned off on this instance.')
+    }
+    expect(document.body.innerHTML).not.toMatch(/RECORDING_MAX_INPUTS/)
   })
 })
 
