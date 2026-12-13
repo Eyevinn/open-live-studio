@@ -3,7 +3,7 @@
 // the vision-mixer tiles and the input labels in the Recordings tab. Built
 // strictly against open-live `docs/specs/iso-input-recording.md` §2 and §8,
 // `docs/openapi.yaml` and `docs/controller-websocket.md` (open-live PR #573).
-import { ApiError, type ApiOutput, type InputRecordingErrorReason, type InputRecordingState, type StreamType } from '@/lib/api'
+import { ApiError, type ApiOutput, type InputRecordingErrorReason, type InputRecordingState, type ServerInfo, type StreamType } from '@/lib/api'
 import { isRecordingOutput } from '@/lib/recordingOutput'
 
 /** Only these source types can be recorded to their own files (OL-32 Q6). */
@@ -27,16 +27,30 @@ export const RECORD_NO_OUTPUT_WARNING =
 /** Tooltip of the disabled S3 box on test, HTML and clip sources. */
 export const RECORD_UNSUPPORTED_SOURCE = 'Only WHIP, SRT and EFP sources can be recorded.'
 
-/** Tooltip of an S3 box disabled by `RECORDING_MAX_INPUTS` (0 = input recording turned off). */
+/**
+ * Tooltip of an S3 box disabled by the instance's input-recording limit
+ * (0 = input recording turned off). Names no environment variable (OL-90 AC4).
+ */
 export function s3CapNote(cap: number): string {
   return cap === 0
-    ? 'Recording inputs to S3 is turned off on this instance (RECORDING_MAX_INPUTS=0).'
+    ? 'Recording inputs to S3 is turned off on this instance.'
     : `At most ${cap} inputs are recorded to S3 per production`
 }
 
 /**
- * `RECORDING_MAX_INPUTS`, learned from a `record-cap-reached` refusal (the
- * backend does not publish it otherwise): the number in its message, else
+ * The input-recording limit the backend publishes as server-info
+ * `recording.maxInputs` (OL-89), or null when it does not (older backend, or
+ * server-info not read yet) so the caller falls back to `s3CapFromRefusal`.
+ */
+export function publishedS3Cap(info: Pick<ServerInfo, 'recording'> | null | undefined): number | null {
+  const n = info?.recording?.maxInputs
+  return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : null
+}
+
+/**
+ * The input-recording limit, learned from a `record-cap-reached` refusal. Only
+ * the fallback for older backends that do not publish it as server-info
+ * `recording.maxInputs` (OL-90): the number in its message, else
  * `recordedCount` (the inputs already recorded when the refusal came). Null
  * for any other error.
  */

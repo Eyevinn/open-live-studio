@@ -879,6 +879,13 @@ export interface ServerInfo {
    * backend). Absent on older backends, which the studio reads as `unknown`.
    */
   srt?: SrtCapabilities
+  /**
+   * Input-recording limit (OL-89, open-live#677): `maxInputs` is the most
+   * inputs one production may record to S3 (`record: 'transcode'`), 0-16,
+   * default 8; 0 means input recording is turned off. Absent on older
+   * backends, where the studio learns it from a `record-cap-reached` refusal.
+   */
+  recording?: { maxInputs: number }
 }
 
 /** One SRT relay Strom can use. `default` needs no `@` in an address. */

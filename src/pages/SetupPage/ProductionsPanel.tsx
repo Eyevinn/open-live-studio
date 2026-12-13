@@ -18,10 +18,11 @@ import { Modal } from '@/components/ui/Modal'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { selectCls, inputCls, InfoTip, ConfigFieldGroup } from '@/components/ui/ProductionConfigFields'
 import { useIsPhone } from '@/hooks/usePhoneLayout'
+import { refreshServerInfo, useServerInfo } from '@/hooks/useServerInfo'
 import { ONE_RECORDING_PER_PRODUCTION, RECORDING_SLOT_HELP, isRecordingOutput, recordingSlotConflict, recordsProgram } from '@/lib/recordingOutput'
 import {
   RECORD_LIVE_NOTE, RECORD_NO_OUTPUT_WARNING, RECORD_UNSUPPORTED_SOURCE, isRecordableSource, recordingOutputMissing,
-  s3CapFromRefusal, s3CapNote, sourceRecordErrorMessage,
+  publishedS3Cap, s3CapFromRefusal, s3CapNote, sourceRecordErrorMessage,
 } from '@/lib/input-recording'
 import { CaptureFlowIndicator, RecordTargets } from './RecordTargets'
 import { useTamsStatus } from '@/hooks/useTamsStatus'
@@ -515,8 +516,14 @@ export function ProductionOptionsModal({ production, onClose }: OptionsModalProp
   const tamsMaxInputs = tamsStatus?.defaults.maxInputs ?? tamsDefaults?.defaults.maxInputs
   const tamsFlows = tamsStatus?.outputId === tamsOutputId ? tamsStatus?.status.flows : undefined
   const recordedNow = new Set((production.inputRecordings ?? []).map((r) => r.mixerInput))
-  // RECORDING_MAX_INPUTS is not published: learned from a `record-cap-reached` refusal.
-  const [s3Cap, setS3Cap] = useState<number | null>(null)
+  // The S3 input-recording limit is published as server-info
+  // `recording.maxInputs` (OL-89/OL-90). Older backends omit it: there it is
+  // learned from the first `record-cap-reached` refusal instead. Read again
+  // each time Production Options opens.
+  const { info: serverInfo } = useServerInfo()
+  useEffect(() => { void refreshServerInfo() }, [])
+  const [learnedS3Cap, setS3Cap] = useState<number | null>(null)
+  const s3Cap = publishedS3Cap(serverInfo) ?? learnedS3Cap
   const s3RecordedCount = stored.sources.filter((a) => a.record === 'transcode').length
   const hasRecordTargets = !!recordingAssignment || !!tamsAssignment
 

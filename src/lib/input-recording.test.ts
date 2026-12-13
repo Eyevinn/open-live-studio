@@ -15,6 +15,7 @@ import {
   hasRecordingOutputAssigned,
   isRecordableSource,
   parseRecordingStateFrame,
+  publishedS3Cap,
   recordedInputSet,
   recordingOutputMissing,
   s3CapFromRefusal,
@@ -81,10 +82,26 @@ describe('sourceRecordErrorMessage', () => {
   })
 })
 
-describe('S3 cap (RECORDING_MAX_INPUTS, OL-87)', () => {
+describe('S3 cap (OL-87, OL-90)', () => {
   const capErr = (message: string) => new ApiError(message, 409, { error: message, statusCode: 409, reason: 'record-cap-reached' })
 
+  it('reads the published limit from server-info recording.maxInputs (OL-90)', () => {
+    expect(publishedS3Cap({ recording: { maxInputs: 8 } })).toBe(8)
+    expect(publishedS3Cap({ recording: { maxInputs: 0 } })).toBe(0)
+  })
+
+  it('has no published limit on an older backend or before server-info is read (OL-90 AC3)', () => {
+    expect(publishedS3Cap({})).toBeNull()
+    expect(publishedS3Cap(null)).toBeNull()
+    expect(publishedS3Cap(undefined)).toBeNull()
+    expect(publishedS3Cap({ recording: { maxInputs: -1 } })).toBeNull()
+    expect(publishedS3Cap({ recording: { maxInputs: 2.5 } })).toBeNull()
+  })
+
   it('learns the cap from the refusal text, else from the inputs already recorded', () => {
+    expect(s3CapFromRefusal(capErr('At most 4 inputs can be recorded per production'), 2)).toBe(4)
+    expect(s3CapFromRefusal(capErr('Input recording is turned off on this instance'), 0)).toBe(0)
+    // Older backends named the variable in the message.
     expect(s3CapFromRefusal(capErr('At most 4 inputs can be recorded per production (RECORDING_MAX_INPUTS)'), 2)).toBe(4)
     expect(s3CapFromRefusal(capErr('Input recording is turned off on this instance (RECORDING_MAX_INPUTS=0)'), 0)).toBe(0)
     expect(s3CapFromRefusal(capErr('cap reached'), 3)).toBe(3)
@@ -97,7 +114,12 @@ describe('S3 cap (RECORDING_MAX_INPUTS, OL-87)', () => {
 
   it('names the cap in the tooltip', () => {
     expect(s3CapNote(4)).toBe('At most 4 inputs are recorded to S3 per production')
-    expect(s3CapNote(0)).toContain('turned off')
+    expect(s3CapNote(0)).toBe('Recording inputs to S3 is turned off on this instance.')
+  })
+
+  it('names no environment variable in any tooltip (OL-90 AC4)', () => {
+    for (const cap of [0, 1, 8, 16]) expect(s3CapNote(cap)).not.toMatch(/RECORDING_MAX_INPUTS|[A-Z]+_[A-Z_]+/)
+    expect(RECORD_UNSUPPORTED_SOURCE).not.toMatch(/[A-Z]+_[A-Z_]+/)
   })
 })
 
