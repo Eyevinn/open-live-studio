@@ -5,6 +5,7 @@ import { cn } from '@/lib/cn'
 import type { OutboundMessage } from '@/hooks/useControllerWs'
 import { ProcSetCoalescer } from '@/lib/audio-proc-sender'
 import { isChannelElement } from '@/lib/audio-processing'
+import { groupAudioStrips, stripTrackLabel, type AudioStripGroup } from '@/lib/audio-strips'
 import { useAudioProcessingStore } from '@/store/audioProcessing.store'
 import { ProcessingPanel, useElementProcessingActive } from './ProcessingPanel'
 
@@ -290,9 +291,12 @@ function ProcButton({ elementId, label, open, onOpen }: { elementId: string; lab
   )
 }
 
-function ChannelStrip({ elementId, label, send, showAfv = false, showPfl = false, showAfl = false, showEbu = false, mixerInput = null, isPgm = false, isPvw: _isPvw = false, busColor = C_MAIN, grpBuses = [], onOpenProcessing, processingOpen = false }: {
+function ChannelStrip({ elementId, label, headerLabel, send, showAfv = false, showPfl = false, showAfl = false, showEbu = false, mixerInput = null, afvElementIds, isPgm = false, isPvw: _isPvw = false, busColor = C_MAIN, grpBuses = [], onOpenProcessing, processingOpen = false }: {
   elementId: string
+  /** Full strip label (aria labels, tooltip). */
   label: string
+  /** Shorter visible header, e.g. the track label inside a multi-track group. Defaults to `label`. */
+  headerLabel?: string
   send: SendFn
   showAfv?: boolean
   showPfl?: boolean
@@ -300,6 +304,11 @@ function ChannelStrip({ elementId, label, send, showAfv = false, showPfl = false
   /** Show EBU R128 meter column — only meaningful when LoudnessData flows for this elementId (i.e. MAIN bus) */
   showEbu?: boolean
   mixerInput?: string | null
+  /**
+   * Every strip the AFV control switches together: all tracks of this
+   * mixerInput (open-live#681). Defaults to this strip alone.
+   */
+  afvElementIds?: readonly string[]
   isPgm?: boolean
   isPvw?: boolean
   busColor?: typeof C_MAIN
@@ -359,6 +368,9 @@ function ChannelStrip({ elementId, label, send, showAfv = false, showPfl = false
    * fader position is always 100% user-owned and never moved by this button.
    * Strom provides a 10ms anti-click ramp on mute transitions automatically.
    */
+  // AFV acts on the whole source, so its mute side effects cover every track.
+  const afvIds = useMemo(() => (afvElementIds && afvElementIds.length > 0 ? afvElementIds : [elementId]), [afvElementIds, elementId])
+
   const handleOnClick = useCallback(() => {
     if (mode === 'on') {
       applyMuted(elementId, true)
@@ -371,12 +383,15 @@ function ChannelStrip({ elementId, label, send, showAfv = false, showPfl = false
       // AFV_SET disable no longer touches to_main_vol_N (to avoid racing with
       // AUDIO_SET), so we must send AUDIO_SET mute=false to open routing ourselves.
       toggleAfv(elementId)
-      send({ type: 'AUDIO_SET', elementId, property: 'mute', value: false })
+      for (const id of afvIds) {
+        applyMuted(id, false)
+        send({ type: 'AUDIO_SET', elementId: id, property: 'mute', value: false })
+      }
       if (mixerInput !== null) {
         send({ type: 'AFV_SET', mixerInput, enabled: false })
       }
     }
-  }, [mode, elementId, mixerInput, send, applyMuted, toggleAfv])
+  }, [mode, elementId, mixerInput, afvIds, send, applyMuted, toggleAfv])
 
   /**
    * AFV button — enables audio-follows-video routing.
@@ -388,8 +403,10 @@ function ChannelStrip({ elementId, label, send, showAfv = false, showPfl = false
     if (mode === 'afv') {
       // AFV → OFF: mute routing and disable AFV.
       toggleAfv(elementId)
-      applyMuted(elementId, true)
-      send({ type: 'AUDIO_SET', elementId, property: 'mute', value: true })
+      for (const id of afvIds) {
+        applyMuted(id, true)
+        send({ type: 'AUDIO_SET', elementId: id, property: 'mute', value: true })
+      }
       if (mixerInput !== null) {
         send({ type: 'AFV_SET', mixerInput, enabled: false })
       }
@@ -399,12 +416,12 @@ function ChannelStrip({ elementId, label, send, showAfv = false, showPfl = false
       // sending AUDIO_SET mute=false first would cause a brief audio burst on
       // non-PGM sources before AFV_SET closes routing again.
       toggleAfv(elementId)
-      applyMuted(elementId, false)   // local store only — keeps mode='afv' if AFV later disabled via ON
+      for (const id of afvIds) applyMuted(id, false)   // local store only — keeps mode='afv' if AFV later disabled via ON
       if (mixerInput !== null) {
         send({ type: 'AFV_SET', mixerInput, enabled: true })
       }
     }
-  }, [mode, elementId, mixerInput, send, applyMuted, toggleAfv])
+  }, [mode, elementId, mixerInput, afvIds, send, applyMuted, toggleAfv])
 
   const handlePflClick = useCallback(() => {
     const next = !pfl
@@ -460,8 +477,9 @@ function ChannelStrip({ elementId, label, send, showAfv = false, showPfl = false
           style={{
             color: isActive ? '#ffffff' : '#52525b',
           }}
+          title={headerLabel !== undefined && headerLabel !== label ? label : undefined}
         >
-          {label}
+          {headerLabel ?? label}
         </span>
       </div>
 
@@ -634,9 +652,11 @@ function ChannelStrip({ elementId, label, send, showAfv = false, showPfl = false
 // Shown in AUX tabs. Fader = send level for this channel to the AUX bus.
 // ON/OFF routes or silences the send without losing the fader position.
 
-function AuxChannelStrip({ elementId, label, auxBus, send, busPre }: {
+function AuxChannelStrip({ elementId, label, headerLabel, auxBus, send, busPre }: {
   elementId: string
   label: string
+  /** Shorter visible header (the track label inside a multi-track group). Defaults to `label`. */
+  headerLabel?: string
   auxBus: number
   send: SendFn
   busPre?: boolean
@@ -686,8 +706,9 @@ function AuxChannelStrip({ elementId, label, auxBus, send, busPre }: {
         <span
           className="text-[9px] font-bold tracking-widest uppercase truncate block"
           style={{ color: enabled ? '#ffffff' : '#52525b' }}
+          title={headerLabel !== undefined && headerLabel !== label ? label : undefined}
         >
-          {label}
+          {headerLabel ?? label}
         </span>
       </div>
 
@@ -1200,6 +1221,32 @@ function NoContent({ label }: { label: string }) {
 
 type AudioTab = string  // 'main' | 'aux-1' | 'aux-2' | …
 
+// ── Multi-track strip group (studio#286, open-live#681) ───────────────────────
+// All tracks of one source sit side by side under the source name. A source
+// with a single strip is rendered bare, exactly as before.
+
+function StripGroup({ group, children }: { group: AudioStripGroup; children: React.ReactNode }) {
+  if (!group.multiTrack) return <>{children}</>
+  return (
+    <div
+      role="group"
+      aria-label={`${group.sourceName} audio tracks`}
+      className="flex flex-col shrink-0 border-r border-zinc-700"
+    >
+      <div
+        className="px-1 text-center border-b border-zinc-800 shrink-0"
+        style={{ background: 'rgba(255,255,255,0.04)' }}
+        title={group.sourceName}
+      >
+        <span className="text-[9px] font-bold tracking-widest uppercase truncate block text-zinc-400">
+          {group.sourceName}
+        </span>
+      </div>
+      <div className="flex flex-1">{children}</div>
+    </div>
+  )
+}
+
 export function AudioPanel({ send, numAuxBuses = 2, numGroups = 2, showEbuMain = false, faderHeight, auxBusPre }: { send: SendFn; numAuxBuses?: number; numGroups?: number; showEbuMain?: boolean; faderHeight?: number; auxBusPre?: Record<number, boolean> }) {
   const fH = faderHeight ?? FADER_H
   const fCH = fH + THUMB_CSS_W
@@ -1228,6 +1275,9 @@ export function AudioPanel({ send, numAuxBuses = 2, numGroups = 2, showEbuMain =
 
   const mainElement   = elements.find((e) => e.elementId === 'main')
   const inputElements = elements.filter((e) => e.elementId !== 'main' && e.mixerInput !== null)
+  // One group per mixerInput: a multi-track source's strips sit together and
+  // its AFV switches all of them (open-live#681).
+  const inputGroups = groupAudioStrips(inputElements)
   const hasContent = elements.length > 0
 
   // One tab per AUX bus — clicking goes directly to that bus's send view, no drill-down
@@ -1334,23 +1384,29 @@ export function AudioPanel({ send, numAuxBuses = 2, numGroups = 2, showEbuMain =
                     {inputElements.length === 0 ? (
                       <NoContent label="NO IN" />
                     ) : (
-                      inputElements.map((el) => (
-                        <ChannelStrip
-                          key={el.elementId}
-                          elementId={el.elementId}
-                          label={el.label}
-                          send={send}
-                          showAfv
-                          showPfl
-                          showAfl
-                          mixerInput={el.mixerInput}
-                          isPgm={!!pgmInput && el.mixerInput === pgmInput}
-                          isPvw={!!pvwInput && el.mixerInput === pvwInput}
-                          busColor={C_IN}
-                          grpBuses={grpBuses}
-                          onOpenProcessing={isChannelElement(el.elementId) ? () => toggleProcessing(el.elementId, el.label) : undefined}
-                          processingOpen={procTarget?.elementId === el.elementId}
-                        />
+                      inputGroups.map((group) => (
+                        <StripGroup key={group.key} group={group}>
+                          {group.strips.map((el) => (
+                            <ChannelStrip
+                              key={el.elementId}
+                              elementId={el.elementId}
+                              label={el.label}
+                              headerLabel={group.multiTrack ? stripTrackLabel(el) : undefined}
+                              send={send}
+                              showAfv
+                              showPfl
+                              showAfl
+                              mixerInput={el.mixerInput}
+                              afvElementIds={group.multiTrack ? group.strips.map((s) => s.elementId) : undefined}
+                              isPgm={!!pgmInput && el.mixerInput === pgmInput}
+                              isPvw={!!pvwInput && el.mixerInput === pvwInput}
+                              busColor={C_IN}
+                              grpBuses={grpBuses}
+                              onOpenProcessing={isChannelElement(el.elementId) ? () => toggleProcessing(el.elementId, el.label) : undefined}
+                              processingOpen={procTarget?.elementId === el.elementId}
+                            />
+                          ))}
+                        </StripGroup>
                       ))
                     )}
                   </div>
@@ -1374,15 +1430,20 @@ export function AudioPanel({ send, numAuxBuses = 2, numGroups = 2, showEbuMain =
                   {inputElements.length === 0 ? (
                     <NoContent label="NO INPUTS" />
                   ) : (
-                    inputElements.map((el) => (
-                      <AuxChannelStrip
-                        key={el.elementId}
-                        elementId={el.elementId}
-                        label={el.label}
-                        auxBus={activeAuxBus}
-                        send={send}
-                        busPre={auxBusPre?.[activeAuxBus]}
-                      />
+                    inputGroups.map((group) => (
+                      <StripGroup key={group.key} group={group}>
+                        {group.strips.map((el) => (
+                          <AuxChannelStrip
+                            key={el.elementId}
+                            elementId={el.elementId}
+                            label={el.label}
+                            headerLabel={group.multiTrack ? stripTrackLabel(el) : undefined}
+                            auxBus={activeAuxBus}
+                            send={send}
+                            busPre={auxBusPre?.[activeAuxBus]}
+                          />
+                        ))}
+                      </StripGroup>
                     ))
                   )}
                 </div>

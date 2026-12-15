@@ -127,6 +127,15 @@ export interface ApiSource {
   latency?: number
   /** 0-based audio elementary-stream index (SRT/EFP only); absent means 0 (ADR-006). */
   audioStreamIndex?: number
+  /**
+   * Multi-track audio (open-live#681, OL-91): the 0-based audio streams this
+   * source brings into a production, in strip order, one mixer channel each.
+   * 1–8 entries, no repeats; several only for `srt`. Absent means one track,
+   * `audioStreamIndex` (else 0). Never sent together with `audioStreamIndex`.
+   */
+  audioTracks?: number[]
+  /** Optional strip label per `audioTracks` entry (same length, max 64 chars each). */
+  audioTrackLabels?: string[]
   /** Derived SRT dial-in address (SRT/EFP sources, newer backends only). */
   connect?: SrtConnect
   /**
@@ -712,6 +721,14 @@ export interface ApiAudioElement {
   elementId: string
   label: string
   mixerInput: string | null
+  /**
+   * 0-based audio stream this channel carries (open-live#681): an `audioTracks`
+   * entry, else the source's `audioStreamIndex` (or 0). `null` for `main` and
+   * for a channel no source resolves to. Optional: older backends omit it.
+   */
+  track?: number | null
+  /** Track part of `label` for a source with `audioTracks`; `null` otherwise. */
+  trackLabel?: string | null
 }
 
 export const macrosApi = {

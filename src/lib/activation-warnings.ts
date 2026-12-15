@@ -12,7 +12,11 @@ export type ActivationWarning =
       sourceId: string
       /** Stored assignment key (e.g. 'video_in_3'), not the compacted Strom pad. */
       mixerInput: string
-      /** Requested `audioStreamIndex`, 0-based, > 0. */
+      /**
+       * Requested stream, 0-based: the source's `audioStreamIndex`, or the
+       * `audioTracks` entry this warning is about. A multi-track source gets
+       * one warning per track that cannot be applied (open-live#681).
+       */
       requestedIndex: number
       /** v1 always falls back to the first stream. */
       appliedIndex: 0
@@ -75,7 +79,8 @@ export function inputRecordingWarningsByInput(
 
 /**
  * Map each mixer input of an active production to the `audio-stream-not-applied`
- * messages raised for it (open-live#516). Only matches on `mixerInput`, so a
+ * messages raised for it (open-live#516), one per track that was not applied
+ * (open-live#681; each message names its stream and label). Only matches on `mixerInput`, so a
  * source on two inputs gets one entry per input. Returns an empty map unless the
  * production is active: warnings from the last activation must not linger on
  * the tiles after deactivation. Skips malformed items and unknown types.

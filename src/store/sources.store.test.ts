@@ -68,3 +68,30 @@ describe('useSourcesStore.updateSource', () => {
     expect(useSourcesStore.getState().sources[0]?.audioStreamIndex).toBe(0)
   })
 })
+
+describe('useSourcesStore multi-track audio (studio#286)', () => {
+  it('maps audioTracks and audioTrackLabels from the list', async () => {
+    vi.mocked(sourcesApi.list).mockResolvedValue([
+      makeApiSource({ audioStreamIndex: 1, audioTracks: [1, 3], audioTrackLabels: ['Program', 'Commentary'] }),
+    ])
+    await useSourcesStore.getState().fetchAll()
+    expect(useSourcesStore.getState().sources[0]).toMatchObject({ audioTracks: [1, 3], audioTrackLabels: ['Program', 'Commentary'] })
+  })
+
+  it('forwards audioTracks/audioTrackLabels and mirrors the echo', async () => {
+    update.mockResolvedValue(makeApiSource({ audioStreamIndex: 0, audioTracks: [0, 2], audioTrackLabels: ['A', 'B'] }))
+    await useSourcesStore.getState().updateSource('s1', { audioTracks: [0, 2], audioTrackLabels: ['A', 'B'] })
+    expect(update).toHaveBeenCalledWith('s1', { audioTracks: [0, 2], audioTrackLabels: ['A', 'B'] })
+    expect(useSourcesStore.getState().sources[0]).toMatchObject({ audioStreamIndex: 0, audioTracks: [0, 2], audioTrackLabels: ['A', 'B'] })
+  })
+
+  it('drops a track list the backend cleared (audioStreamIndex alone)', async () => {
+    useSourcesStore.setState({ sources: [makeSource({ audioTracks: [0, 2], audioTrackLabels: ['A', 'B'] })] })
+    update.mockResolvedValue(makeApiSource({ audioStreamIndex: 2 }))
+    await useSourcesStore.getState().updateSource('s1', { audioStreamIndex: 2 })
+    const src = useSourcesStore.getState().sources[0]
+    expect(src?.audioStreamIndex).toBe(2)
+    expect(src?.audioTracks).toBeUndefined()
+    expect(src?.audioTrackLabels).toBeUndefined()
+  })
+})
