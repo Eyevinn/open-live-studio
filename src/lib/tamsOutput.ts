@@ -17,7 +17,6 @@ import {
   type ProgramFeeds,
   type TamsCaptureFlowState,
   type TamsCaptureFlowStatus,
-  type TamsContainer,
   type TamsDefaultsView,
   type TamsDelayRange,
   type TamsOutputSettings,
@@ -51,12 +50,6 @@ export const TAMS_STATUS_POLL_MS = 5000
 /** Backend ranges (open-live `tams-capture.ts`), used until `tams-defaults` answers. */
 export const SEGMENT_MS_RANGE: readonly [number, number] = [200, 10_000]
 export const RETENTION_S_RANGE: readonly [number, number] = [30, 2_592_000]
-export const BITRATE_KBPS_RANGE: readonly [number, number] = [500, 50_000]
-
-export const TAMS_CONTAINER_LABELS: Record<TamsContainer, string> = {
-  mpegts: 'MPEG-TS',
-  mp4: 'MP4',
-}
 
 export function isTamsOutput(o: Pick<ApiOutput, 'outputType'> | undefined): boolean {
   return o?.outputType === 'tams'
@@ -96,9 +89,6 @@ export interface TamsOutputForm {
   retention: RetentionChoice
   /** Seconds, used while `retention` is `seconds`. */
   retentionS: string
-  /** Empty = instance default. */
-  container: TamsContainer | ''
-  videoBitrateKbps: string
 }
 
 export const emptyTamsOutputForm: TamsOutputForm = {
@@ -106,8 +96,6 @@ export const emptyTamsOutputForm: TamsOutputForm = {
   segmentMs: '',
   retention: 'default',
   retentionS: '',
-  container: '',
-  videoBitrateKbps: '',
 }
 
 /** Seeds the edit form from the stored settings (`tams`, not `tamsEffective`), so a default stays a default. */
@@ -118,8 +106,6 @@ export function formFromTamsOutput(o: Pick<ApiOutput, 'connectionId' | 'tams'>):
     segmentMs: t.segmentMs !== undefined ? String(t.segmentMs) : '',
     retention: t.retentionS === undefined ? 'default' : t.retentionS === 0 ? 'all' : 'seconds',
     retentionS: t.retentionS ? String(t.retentionS) : '',
-    container: t.container ?? '',
-    videoBitrateKbps: t.videoBitrateKbps !== undefined ? String(t.videoBitrateKbps) : '',
   }
 }
 
@@ -146,7 +132,6 @@ function rangesOf(defaults: TamsDefaultsView | null | undefined) {
   return {
     segmentMs: defaults?.ranges.segmentMs ?? SEGMENT_MS_RANGE,
     retentionS: defaults?.ranges.retentionS ?? RETENTION_S_RANGE,
-    videoBitrateKbps: defaults?.ranges.videoBitrateKbps ?? BITRATE_KBPS_RANGE,
   }
 }
 
@@ -160,9 +145,6 @@ export function validateTamsOutputForm(form: TamsOutputForm, defaults?: TamsDefa
   if (form.retention === 'seconds' && intInRange(form.retentionS, r.retentionS) === null) {
     return `Rolling buffer must be a whole number of seconds from ${r.retentionS[0]} to ${r.retentionS[1]}`
   }
-  if (form.videoBitrateKbps.trim() && intInRange(form.videoBitrateKbps, r.videoBitrateKbps) === null) {
-    return `Video bitrate must be a whole number of kbps from ${r.videoBitrateKbps[0]} to ${r.videoBitrateKbps[1]}`
-  }
   return null
 }
 
@@ -172,8 +154,6 @@ function settingsOf(form: TamsOutputForm): TamsOutputSettings {
   if (form.segmentMs.trim()) out.segmentMs = Number(form.segmentMs.trim())
   if (form.retention === 'all') out.retentionS = 0
   else if (form.retention === 'seconds') out.retentionS = Number(form.retentionS.trim())
-  if (form.container) out.container = form.container
-  if (form.videoBitrateKbps.trim()) out.videoBitrateKbps = Number(form.videoBitrateKbps.trim())
   return out
 }
 
@@ -205,7 +185,7 @@ export function tamsPatchInput(
   const next = settingsOf(form)
   const stored = original.tams ?? {}
   const tams: TamsOutputSettingsPatch = {}
-  for (const key of ['segmentMs', 'retentionS', 'container', 'videoBitrateKbps'] as const) {
+  for (const key of ['segmentMs', 'retentionS'] as const) {
     if (next[key] === stored[key]) continue
     ;(tams as Record<string, unknown>)[key] = next[key] ?? null
   }
@@ -229,7 +209,7 @@ export function tamsSettingsSummary(o: Pick<ApiOutput, 'tamsEffective'>): string
   const e = o.tamsEffective
   if (!e) return null
   const buffer = e.retentionS === 0 ? 'keep all' : `buffer ${e.retentionS} s`
-  return `${e.segmentMs} ms segments · ${buffer} · ${TAMS_CONTAINER_LABELS[e.container]} · ${e.videoBitrateKbps} kbps`
+  return `${e.segmentMs} ms segments · ${buffer}`
 }
 
 // ─── Production output slot (§8.4) ─────────────────────────────────────────
