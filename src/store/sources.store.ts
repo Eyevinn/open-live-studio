@@ -16,6 +16,10 @@ export interface Source {
   latency?: number
   /** 0-based audio stream index; absent means 0 (ADR-006). Applied for MPEG-TS/SRT only — EFP always uses the first stream (OL-45). */
   audioStreamIndex?: number
+  /** Multi-track audio (OL-91): stream indexes in strip order; absent means one track (`audioStreamIndex`). SRT only. */
+  audioTracks?: number[]
+  /** Optional strip label per `audioTracks` entry. */
+  audioTrackLabels?: string[]
   /** Id of the gateway that registered this source, if gateway-owned (open-live #263). */
   gatewayId?: string
   /** Read-only dial-in address derived by the backend (SRT/EFP sources). */
@@ -48,7 +52,7 @@ interface SourcesActions {
    * `quiet` suppresses the global error toast, for callers that show the
    * failure inline themselves (the Edit Source dialog, studio#242).
    */
-  updateSource: (id: string, fields: Partial<Pick<Source, 'name' | 'address' | 'latency' | 'audioStreamIndex'>> & { auth?: HtmlSourceAuthInput }, opts?: { quiet?: boolean }) => Promise<void>
+  updateSource: (id: string, fields: Partial<Pick<Source, 'name' | 'address' | 'latency' | 'audioStreamIndex' | 'audioTracks' | 'audioTrackLabels'>> & { auth?: HtmlSourceAuthInput }, opts?: { quiet?: boolean }) => Promise<void>
   updateStatus: (id: string, status: SourceStatus) => Promise<void>
   /**
    * Set/replace the HTML-source header credential (Design B). The credential
@@ -72,6 +76,8 @@ function fromApi(s: ApiSource): Source {
     liveCamera: s.liveCamera,
     latency: s.latency,
     audioStreamIndex: s.audioStreamIndex,
+    audioTracks: s.audioTracks,
+    audioTrackLabels: s.audioTrackLabels,
     gatewayId: s.gatewayId,
     auth: s.auth,
     connect: s.connect,
@@ -140,6 +146,11 @@ export const useSourcesStore = create<SourcesState & SourcesActions>()(
             source.connect = updated.connect
             if (updated.latency !== undefined) source.latency = updated.latency
             if (updated.audioStreamIndex !== undefined) source.audioStreamIndex = updated.audioStreamIndex
+            // The PATCH can clear these (an `audioStreamIndex` alone drops the
+            // track list, `audioTracks` without labels drops the labels), so
+            // mirror the echo as-is, absent included.
+            source.audioTracks = updated.audioTracks
+            source.audioTrackLabels = updated.audioTrackLabels
             // The endpoint always echoes the current `auth` (masked); keep the
             // store in sync even when this call didn't itself touch auth, since
             // a stale cached value would otherwise re-derive the wrong checkbox

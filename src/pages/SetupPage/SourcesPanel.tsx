@@ -10,7 +10,9 @@ import { ApiError, sourcesApi, type AudioStreamsResponse, type HtmlSourceAuth, t
 import { openHtmlAuthPopup, originOf, maskCredential } from '@/lib/htmlSourceAuthPopup'
 import { heartbeatAge, indexGatewaysBySource } from '@/lib/gateway'
 import { DEFAULT_RELAY, bareQueryKeyError, buildListenerAddress, buildRelayAddress, chosenRelay, dialInAddress, dialInUnknownReason, isCallerAddress, listenerEditAddress, listenerPort, maskedPassphraseError, offeredDirection, passphraseError, passphraseOf, relayAddressPatch, relayNameOf, rendezvousError, srtConnectWarningText, srtDirection, srtRowLabel, srtSaveErrorMessage, stripPassphrase, type SrtDirection } from '@/lib/srt'
-import { EFP_AUDIO_STREAM_NOTE, audioStreamIndexPatch, efpIgnoredAudioStreamNote, newSourceAudioStreamIndex, supportsAudioStreamSelection } from '@/lib/audio-stream-index'
+import { EFP_AUDIO_STREAM_NOTE, audioStreamIndexPatch, efpIgnoredAudioStreamNote, supportsAudioStreamSelection } from '@/lib/audio-stream-index'
+import { AUDIO_TRACKS_LIVE_MESSAGE, audioTracksConflictMessage, editAudioTracksPatch, initialAudioTrackRows, newAudioTracksBody, type AudioTrackRow, type AudioTracksBody, type StoredAudioTracks } from '@/lib/audio-tracks'
+import { AudioTracksFields } from './AudioTracksFields'
 import { Button } from '@/components/ui/Button'
 import { StatusDot } from '@/components/ui/StatusDot'
 import { Modal } from '@/components/ui/Modal'
@@ -112,9 +114,11 @@ interface EditState {
   name: string
   streamType: StreamType
   latency: string
-  /** MPEG-TS/SRT: chosen 0-based audio stream index, as typed/selected (ADR-006). */
-  audioStreamIndex: string
-  /** The index as loaded, so Save only PATCHes it when changed (EFP: to clear a stale one). */
+  /** MPEG-TS/SRT: the audio tracks in strip order, as typed/selected (ADR-006, OL-91). */
+  audioTracks: AudioTrackRow[]
+  /** The audio fields as loaded, so Save only PATCHes what changed (studio#286). */
+  storedAudio: StoredAudioTracks
+  /** EFP: the index as loaded, so Save can clear a stale one. */
   initialAudioStreamIndex: string
   /** The address as stored (passphrase masked by the backend). */
   stored: string
@@ -208,9 +212,9 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
   const [newManualPort, setNewManualPort] = useState('')
   const [newPassphrase, setNewPassphrase] = useState('')
   const [newLatency, setNewLatency] = useState('')
-  // Audio stream for a new MPEG-TS/SRT source (studio#244). Manual entry only:
-  // there is no source id yet, so no discovery call.
-  const [newAudioStreamIndex, setNewAudioStreamIndex] = useState('0')
+  // Audio tracks for a new MPEG-TS/SRT source (studio#244, studio#286). Manual
+  // entry only: there is no source id yet, so no discovery call.
+  const [newAudioTracks, setNewAudioTracks] = useState<AudioTrackRow[]>([{ stream: '0', label: '' }])
   const [newAudioStreamError, setNewAudioStreamError] = useState<string | null>(null)
   const [newClipRef, setNewClipRef] = useState<ClipRefState>({ ...emptyClipRef })
   const [addAddressError, setAddAddressError] = useState<string | null>(null)
@@ -220,6 +224,8 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
   const [addLatencyError, setAddLatencyError] = useState<string | null>(null)
   const [editLatencyError, setEditLatencyError] = useState<string | null>(null)
   const [editSaveError, setEditSaveError] = useState<string | null>(null)
+  // An invalid audio track list in Edit Source (studio#286), shown under the list.
+  const [editAudioError, setEditAudioError] = useState<string | null>(null)
   // A failed New Source POST, shown inline (the call is quiet, so no toast too).
   const [addSaveError, setAddSaveError] = useState<string | null>(null)
   // Audio-stream discovery for the open MPEG-TS/SRT edit dialog (ADR-006, OL-45).
@@ -282,7 +288,7 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
     setNewRelay('')
     setAddSaveError(null)
     setNewLatency('')
-    setNewAudioStreamIndex('0')
+    setNewAudioTracks([{ stream: '0', label: '' }])
     setNewAudioStreamError(null)
     setNewClipRef({ ...emptyClipRef })
     setAddAddressError(null)
@@ -332,7 +338,7 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
     if (addrErr) { setAddAddressError(addrErr); return }
     const latency = validateLatency(newLatency)
     if (STREAM_TYPE_HAS_LATENCY[newStreamType] && !latency.ok) { setAddLatencyError(latency.message); return }
-    const audio = newSourceAudioStreamIndex(newStreamType, newAudioStreamIndex)
+    const audio = newAudioTracksBody(newStreamType, newAudioTracks)
     if (!audio.ok) { setNewAudioStreamError(audio.error); return }
     if (newIsListener || newIsRelay) {
       const ppErr = passphraseError(newPassphrase)
@@ -381,7 +387,7 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
     setAddOpen(false)
   }
 
-  function openEdit(src: { id: string; name: string; address?: string; latency?: number; audioStreamIndex?: number; streamType: StreamType; auth?: HtmlSourceAuth; connect?: SrtConnect }) {
+  function openEdit(src: { id: string; name: string; address?: string; latency?: number; audioStreamIndex?: number; audioTracks?: number[]; audioTrackLabels?: string[]; streamType: StreamType; auth?: HtmlSourceAuth; connect?: SrtConnect }) {
     const stored = src.address ?? ''
     const storedDirection = isSrt(src.streamType) ? srtDirection(stored) : null
     const direction: SrtDirection = storedDirection ?? 'caller'
@@ -391,7 +397,8 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
       name: src.name,
       streamType: src.streamType,
       latency: src.latency != null ? String(src.latency) : '',
-      audioStreamIndex: String(src.audioStreamIndex ?? 0),
+      audioTracks: initialAudioTrackRows(src),
+      storedAudio: { audioStreamIndex: src.audioStreamIndex, audioTracks: src.audioTracks, audioTrackLabels: src.audioTrackLabels },
       initialAudioStreamIndex: String(src.audioStreamIndex ?? 0),
       stored,
       storedDirection,
@@ -416,6 +423,7 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
     setEditAddressError(null)
     setEditLatencyError(null)
     setEditSaveError(null)
+    setEditAudioError(null)
     setAuthError(null)
     setAuthBusy(false)
   }
@@ -425,6 +433,7 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
     setEditAddressError(null)
     setEditLatencyError(null)
     setEditSaveError(null)
+    setEditAudioError(null)
   }
 
   /**
@@ -437,7 +446,8 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
     try {
       await updateSource(id, fields, { quiet: true })
     } catch (err) {
-      setEditSaveError(srtSaveErrorMessage(err, offer) ?? saveErrorMessage(err))
+      // A track-list change on a live source is a 409 (open-live#681 §9.4.1).
+      setEditSaveError(audioTracksConflictMessage(err) ?? srtSaveErrorMessage(err, offer) ?? saveErrorMessage(err))
       return false
     }
     setAuthError(null)
@@ -533,11 +543,18 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
       }
       if (address === editTarget.stored) address = undefined
     }
+    // MPEG-TS/SRT: the track list (studio#286); EFP: only clears a stale index.
+    let audio: AudioTracksBody = audioStreamIndexPatch(editTarget.streamType, editTarget.initialAudioStreamIndex, editTarget.initialAudioStreamIndex)
+    if (supportsAudioStreamSelection(editTarget.streamType)) {
+      const tracks = editAudioTracksPatch(editTarget.audioTracks, editTarget.storedAudio)
+      if (!tracks.ok) { setEditAudioError(tracks.error); return }
+      audio = tracks.body
+    }
     const saved = await saveEdit(editTarget.id, {
       name: editTarget.name.trim(),
       ...(address !== undefined ? { address } : {}),
       ...(STREAM_TYPE_HAS_LATENCY[editTarget.streamType] && latency.ok && latency.value !== undefined ? { latency: latency.value } : {}),
-      ...audioStreamIndexPatch(editTarget.streamType, editTarget.audioStreamIndex, editTarget.initialAudioStreamIndex),
+      ...audio,
       ...(authPayload ? { auth: authPayload } : {}),
     })
     if (saved && noPassphrase) dismissPendingSecret('source', editTarget.id, 'passphrase')
@@ -1012,48 +1029,34 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
               </div>
             )}
             {supportsAudioStreamSelection(editTarget.streamType) && (
-              <div>
-                <label className={labelCls} htmlFor="edit-audio-stream">Audio stream</label>
-                {audioStreams === null ? (
+              audioStreams === null ? (
+                <div>
+                  <span className={labelCls}>Audio stream</span>
                   <p className="text-xs text-[--color-text-muted]">Discovering audio streams…</p>
-                ) : audioStreams !== 'error' && audioStreams.discovery === 'available' ? (
-                  <select
-                    id="edit-audio-stream"
-                    value={editTarget.audioStreamIndex}
-                    onChange={(e) => setEditTarget({ ...editTarget, audioStreamIndex: e.target.value })}
-                    className={inputCls}
-                  >
-                    {!audioStreams.streams.some((st) => String(st.index) === editTarget.audioStreamIndex) && (
-                      <option value={editTarget.audioStreamIndex}>Stream {editTarget.audioStreamIndex} (current)</option>
-                    )}
-                    {audioStreams.streams.map((st) => (
-                      <option key={st.index} value={String(st.index)}>
-                        {[`Stream ${st.index}`, st.codec, st.channels != null ? `${st.channels} ch` : undefined, st.language].filter(Boolean).join(' · ')}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <>
-                    <input
-                      id="edit-audio-stream"
-                      type="number"
-                      min={0}
-                      step={1}
-                      value={editTarget.audioStreamIndex}
-                      onChange={(e) => setEditTarget({ ...editTarget, audioStreamIndex: e.target.value })}
-                      className={inputCls}
-                    />
-                    <p className="mt-1 text-xs text-[--color-text-muted] opacity-70">
-                      {audioStreams === 'error'
-                        ? 'Could not list audio streams. Enter the 0-based stream index manually.'
-                        : audioStreams.reason === 'no-live-flow'
-                          ? 'Stream list is available once the source is live. Enter the 0-based stream index manually.'
-                          : 'Audio stream discovery is not available yet. Enter the 0-based stream index manually.'}
-                      {' '}Takes effect on the next production activation.
-                    </p>
-                  </>
-                )}
-              </div>
+                </div>
+              ) : (
+                <AudioTracksFields
+                  idPrefix="edit-audio-stream"
+                  rows={editTarget.audioTracks}
+                  onChange={(rows) => { setEditTarget({ ...editTarget, audioTracks: rows }); setEditAudioError(null) }}
+                  streams={audioStreams !== 'error' && audioStreams.discovery === 'available' ? audioStreams.streams : null}
+                  tracksLocked={activeSourceIds.has(editTarget.id)}
+                  error={editAudioError}
+                  hint={
+                    activeSourceIds.has(editTarget.id) ? AUDIO_TRACKS_LIVE_MESSAGE
+                      : audioStreams !== 'error' && audioStreams.discovery === 'available'
+                        ? 'Each track gets its own mixer strip, in this order. Takes effect on the next production activation.'
+                        : <>
+                            {audioStreams === 'error'
+                              ? 'Could not list audio streams. Enter the 0-based stream index manually.'
+                              : audioStreams.reason === 'no-live-flow'
+                                ? 'Stream list is available once the source is live. Enter the 0-based stream index manually.'
+                                : 'Audio stream discovery is not available yet. Enter the 0-based stream index manually.'}
+                            {' '}Takes effect on the next production activation.
+                          </>
+                  }
+                />
+              )
             )}
             {editSaveError && <p role="alert" className="text-xs text-red-400">{editSaveError}</p>}
             <div className="flex justify-end gap-2 pt-1">
@@ -1098,7 +1101,7 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
                     setNewAddress('')
                     setNewClipRef({ ...emptyClipRef })
                     setAddAddressError(null)
-                    setNewAudioStreamIndex('0')
+                    setNewAudioTracks([{ stream: '0', label: '' }])
                     setNewAudioStreamError(null)
                     setNewAuthEnabled(false)
                     setNewAuthHeaderName(DEFAULT_HEADER_NAME)
@@ -1234,22 +1237,14 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
             </div>
           )}
           {supportsAudioStreamSelection(newStreamType) && (
-            <div>
-              <label className={labelCls} htmlFor="new-audio-stream">Audio stream</label>
-              <input
-                id="new-audio-stream"
-                type="number"
-                min={0}
-                step={1}
-                value={newAudioStreamIndex}
-                onChange={(e) => { setNewAudioStreamIndex(e.target.value); setNewAudioStreamError(null) }}
-                className={inputCls}
-              />
-              {newAudioStreamError && <p className="text-xs text-red-400 mt-1">{newAudioStreamError}</p>}
-              <p className="mt-1 text-xs text-[--color-text-muted] opacity-70">
-                Enter the 0-based audio stream index. The stream list is available in Edit Source once the source is live. Takes effect on the next production activation.
-              </p>
-            </div>
+            <AudioTracksFields
+              idPrefix="new-audio-stream"
+              rows={newAudioTracks}
+              onChange={(rows) => { setNewAudioTracks(rows); setNewAudioStreamError(null) }}
+              streams={null}
+              error={newAudioStreamError}
+              hint="Enter the 0-based audio stream index. Add a track for each stream that needs its own mixer strip. The stream list is available in Edit Source once the source is live. Takes effect on the next production activation."
+            />
           )}
           {addSaveError && <p role="alert" className="text-xs text-red-400">{addSaveError}</p>}
         </div>

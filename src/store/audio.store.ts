@@ -113,6 +113,7 @@ interface AudioActions {
   /** Reset all aux per-channel send state — called on production (re)connect. */
   resetAuxSendState: () => void
   toggleMute: (elementId: string) => void
+  /** Flip AFV for this strip and every other strip on its mixerInput (all tracks of one source). */
   toggleAfv: (elementId: string) => void
   togglePfl: (elementId: string) => void
 }
@@ -187,13 +188,15 @@ export const useAudioStore = create<AudioState & AudioActions>()(
             // previous session is cleared when the backend resets its registry
             // (pipeline restart, source remap). AFV_STATE messages that arrive
             // after setElements are applied directly via applyAfvByMixerInput.
+            // A multi-track source has several strips on one mixerInput
+            // (open-live#681), so the queued value applies to all of them and
+            // is drained only after the loop.
             const key = el.mixerInput ?? ''
-            if (key && s.pendingAfvByMixerInput[key] !== undefined) {
-              s.afv[el.elementId] = s.pendingAfvByMixerInput[key]
-              delete s.pendingAfvByMixerInput[key]
-            } else {
-              s.afv[el.elementId] = false
-            }
+            const pending = key ? s.pendingAfvByMixerInput[key] : undefined
+            s.afv[el.elementId] = pending ?? false
+          })
+          elements.forEach((el) => {
+            if (el.mixerInput) delete s.pendingAfvByMixerInput[el.mixerInput]
           })
         }),
 
@@ -204,10 +207,11 @@ export const useAudioStore = create<AudioState & AudioActions>()(
         _set((s) => { s.muted[elementId] = muted }),
 
       applyAfvByMixerInput: (mixerInput, enabled) => {
-        const elements = get().elements
-        const el = elements.find((e) => e.mixerInput === mixerInput)
-        if (el) {
-          _set((s) => { s.afv[el.elementId] = enabled })
+        // AFV_SET is keyed by mixerInput and switches every track of the
+        // source (open-live#681 §9.3), so every strip on the input follows.
+        const ids = get().elements.filter((e) => e.mixerInput === mixerInput).map((e) => e.elementId)
+        if (ids.length > 0) {
+          _set((s) => { for (const id of ids) s.afv[id] = enabled })
         } else {
           // Elements not loaded yet — queue and drain in setElements
           _set((s) => { s.pendingAfvByMixerInput[mixerInput] = enabled })
@@ -237,12 +241,19 @@ export const useAudioStore = create<AudioState & AudioActions>()(
           // switched during the debounce window or while the fetch was open).
           if (s.productionId !== productionId) return
           elements.forEach((incoming) => {
+            // The mixerInput fallback is only safe when that input has one
+            // strip: a multi-track source's strips share it (open-live#681).
+            const byInput =
+              incoming.mixerInput !== null
+                ? s.elements.filter((e) => e.mixerInput === incoming.mixerInput)
+                : []
             const el =
               s.elements.find((e) => e.elementId === incoming.elementId) ??
-              (incoming.mixerInput !== null
-                ? s.elements.find((e) => e.mixerInput === incoming.mixerInput)
-                : undefined)
-            if (el) el.label = incoming.label
+              (byInput.length === 1 ? byInput[0] : undefined)
+            if (el) {
+              el.label = incoming.label
+              if (incoming.trackLabel !== undefined) el.trackLabel = incoming.trackLabel
+            }
           })
         }),
 
@@ -277,7 +288,17 @@ export const useAudioStore = create<AudioState & AudioActions>()(
       },
 
       toggleAfv: (elementId) =>
-        _set((s) => { s.afv[elementId] = !s.afv[elementId] }),
+        _set((s) => {
+          // One AFV per source: flip every strip that shares this strip's
+          // mixerInput to the clicked strip's new value (open-live#681).
+          const next = !s.afv[elementId]
+          const mixerInput = s.elements.find((e) => e.elementId === elementId)?.mixerInput ?? null
+          const ids = mixerInput !== null
+            ? s.elements.filter((e) => e.mixerInput === mixerInput).map((e) => e.elementId)
+            : []
+          if (ids.length === 0) ids.push(elementId)
+          for (const id of ids) s.afv[id] = next
+        }),
 
       applyPfl: (elementId, enabled) =>
         _set((s) => { s.pfl[elementId] = enabled }),

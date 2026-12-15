@@ -39,6 +39,24 @@ describe('audioStreamWarningsByInput', () => {
     expect([...map.keys()].sort()).toEqual(['video_in_0', 'video_in_2'])
   })
 
+  it('keeps one warning per track of a multi-track source, each naming its track (open-live#681)', () => {
+    const track2 = audioWarning('video_in_0', {
+      requestedIndex: 2,
+      message: 'Cam 1 (SRT): audio stream 3 (Commentary) was not applied, using stream 1. This Strom cannot select an audio stream by PID yet.',
+    })
+    const track9 = audioWarning('video_in_0', {
+      requestedIndex: 8,
+      reason: 'stream-not-present',
+      message: 'Cam 1 (SRT): audio stream 9 (Crowd) was not applied, using stream 1.',
+    })
+    const map = audioStreamWarningsByInput({ status: 'active', activationWarnings: [track2, track9] })
+    expect([...map.keys()]).toEqual(['video_in_0'])
+    const messages = map.get('video_in_0')!
+    expect(messages).toHaveLength(2)
+    expect(messages[0]).toContain('(Commentary)')
+    expect(messages[1]).toContain('(Crowd)')
+  })
+
   it('never puts a recording-no-audio warning on an input tile', () => {
     const map = audioStreamWarningsByInput({ status: 'active', activationWarnings: [noAudio] })
     expect(map.size).toBe(0)
