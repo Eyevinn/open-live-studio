@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { inputCls, labelCls } from '@/components/ui/SrtDirectionFields'
-import { storageConnectionsApi, type ApiTamsStorageConnection, type TamsContainer, type TamsDefaultsView } from '@/lib/api'
+import { storageConnectionsApi, type ApiTamsStorageConnection, type TamsDefaultsView } from '@/lib/api'
 import {
   NO_TAMS_STORAGE,
   TAMS_CAPABILITY_MISSING,
-  TAMS_CONTAINER_LABELS,
   TAMS_SEGMENT_HELP,
   expectedDelayMs,
   expectedDelayText,
@@ -78,7 +77,7 @@ function retentionDefaultLabel(defaults: TamsDefaultsView | null): string {
 /**
  * The TAMS output's fields in the New/Edit Output dialog (OL-83 §8.3): TAMS
  * storage picker, segment length with the expected delay behind live, rolling
- * buffer, container and video bitrate. An empty field is the instance default,
+ * buffer. An empty field is the instance default,
  * shown as the placeholder.
  */
 export function TamsOutputFields({ form, onChange, storage, defaults, onOpenStorage }: Props) {
@@ -171,35 +170,6 @@ export function TamsOutputFields({ form, onChange, storage, defaults, onOpenStor
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className={labelCls} htmlFor="tams-output-container">Container</label>
-          <select
-            id="tams-output-container"
-            value={form.container}
-            onChange={(e) => onChange({ container: e.target.value as TamsContainer | '' })}
-            className={inputCls}
-          >
-            <option value="">Instance default{d ? ` (${TAMS_CONTAINER_LABELS[d.container]})` : ''}</option>
-            {(Object.keys(TAMS_CONTAINER_LABELS) as TamsContainer[]).map((c) => (
-              <option key={c} value={c}>{TAMS_CONTAINER_LABELS[c]}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className={labelCls} htmlFor="tams-output-bitrate">Video bitrate (kbps)</label>
-          <input
-            id="tams-output-bitrate"
-            type="number"
-            min={defaults?.ranges.videoBitrateKbps[0]}
-            max={defaults?.ranges.videoBitrateKbps[1]}
-            value={form.videoBitrateKbps}
-            placeholder={d ? String(d.videoBitrateKbps) : 'instance default'}
-            onChange={(e) => onChange({ videoBitrateKbps: e.target.value })}
-            className={inputCls}
-          />
-        </div>
-      </div>
       <p className="text-[10px] text-[--color-text-muted]">
         An empty field uses the instance default. Which feeds are captured is chosen per production, on its TAMS output slot.
       </p>

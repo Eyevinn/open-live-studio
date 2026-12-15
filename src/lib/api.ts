@@ -1398,15 +1398,11 @@ export const intercomConnectionApi = {
 // `src/lib/tams-capture.ts` on main; spec `docs/specs/tams-storage-output.md`
 // §3.2 to §3.4.
 
-export type TamsContainer = 'mpegts' | 'mp4'
-
 /** `OutputDoc.tams`: what is stored; an absent field is the instance default. */
 export interface TamsOutputSettings {
   segmentMs?: number
   /** 0 = keep everything; else 30 to 2 592 000 s (rolling buffer). */
   retentionS?: number
-  container?: TamsContainer
-  videoBitrateKbps?: number
 }
 
 /** `PATCH` form of {@link TamsOutputSettings}: `null` returns a field to the instance default. */
@@ -1416,8 +1412,6 @@ export type TamsOutputSettingsPatch = { [K in keyof TamsOutputSettings]?: TamsOu
 export interface TamsEffectiveSettings {
   segmentMs: number
   retentionS: number
-  container: TamsContainer
-  videoBitrateKbps: number
 }
 
 export interface TamsDelayRange {
@@ -1438,15 +1432,12 @@ export interface TamsDefaultsView {
   defaults: {
     segmentMs: number
     retentionS: number
-    container: TamsContainer
-    videoBitrateKbps: number
     /** At most this many sources are captured per production. */
     maxInputs: number
   }
   ranges: {
     segmentMs: [number, number]
     retentionS: [number, number]
-    videoBitrateKbps: [number, number]
   }
   capability: TamsCapability
 }
@@ -1487,7 +1478,7 @@ export interface TamsStatusView {
   outputId: string | null
   feeds: OutputFeeds | null
   settings: (TamsEffectiveSettings & { connectionId: string | null }) | null
-  defaults: { segmentMs: number; retentionS: number; videoBitrateKbps: number; maxInputs: number }
+  defaults: { segmentMs: number; retentionS: number; maxInputs: number }
   expectedDelayMs: TamsDelayRange
   capability: TamsCapability
   status: {

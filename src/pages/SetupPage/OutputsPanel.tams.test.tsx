@@ -17,6 +17,7 @@ import {
   type ApiStorageConnection,
   type ApiTamsStorageConnection,
   type TamsDefaultsView,
+  type TamsOutputSettings,
 } from '@/lib/api'
 import { useOutputsStore } from '@/store/outputs.store'
 import { useProductionsStore } from '@/store/productions.store'
@@ -29,14 +30,14 @@ const GATEWAY: ApiTamsStorageConnection = {
   authMode: 'static', modeOverridden: false, tokenSet: false, createdAt: TS, updatedAt: TS,
 }
 const DEFAULTS: TamsDefaultsView = {
-  defaults: { segmentMs: 1000, retentionS: 0, container: 'mpegts', videoBitrateKbps: 4000, maxInputs: 4 },
-  ranges: { segmentMs: [200, 10000], retentionS: [30, 2592000], videoBitrateKbps: [500, 50000] },
+  defaults: { segmentMs: 1000, retentionS: 0, maxInputs: 4 },
+  ranges: { segmentMs: [200, 10000], retentionS: [30, 2592000] },
   capability: { state: 'ok' },
 }
 const REPLAY: ApiOutput = {
   id: 'out-tams', name: 'Replay', outputType: 'tams', connectionId: 'stconn-tams',
   tams: { segmentMs: 500 },
-  tamsEffective: { segmentMs: 500, retentionS: 0, container: 'mpegts', videoBitrateKbps: 4000 },
+  tamsEffective: { segmentMs: 500, retentionS: 0 },
   expectedDelayMs: { low: 1500, high: 2200 },
   createdAt: TS, updatedAt: TS,
 }
@@ -75,9 +76,9 @@ describe('Outputs tab — TAMS output', () => {
     const picker = await screen.findByLabelText('Storage') as HTMLSelectElement
     expect(picker.value).toBe('stconn-tams')
     await waitFor(() => expect((screen.getByLabelText('Segment length (ms)') as HTMLInputElement).placeholder).toBe('1000'))
-    expect((screen.getByLabelText('Video bitrate (kbps)') as HTMLInputElement).placeholder).toBe('4000')
+    expect(screen.queryByLabelText('Video bitrate (kbps)')).toBeNull()
+    expect(screen.queryByLabelText('Container')).toBeNull()
     expect(screen.getByRole('option', { name: 'Instance default (keep all)' })).toBeTruthy()
-    expect(screen.getByRole('option', { name: 'Instance default (MPEG-TS)' })).toBeTruthy()
   })
 
   it('shows the expected delay behind live and changes it as the segment length is typed', async () => {
@@ -87,15 +88,31 @@ describe('Outputs tab — TAMS output', () => {
     expect(screen.getByTestId('tams-output-delay').textContent).toBe('Expected delay behind live ≈ 1.5 to 2.2 s')
   })
 
+  it('opens and saves an output whose stored tams still has container and videoBitrateKbps without sending either', async () => {
+    const legacy = { segmentMs: 500, container: 'mp4', videoBitrateKbps: 8000 } as TamsOutputSettings
+    vi.mocked(outputsApi.list).mockResolvedValue([{ ...REPLAY, tams: legacy }])
+    const update = vi.spyOn(outputsApi, 'update').mockResolvedValue({ ...REPLAY, tams: { segmentMs: 800 } })
+    render(<OutputsPanel />)
+    await screen.findByText('Replay')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const segment = await screen.findByLabelText('Segment length (ms)') as HTMLInputElement
+    expect(segment.value).toBe('500')
+    await screen.findByRole('option', { name: 'Venue replay' })
+    fireEvent.change(segment, { target: { value: '800' } })
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(update).toHaveBeenCalledWith('out-tams', { tams: { segmentMs: 800 } }))
+    expect(JSON.stringify(update.mock.calls[0])).not.toMatch(/container|videoBitrateKbps/)
+  })
+
   it('creates with empty fields omitted', async () => {
     const create = vi.spyOn(outputsApi, 'create').mockResolvedValue({ ...REPLAY, id: 'out-new', name: 'Replay 1 s', tams: {} })
     await openNewTams()
     await screen.findByLabelText('Storage')
     fireEvent.change(screen.getByPlaceholderText('TAMS 1 s'), { target: { value: 'Replay 1 s' } })
-    fireEvent.change(screen.getByLabelText('Container'), { target: { value: 'mp4' } })
+    fireEvent.change(screen.getByLabelText('Segment length (ms)'), { target: { value: '500' } })
     fireEvent.click(saveButton())
     await waitFor(() => expect(create).toHaveBeenCalledWith({
-      name: 'Replay 1 s', outputType: 'tams', connectionId: 'stconn-tams', tams: { container: 'mp4' },
+      name: 'Replay 1 s', outputType: 'tams', connectionId: 'stconn-tams', tams: { segmentMs: 500 },
     }))
   })
 

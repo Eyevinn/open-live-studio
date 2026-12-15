@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('./base.js', () => ({ BASE: 'http://test' }))
 vi.mock('./sat.js', () => ({ authenticateWithOpenLive: vi.fn(), getApiToken: vi.fn() }))
 
-import { ApiError, type ApiOutput, type ApiStorageConnection, type TamsCaptureFlowStatus, type TamsDefaultsView } from './api'
+import { ApiError, type ApiOutput, type ApiStorageConnection, type TamsCaptureFlowStatus, type TamsDefaultsView, type TamsOutputSettings } from './api'
 import {
   DEFAULT_TAMS_FEEDS,
   ONE_TAMS_PER_PRODUCTION,
@@ -76,8 +76,8 @@ describe('expectedDelayMs (spec §3.2 formula)', () => {
 
 describe('TAMS output form', () => {
   const defaults: TamsDefaultsView = {
-    defaults: { segmentMs: 1000, retentionS: 0, container: 'mpegts', videoBitrateKbps: 4000, maxInputs: 4 },
-    ranges: { segmentMs: [200, 10000], retentionS: [30, 2592000], videoBitrateKbps: [500, 50000] },
+    defaults: { segmentMs: 1000, retentionS: 0, maxInputs: 4 },
+    ranges: { segmentMs: [200, 10000], retentionS: [30, 2592000] },
     capability: { state: 'ok' },
   }
 
@@ -87,16 +87,16 @@ describe('TAMS output form', () => {
     expect(validateTamsOutputForm(form({ segmentMs: '100' }), defaults)).toMatch(/^Segment length/)
     expect(validateTamsOutputForm(form({ retention: 'seconds', retentionS: '10' }), defaults)).toMatch(/^Rolling buffer/)
     expect(validateTamsOutputForm(form({ retention: 'seconds', retentionS: '14400' }), defaults)).toBeNull()
-    expect(validateTamsOutputForm(form({ videoBitrateKbps: '60000' }), null)).toMatch(/^Video bitrate .* 500 to 50000/)
+    expect(validateTamsOutputForm(form({ segmentMs: '20000' }), null)).toMatch(/^Segment length .* 200 to 10000/)
   })
 
   it('omits empty fields on create', () => {
     expect(tamsCreateInput(' Replay ', form())).toEqual({ name: 'Replay', outputType: 'tams', connectionId: 'stconn-t' })
-    expect(tamsCreateInput('Replay', form({ segmentMs: '500', retention: 'all', container: 'mp4', videoBitrateKbps: '6000' }))).toEqual({
+    expect(tamsCreateInput('Replay', form({ segmentMs: '500', retention: 'all' }))).toEqual({
       name: 'Replay',
       outputType: 'tams',
       connectionId: 'stconn-t',
-      tams: { segmentMs: 500, retentionS: 0, container: 'mp4', videoBitrateKbps: 6000 },
+      tams: { segmentMs: 500, retentionS: 0 },
     })
     expect(tamsCreateInput('Replay', form({ retention: 'seconds', retentionS: '14400' })).tams).toEqual({ retentionS: 14400 })
   })
@@ -104,27 +104,35 @@ describe('TAMS output form', () => {
   it('seeds the edit form from the stored settings, so a default stays empty', () => {
     expect(formFromTamsOutput(output({ tams: {} }))).toEqual(form())
     expect(formFromTamsOutput(output({ tams: { segmentMs: 500, retentionS: 0 } }))).toEqual(form({ segmentMs: '500', retention: 'all' }))
-    expect(formFromTamsOutput(output({ tams: { retentionS: 3600, container: 'mp4' } }))).toEqual(
-      form({ retention: 'seconds', retentionS: '3600', container: 'mp4' }),
+    expect(formFromTamsOutput(output({ tams: { retentionS: 3600 } }))).toEqual(
+      form({ retention: 'seconds', retentionS: '3600' }),
     )
   })
 
   it('sends only what changed on patch, and an emptied field as null', () => {
-    const stored = output({ tams: { segmentMs: 500, container: 'mp4' } })
+    const stored = output({ tams: { segmentMs: 500 } })
     expect(tamsPatchInput('Replay', stored, formFromTamsOutput(stored))).toEqual({})
     expect(tamsPatchInput('Replay', stored, { ...formFromTamsOutput(stored), segmentMs: '' })).toEqual({ tams: { segmentMs: null } })
-    expect(tamsPatchInput('Replay', stored, { ...formFromTamsOutput(stored), container: '', videoBitrateKbps: '8000' })).toEqual({
-      tams: { container: null, videoBitrateKbps: 8000 },
-    })
+    expect(tamsPatchInput('Replay', stored, { ...formFromTamsOutput(stored), retention: 'all' })).toEqual({ tams: { retentionS: 0 } })
     expect(tamsPatchInput('Replay 2', stored, { ...formFromTamsOutput(stored), connectionId: 'stconn-u' })).toEqual({
       name: 'Replay 2',
       connectionId: 'stconn-u',
     })
   })
 
+  it('never sends container or videoBitrateKbps, even when the stored settings still carry them', () => {
+    const legacy = { segmentMs: 500, container: 'mp4', videoBitrateKbps: 8000 } as TamsOutputSettings
+    const stored = output({ tams: legacy })
+    const unchanged = tamsPatchInput('Replay', stored, formFromTamsOutput(stored))
+    expect(unchanged).toEqual({})
+    const edited = tamsPatchInput('Replay', stored, { ...formFromTamsOutput(stored), segmentMs: '' })
+    expect(edited).toEqual({ tams: { segmentMs: null } })
+    expect(JSON.stringify(edited)).not.toMatch(/container|videoBitrateKbps/)
+  })
+
   it('summarises the effective settings for the row', () => {
-    expect(tamsSettingsSummary(output({ tamsEffective: { segmentMs: 1000, retentionS: 0, container: 'mpegts', videoBitrateKbps: 4000 } })))
-      .toBe('1000 ms segments · keep all · MPEG-TS · 4000 kbps')
+    expect(tamsSettingsSummary(output({ tamsEffective: { segmentMs: 1000, retentionS: 0 } })))
+      .toBe('1000 ms segments · keep all')
     expect(tamsSettingsSummary(output())).toBeNull()
   })
 

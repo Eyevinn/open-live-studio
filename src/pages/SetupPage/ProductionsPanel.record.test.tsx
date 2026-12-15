@@ -53,8 +53,8 @@ const STORE_B = tamsOutput('out-tams-b', 'Store B')
 const ARCHIVE: ApiOutput = { id: 'out-rec', name: 'Archive', outputType: 'recording', createdAt: TS, updatedAt: TS }
 
 const DEFAULTS: TamsDefaultsView = {
-  defaults: { segmentMs: 1000, retentionS: 0, container: 'mpegts', videoBitrateKbps: 4000, maxInputs: 2 },
-  ranges: { segmentMs: [200, 10000], retentionS: [30, 2592000], videoBitrateKbps: [500, 50000] },
+  defaults: { segmentMs: 1000, retentionS: 0, maxInputs: 2 },
+  ranges: { segmentMs: [200, 10000], retentionS: [30, 2592000] },
   capability: { state: 'ok' },
 }
 
@@ -400,8 +400,8 @@ describe('live production: one note and per-feed capture status on the rows (ite
     return {
       outputId: 'out-tams-a',
       feeds: { program: true, sources: ['cam-1'] },
-      settings: { segmentMs: 1000, retentionS: 0, container: 'mpegts', videoBitrateKbps: 4000, connectionId: 'stconn-tams' },
-      defaults: { segmentMs: 1000, retentionS: 0, videoBitrateKbps: 4000, maxInputs: 2 },
+      settings: { segmentMs: 1000, retentionS: 0, connectionId: 'stconn-tams' },
+      defaults: { segmentMs: 1000, retentionS: 0, maxInputs: 2 },
       expectedDelayMs: { low: 2500, high: 3700 },
       capability: { state: 'ok', reason: null },
       status: { state: 'degraded', reason: null, segmentMs: 1000, connectionId: 'stconn-tams', outputId: 'out-tams-a', flows },
