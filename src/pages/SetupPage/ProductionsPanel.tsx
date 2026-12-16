@@ -1,4 +1,4 @@
-import { useState, useEffect, type ReactNode } from 'react'
+import { useState, useEffect, useId, type ReactNode } from 'react'
 import { getProgramMode } from '@/store/programClock.store'
 import { Link, useNavigate } from 'react-router'
 import { useProductionsStore, type Production } from '@/store/productions.store'
@@ -59,6 +59,10 @@ const STREAM_TYPE_LABELS = {
 const MAX_INPUTS = 16
 const MAX_OUTPUTS = 8
 const MIN_INPUTS = 2
+/** Why an input's ✕ is disabled at MIN_INPUTS rows (OL-98, studio#292). The
+ * mixer always has at least two inputs (Strom's minimum), so a row can only be
+ * emptied, not removed. */
+export const MIN_INPUTS_NOTE = 'A production needs at least two inputs. To empty one, choose "— unassigned —".'
 // Guest slots (open-live#381, studio#163): reserved return-feed mixer inputs a
 // guest invite can target. Capped at 4 to mirror the PiP-slots pattern
 // (`num_pips`) rather than exposing the full MAX_INPUTS range.
@@ -115,13 +119,16 @@ interface SlotRowProps {
    * does not feed two mixer inputs (program-minus would close only one). */
   excludeIds?: string[]
   canRemove: boolean
+  /** Id of the visible line that says why the row cannot be removed
+   * (MinInputsNote); used as the disabled ✕ button's accessible description. */
+  removeDisabledReasonId?: string
   onChange: (sourceId: string) => void
   onRemove: () => void
   /** Shown under the row, e.g. the Record toggle (studio#233). */
   children?: ReactNode
 }
 
-function SlotRow({ index, currentSourceId, excludeIds = [], canRemove, onChange, onRemove, children }: SlotRowProps) {
+function SlotRow({ index, currentSourceId, excludeIds = [], canRemove, removeDisabledReasonId, onChange, onRemove, children }: SlotRowProps) {
   const sources = useSourcesStore((s) => s.sources)
   // The assigned source no longer exists (studio#260): show its id as the
   // flagged current value instead of a blank select, so it can be removed.
@@ -170,7 +177,9 @@ function SlotRow({ index, currentSourceId, excludeIds = [], canRemove, onChange,
           onClick={onRemove}
           disabled={!canRemove}
           className="text-[--color-text-muted] hover:text-red-400 disabled:opacity-20 disabled:cursor-not-allowed text-sm px-1 transition-colors"
-          title="Remove input"
+          title={canRemove ? 'Remove input' : MIN_INPUTS_NOTE}
+          aria-label={`Remove input ${index + 1}`}
+          aria-describedby={canRemove ? undefined : removeDisabledReasonId}
         >
           ✕
         </button>
@@ -178,6 +187,13 @@ function SlotRow({ index, currentSourceId, excludeIds = [], canRemove, onChange,
       {children}
     </div>
   )
+}
+
+/** Visible (not hover-only) reason the inputs' ✕ buttons are disabled; shown
+ * under the input list in both production modals while at MIN_INPUTS rows. */
+function MinInputsNote({ id, slotCount }: { id: string; slotCount: number }) {
+  if (slotCount > MIN_INPUTS) return null
+  return <p id={id} className="text-xs text-[--color-text-muted]">{MIN_INPUTS_NOTE}</p>
 }
 
 // ---------------------------------------------------------------------------
@@ -426,6 +442,7 @@ interface OptionsModalProps {
 
 export function ProductionOptionsModal({ production, onClose }: OptionsModalProps) {
   const { assignSource, unassignSource, setSourceRecord, setOutputFeeds, fetchAll, assignGraphic, unassignGraphic, updateValues, updateName, assignOutput, unassignOutput } = useProductionsStore()
+  const minInputsNoteId = useId()
   const sources = useSourcesStore((s) => s.sources)
   const graphics = useGraphicsStore((s) => s.graphics)
   const catalogueOutputs = useOutputsStore((s) => s.outputs)
@@ -869,11 +886,12 @@ export function ProductionOptionsModal({ production, onClose }: OptionsModalProp
                 <>
                   <div className="flex flex-col gap-2">
                     {Array.from({ length: slotCount }, (_, i) => (
-                      <SlotRow key={i} index={i} currentSourceId={assignments[mixerInput(i)] ?? ''} excludeIds={guestSlotSources} canRemove={slotCount > MIN_INPUTS} onChange={(sourceId) => void handleChange(i, sourceId)} onRemove={() => void handleRemove(i)}>
+                      <SlotRow key={i} index={i} currentSourceId={assignments[mixerInput(i)] ?? ''} excludeIds={guestSlotSources} canRemove={slotCount > MIN_INPUTS} removeDisabledReasonId={minInputsNoteId} onChange={(sourceId) => void handleChange(i, sourceId)} onRemove={() => void handleRemove(i)}>
                         {recordToggle(mixerInput(i), assignments[mixerInput(i)] ?? '')}
                       </SlotRow>
                     ))}
                   </div>
+                  <MinInputsNote id={minInputsNoteId} slotCount={slotCount} />
                   {slotCount < MAX_INPUTS - guestSlotCount && (
                     <button type="button" onClick={() => setSlotCount((c) => c + 1)} className="text-xs text-[--color-accent] hover:opacity-80 text-left transition-opacity">+ New Input</button>
                   )}
@@ -1024,6 +1042,7 @@ function defaultConfigValues(properties: TemplateProperty[]): Record<string, str
 
 function CreateProductionModal({ onClose, onCreated }: CreateModalProps) {
   const { fetchAll } = useProductionsStore()
+  const minInputsNoteId = useId()
   const sources = useSourcesStore((s) => s.sources)
 
   const [name, setName] = useState('')
@@ -1165,7 +1184,7 @@ function CreateProductionModal({ onClose, onCreated }: CreateModalProps) {
                 <>
                   <div className="flex flex-col gap-2">
                     {Array.from({ length: slotCount }, (_, i) => (
-                      <SlotRow key={i} index={i} currentSourceId={assignments[mixerInput(i)] ?? ''} excludeIds={guestSlotSources} canRemove={slotCount > MIN_INPUTS}
+                      <SlotRow key={i} index={i} currentSourceId={assignments[mixerInput(i)] ?? ''} excludeIds={guestSlotSources} canRemove={slotCount > MIN_INPUTS} removeDisabledReasonId={minInputsNoteId}
                         onChange={(sourceId) => setAssignments((prev) => ({ ...prev, [mixerInput(i)]: sourceId }))}
                         onRemove={() => {
                           setAssignments((prev) => {
@@ -1183,6 +1202,7 @@ function CreateProductionModal({ onClose, onCreated }: CreateModalProps) {
                       />
                     ))}
                   </div>
+                  <MinInputsNote id={minInputsNoteId} slotCount={slotCount} />
                   {slotCount < MAX_INPUTS - guestSlotCount && (
                     <button type="button" onClick={() => setSlotCount((c) => c + 1)} className="text-xs text-[--color-accent] hover:opacity-80 text-left transition-opacity">+ New Input</button>
                   )}
