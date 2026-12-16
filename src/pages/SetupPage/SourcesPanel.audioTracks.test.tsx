@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { ApiError, gatewaysApi, serverInfoApi, sourcesApi, type ApiSource, type AudioStreamsResponse } from '@/lib/api'
-import { AUDIO_TRACKS_LIVE_MESSAGE } from '@/lib/audio-tracks'
+import { AUDIO_STREAMS_WHERE_HINT, AUDIO_TRACKS_LIVE_MESSAGE } from '@/lib/audio-tracks'
 import { useSourcesStore, type Source } from '@/store/sources.store'
 import { useGatewaysStore } from '@/store/gateways.store'
 import { useProductionsStore } from '@/store/productions.store'
@@ -129,6 +129,11 @@ describe('SourcesPanel Edit — audio tracks (studio#286)', () => {
     audioStreams.mockResolvedValue({ selectedIndex: 0, discovery: 'unavailable', reason: 'no-live-flow' } as never)
     const dialog = await openEdit(source({}))
     expect(within(dialog).queryByRole('combobox')).toBeNull()
+    // The hint points to where the list can actually be seen (studio#290), not to Edit Source.
+    const hint = within(dialog).getByText((text) => text.startsWith(AUDIO_STREAMS_WHERE_HINT))
+    expect(hint.textContent).toMatch(/Audio streams on its row/)
+    expect(hint.textContent).toMatch(/Enter the 0-based stream index manually/)
+    expect(hint.textContent).not.toMatch(/once the source is live/)
     fireEvent.click(within(dialog).getByRole('button', { name: '+ Add track' }))
     fireEvent.change(within(dialog).getByLabelText('Track 2 stream'), { target: { value: '3' } })
     save(dialog)
@@ -170,5 +175,14 @@ describe('SourcesPanel New — audio tracks (studio#286)', () => {
     const body = addSource.mock.calls[0]![0]
     expect(body).toMatchObject({ audioTracks: [0, 1], audioTrackLabels: ['Program', 'Commentary'] })
     expect(body).not.toHaveProperty('audioStreamIndex')
+  })
+
+  it('says where the stream list can be seen, not "in Edit Source once live" (studio#290)', () => {
+    useSourcesStore.setState({ sources: [], fetchAll: vi.fn(async () => {}) })
+    render(<SourcesPanel />)
+    fireEvent.click(screen.getByRole('button', { name: '+ New Source' }))
+    const hint = screen.getByText(/Add a track for each stream/)
+    expect(hint.textContent).toContain(AUDIO_STREAMS_WHERE_HINT)
+    expect(hint.textContent).not.toMatch(/available in Edit Source/)
   })
 })

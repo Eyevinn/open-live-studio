@@ -11,8 +11,9 @@ import { openHtmlAuthPopup, originOf, maskCredential } from '@/lib/htmlSourceAut
 import { heartbeatAge, indexGatewaysBySource } from '@/lib/gateway'
 import { DEFAULT_RELAY, bareQueryKeyError, buildListenerAddress, buildRelayAddress, chosenRelay, dialInAddress, dialInUnknownReason, isCallerAddress, listenerEditAddress, listenerPort, maskedPassphraseError, offeredDirection, passphraseError, passphraseOf, relayAddressPatch, relayNameOf, rendezvousError, srtConnectWarningText, srtDirection, srtRowLabel, srtSaveErrorMessage, stripPassphrase, type SrtDirection } from '@/lib/srt'
 import { EFP_AUDIO_STREAM_NOTE, audioStreamIndexPatch, efpIgnoredAudioStreamNote, supportsAudioStreamSelection } from '@/lib/audio-stream-index'
-import { AUDIO_TRACKS_LIVE_MESSAGE, audioTracksConflictMessage, editAudioTracksPatch, initialAudioTrackRows, newAudioTracksBody, type AudioTrackRow, type AudioTracksBody, type StoredAudioTracks } from '@/lib/audio-tracks'
+import { AUDIO_STREAMS_WHERE_HINT, AUDIO_TRACKS_LIVE_MESSAGE, audioTracksConflictMessage, editAudioTracksPatch, initialAudioTrackRows, newAudioTracksBody, type AudioTrackRow, type AudioTracksBody, type StoredAudioTracks } from '@/lib/audio-tracks'
 import { AudioTracksFields } from './AudioTracksFields'
+import { AudioStreamsModal } from './AudioStreamsModal'
 import { Button } from '@/components/ui/Button'
 import { StatusDot } from '@/components/ui/StatusDot'
 import { Modal } from '@/components/ui/Modal'
@@ -192,6 +193,8 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
   const gatewayBySource = indexGatewaysBySource(gateways)
   const [addOpen, setAddOpen] = useState(false)
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
+  /** The live source whose read-only Audio streams view is open (studio#290). */
+  const [streamsSourceId, setStreamsSourceId] = useState<string | null>(null)
   const [editTarget, setEditTarget] = useState<EditState | null>(null)
   const pendingSecrets = usePendingSecretsStore((s) => s.items)
   const dismissPendingSecret = usePendingSecretsStore((s) => s.dismiss)
@@ -650,6 +653,7 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
   }, onEditOpened)
 
   const deleteTarget = deleteTargetId ? sources.find((s) => s.id === deleteTargetId) : null
+  const streamsSource = streamsSourceId ? sources.find((s) => s.id === streamsSourceId) : null
 
   return (
     <div className="flex flex-col gap-3">
@@ -686,6 +690,7 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
           const clipOnAir = clipState === 'playing' || clipState === 'paused'
           const editLocked = gatewayOwned || (inActiveProduction && (!isClip || clipOnAir))
           const deleteLocked = inActiveProduction || gatewayOwned
+          const showAudioStreams = inActiveProduction && supportsAudioStreamSelection(src.streamType)
           const editTitle = gatewayOwned
             ? 'Managed by its gateway; edit it on the gateway box'
             : !inActiveProduction ? 'Edit source'
@@ -745,6 +750,19 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
                   </span>
                 )}
               </div>
+              {/* Read-only stream list for a live MPEG-TS/SRT source (studio#290): the
+                  backend can only list streams while the source is live, when Edit is locked. */}
+              {showAudioStreams && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={(e) => { e.stopPropagation(); setStreamsSourceId(src.id) }}
+                  className="text-white hover:text-orange-500"
+                  title="Show the audio streams this source carries"
+                >
+                  Audio streams
+                </Button>
+              )}
               {/* Phone tier (<768px): hide state-mutating controls (edit/delete);
                   source status stays glanceable and read-only (#105). */}
               {!isPhone && (
@@ -775,6 +793,10 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
           )
         })}
       </div>
+
+      {streamsSource && (
+        <AudioStreamsModal source={streamsSource} onClose={() => setStreamsSourceId(null)} />
+      )}
 
       {/* Delete confirmation modal */}
       {deleteTarget && (
@@ -1050,7 +1072,7 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
                             {audioStreams === 'error'
                               ? 'Could not list audio streams. Enter the 0-based stream index manually.'
                               : audioStreams.reason === 'no-live-flow'
-                                ? 'Stream list is available once the source is live. Enter the 0-based stream index manually.'
+                                ? `${AUDIO_STREAMS_WHERE_HINT} Enter the 0-based stream index manually.`
                                 : 'Audio stream discovery is not available yet. Enter the 0-based stream index manually.'}
                             {' '}Takes effect on the next production activation.
                           </>
@@ -1243,7 +1265,7 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
               onChange={(rows) => { setNewAudioTracks(rows); setNewAudioStreamError(null) }}
               streams={null}
               error={newAudioStreamError}
-              hint="Enter the 0-based audio stream index. Add a track for each stream that needs its own mixer strip. The stream list is available in Edit Source once the source is live. Takes effect on the next production activation."
+              hint={`Enter the 0-based audio stream index. Add a track for each stream that needs its own mixer strip. ${AUDIO_STREAMS_WHERE_HINT} Takes effect on the next production activation.`}
             />
           )}
           {addSaveError && <p role="alert" className="text-xs text-red-400">{addSaveError}</p>}
