@@ -8,6 +8,7 @@ vi.mock('./sat.js', () => ({ authenticateWithOpenLive: vi.fn(), getApiToken: vi.
 import { ApiError } from './api'
 import {
   AUDIO_TRACKS_LIVE_MESSAGE,
+  audioStreamLabel,
   MAX_AUDIO_TRACKS,
   audioTracksConflictMessage,
   editAudioTracksPatch,
@@ -190,6 +191,8 @@ describe('audioTracksConflictMessage', () => {
     )
     expect(audioTracksConflictMessage(err)).toBe(AUDIO_TRACKS_LIVE_MESSAGE)
     expect(AUDIO_TRACKS_LIVE_MESSAGE).toMatch(/stop the production first/i)
+    // Edit Source cannot open for a live non-clip source, so no "labels can still be changed" (studio#290).
+    expect(AUDIO_TRACKS_LIVE_MESSAGE).not.toMatch(/labels/i)
   })
 
   it('leaves other 409s and other errors alone', () => {
@@ -197,5 +200,13 @@ describe('audioTracksConflictMessage', () => {
     expect(audioTracksConflictMessage(new ApiError('Port 9000 is already held', 409, {}))).toBeNull()
     expect(audioTracksConflictMessage(new ApiError('audioTracks must not list an audio stream twice', 400, {}))).toBeNull()
     expect(audioTracksConflictMessage(new Error('network'))).toBeNull()
+  })
+})
+
+describe('audioStreamLabel', () => {
+  it('shows the stream number, codec, channel count and language, leaving out missing parts', () => {
+    expect(audioStreamLabel({ index: 1, codec: 'aac', channels: 2, language: 'eng' })).toBe('Stream 1 · aac · 2 ch · eng')
+    expect(audioStreamLabel({ index: 0 })).toBe('Stream 0')
+    expect(audioStreamLabel({ index: 3, channels: 6 })).toBe('Stream 3 · 6 ch')
   })
 })

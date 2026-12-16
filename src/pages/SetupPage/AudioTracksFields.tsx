@@ -1,5 +1,5 @@
 import type { AudioStreamInfo } from '@/lib/api'
-import { MAX_AUDIO_TRACKS, MAX_AUDIO_TRACK_LABEL_LENGTH, moveAudioTrackRow, nextAudioTrackRow, type AudioTrackRow } from '@/lib/audio-tracks'
+import { MAX_AUDIO_TRACKS, audioStreamLabel, MAX_AUDIO_TRACK_LABEL_LENGTH, moveAudioTrackRow, nextAudioTrackRow, type AudioTrackRow } from '@/lib/audio-tracks'
 import { Button } from '@/components/ui/Button'
 import { inputCls, labelCls } from '@/components/ui/SrtDirectionFields'
 
@@ -50,7 +50,7 @@ export function AudioTracksFields({ idPrefix, rows, onChange, streams, tracksLoc
                   )}
                   {streams.map((st) => (
                     <option key={st.index} value={String(st.index)}>
-                      {[`Stream ${st.index}`, st.codec, st.channels != null ? `${st.channels} ch` : undefined, st.language].filter(Boolean).join(' · ')}
+                      {audioStreamLabel(st)}
                     </option>
                   ))}
                 </select>

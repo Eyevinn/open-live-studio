@@ -1,4 +1,4 @@
-import type { StreamType } from '@/lib/api'
+import type { AudioStreamInfo, StreamType } from '@/lib/api'
 import { supportsAudioStreamSelection } from '@/lib/audio-stream-index'
 
 /**
@@ -169,7 +169,26 @@ export function newAudioTracksBody(streamType: StreamType, rows: readonly AudioT
 
 /** Shown for the backend's track-list 409 and as the hint on a source that is live. */
 export const AUDIO_TRACKS_LIVE_MESSAGE =
-  'This source is in an activating or live production, so its audio tracks cannot be changed. Stop the production first. Track labels can still be changed.'
+  'This source is in an activating or live production, so its audio tracks cannot be changed. Stop the production first.'
+
+/**
+ * Where an operator can see the streams an MPEG-TS/SRT source carries
+ * (studio#290): the backend only lists them while the source is live in a
+ * production, and Edit Source is locked then, so the list is on the row.
+ */
+export const AUDIO_STREAMS_WHERE_HINT =
+  'The audio streams can only be listed while the source is live in a production: then use Audio streams on its row in the Sources list.'
+
+/** The read-only Audio streams view: why the track selection cannot be changed there. */
+export const AUDIO_STREAMS_LOCKED_NOTE =
+  'Track selection cannot be changed while the source is in an active production. Note the stream numbers, stop the production, then use Edit Source.'
+
+/** One discovered stream as `Stream 1 · aac · 2 ch · eng` (missing parts left out). */
+export function audioStreamLabel(st: AudioStreamInfo): string {
+  return [`Stream ${st.index}`, st.codec, st.channels != null ? `${st.channels} ch` : undefined, st.language]
+    .filter(Boolean)
+    .join(' · ')
+}
 
 /**
  * The inline message for a failed save when it is the backend's "Source audio
