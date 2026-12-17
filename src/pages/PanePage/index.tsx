@@ -17,6 +17,7 @@ import { TransitionPanel } from '@/pages/ControllerPage/TransitionPanel'
 import { DskPanel } from '@/pages/ControllerPage/DskPanel'
 import { AudioPanel } from '@/pages/ControllerPage/AudioPanel'
 import { PipPanel } from '@/pages/ControllerPage/PipPanel'
+import { FlowErrorBanner } from '@/pages/ControllerPage/FlowErrorBanner'
 import type { PipConfig } from '@/store/production.store'
 import { useKeymapStore } from '@/store/keymap.store'
 import { useKeymapDispatcher, type ActionHandlers } from '@/lib/keymap'
@@ -372,6 +373,11 @@ export function PanePage() {
   return (
     <>
     <div ref={paneRef} className="h-screen w-screen bg-[--color-surface-1] overflow-hidden flex flex-col">
+
+      {/* Stopped on a media-pipeline error (studio#294). The multiviewer and
+          PGM panes hold no controller WS; the 5 s productions poll brings the
+          ended production's endedReason in from REST. */}
+      <FlowErrorBanner productionId={productionId} />
 
       {/* ── Multiviewer ─────────────────────────────────────────────────────── */}
       {pane === 'multiviewer' && (

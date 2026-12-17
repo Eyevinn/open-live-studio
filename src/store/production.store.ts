@@ -5,6 +5,7 @@ import { useAudioStore } from './audio.store.js'
 import { usePipelineStore } from './pipeline.store.js'
 import { useGuestsStore } from './guests.store.js'
 import type { RecordingStateFrame } from '@/lib/input-recording'
+import type { DeactivationKind } from '@/lib/production-ended'
 
 export type TransitionType =
   | 'fade' | 'dip_to_black'
@@ -144,9 +145,12 @@ interface ProductionState {
    * Why the production was deactivated out from under this client. Drives the
    * post-deactivation message so an idle auto-timeout isn't wrongly attributed
    * to another user (#130). `'idle'` = idle-timeout auto-deactivation,
-   * `'external'` = deactivated by another user / other cause.
+   * `'external'` = deactivated by another user / other cause, `'error'` = the
+   * media pipeline stopped on an error (studio#294).
    */
-  deactivationReason: 'idle' | 'external' | null
+  deactivationReason: DeactivationKind | null
+  /** Error detail of an `'error'` deactivation, when the backend sent one. */
+  deactivationError: string | null
   /**
    * Pre-deactivation idle warning surfaced in the mixer view (#130). Populated
    * from the backend idle-warning WS signal (paired backend work: open-live#290).
@@ -191,8 +195,13 @@ interface ProductionActions {
   /** Server-authoritative clip state setter — called by WS handler on CLIP_STATE */
   applyClipState: (clip: ClipState) => void
   setDeactivatedExternally: (value: boolean) => void
-  /** Record why the production was deactivated; also flips deactivatedExternally on. */
-  setDeactivated: (reason: 'idle' | 'external') => void
+  /**
+   * Record why the production was deactivated. `'idle'` / `'external'` also
+   * flip deactivatedExternally on (the controller leaves for the productions
+   * list). `'error'` does not: the operator stays put and sees the persistent
+   * stopped-on-error banner with a Restart action (studio#294).
+   */
+  setDeactivated: (reason: DeactivationKind, error?: string) => void
   /** Set (or clear with null) the pending idle-timeout warning shown in the mixer view. */
   setIdleWarning: (warning: { deadlineMs: number } | null) => void
   /** Apply a `RECORDING_STATE` WS frame. */
@@ -226,6 +235,7 @@ export const useProductionStore = create<ProductionState & ProductionActions>()(
       clipStates: {},
       deactivatedExternally: false,
       deactivationReason: null,
+      deactivationError: null,
       idleWarning: null,
       recordingState: null,
 
@@ -302,6 +312,7 @@ export const useProductionStore = create<ProductionState & ProductionActions>()(
           state.clipStates = {}
           state.idleWarning = null
           state.deactivationReason = null
+          state.deactivationError = null
           state.recordingState = null
         })
         // Clear audio strips synchronously so the new production never renders with
@@ -375,13 +386,17 @@ export const useProductionStore = create<ProductionState & ProductionActions>()(
       setDeactivatedExternally: (value) =>
         set((state) => {
           state.deactivatedExternally = value
-          if (!value) state.deactivationReason = null
+          if (!value) {
+            state.deactivationReason = null
+            state.deactivationError = null
+          }
         }),
 
-      setDeactivated: (reason) =>
+      setDeactivated: (reason, error) =>
         set((state) => {
-          state.deactivatedExternally = true
+          if (reason !== 'error') state.deactivatedExternally = true
           state.deactivationReason = reason
+          state.deactivationError = reason === 'error' ? (error ?? null) : null
           // A completed deactivation supersedes any pending idle warning.
           state.idleWarning = null
         }),
