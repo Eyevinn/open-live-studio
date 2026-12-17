@@ -5,7 +5,17 @@ import { productionsApi, type ApiProduction, type InputRecordMode, type InputRec
 import type { ActivationWarning } from '@/lib/activation-warnings'
 import { isOutputFeeds } from '@/lib/outputFeeds'
 
-export type ProductionStatus = 'active' | 'inactive' | 'activating'
+/**
+ * `ended` = ran a broadcast that has finished (open-live#255); like `inactive`
+ * it is not running and can be activated again.
+ */
+export type ProductionStatus = 'active' | 'inactive' | 'activating' | 'ended'
+
+/** How a production that stopped out from under this client ended. */
+export interface ProductionEnd {
+  endedReason?: string
+  endedError?: string
+}
 
 const ACTIVATION_POLL_INTERVAL_MS = 1000
 const ACTIVATION_POLL_TIMEOUT_MS = 35000
@@ -36,6 +46,10 @@ export interface Production {
   lastRecordingUpload?: RecordingUploadSummary
   /** Inputs the running activation records to their own files (OL-32). */
   inputRecordings?: InputRecordingState[]
+  /** Why the production ended, e.g. `'flow-error'` (studio#294). Cleared on activate. */
+  endedReason?: string
+  /** Media-pipeline error detail for `endedReason: 'flow-error'`. */
+  endedError?: string
 }
 
 interface ProductionsState {
@@ -56,7 +70,14 @@ interface ProductionsActions {
   addProduction: (name: string) => Promise<void>
   removeProduction: (id: string) => Promise<void>
   updateStatus: (id: string, status: ProductionStatus) => Promise<void>
-  markInactive: (id: string) => void
+  /**
+   * The production stopped out from under this client (`PRODUCTION_DEACTIVATED`).
+   * With an `endedReason` it becomes `ended` and records why; without one it
+   * becomes `inactive`, as before.
+   */
+  markInactive: (id: string, end?: ProductionEnd) => void
+  /** Applies a `PRODUCTION_STATUS` frame's status without a REST round-trip. */
+  applyStatus: (id: string, status: ProductionStatus) => void
   updateName: (id: string, name: string) => Promise<void>
   updateValues: (id: string, values: Record<string, string | number | boolean>) => Promise<void>
   updateAirTime: (id: string, airTime: string | null) => Promise<void>
@@ -109,6 +130,30 @@ function fromApi(p: ApiProduction): Production {
     activationWarnings: p.activationWarnings,
     lastRecordingUpload: p.lastRecordingUpload,
     inputRecordings: p.inputRecordings,
+    endedReason: p.endedReason,
+    endedError: p.endedError,
+  }
+}
+
+/** Drops everything that only exists while a production runs. */
+function clearRuntime(prod: Production): void {
+  prod.stromFlowId = undefined
+  prod.whepEndpoint = undefined
+  prod.pgmWhepEndpoint = undefined
+  prod.whipEndpoints = undefined
+  prod.whepOutputUrls = undefined
+  prod.inputRecordings = undefined
+}
+
+/** Copies the lifecycle fields of a REST response onto the stored production. */
+function applyEnded(prod: Production, updated: ApiProduction): void {
+  // A (re)activation clears why the last run ended, matching the backend.
+  if (updated.status === 'active' || updated.status === 'activating') {
+    prod.endedReason = undefined
+    prod.endedError = undefined
+  } else {
+    prod.endedReason = updated.endedReason
+    prod.endedError = updated.endedError
   }
 }
 
@@ -176,7 +221,8 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
               // Set on activate, cleared on deactivate (OL-32).
               prod.inputRecordings = updated.inputRecordings
               if (updated.status === 'active') prod.activationWarnings = updated.activationWarnings
-              if (updated.status === 'inactive') {
+              applyEnded(prod, updated)
+              if (updated.status === 'inactive' || updated.status === 'ended') {
                 prod.whipEndpoints = undefined
                 prod.whepOutputUrls = undefined
               }
@@ -206,6 +252,7 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
                     prod.whepOutputUrls = polled.whepOutputUrls
                     prod.inputRecordings = polled.inputRecordings
                     if (polled.status === 'active') prod.activationWarnings = polled.activationWarnings
+                    applyEnded(prod, polled)
                   }
                 })
                 if (polled.status === 'activating') {
@@ -226,19 +273,35 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
         }
       },
 
-      markInactive: (id) => {
+      markInactive: (id, end) => {
         set((state) => {
           const prod = state.productions.find((p) => p.id === id)
           if (prod) {
-            prod.status = 'inactive'
-            prod.stromFlowId = undefined
-            prod.whepEndpoint = undefined
-            prod.pgmWhepEndpoint = undefined
-            prod.whipEndpoints = undefined
-            prod.whepOutputUrls = undefined
-            prod.inputRecordings = undefined
+            prod.status = end?.endedReason ? 'ended' : 'inactive'
+            prod.endedReason = end?.endedReason
+            prod.endedError = end?.endedError
+            clearRuntime(prod)
           }
         })
+      },
+
+      applyStatus: (id, status) => {
+        const prod = get().productions.find((p) => p.id === id)
+        if (!prod || prod.status === status) return
+        set((state) => {
+          const p = state.productions.find((x) => x.id === id)
+          if (!p) return
+          p.status = status
+          if (status === 'active' || status === 'activating') {
+            p.endedReason = undefined
+            p.endedError = undefined
+          } else {
+            // Keep endedReason/endedError: PRODUCTION_DEACTIVATED carries them.
+            clearRuntime(p)
+          }
+        })
+        // Another window activated it: fetch the endpoints the frame lacks.
+        if (status === 'active') void get().refreshOne(id).catch(() => {})
       },
 
       updateName: async (id, name) => {
@@ -356,7 +419,21 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
         const updated = await productionsApi.get(id)
         set((state) => {
           const prod = state.productions.find((p) => p.id === id)
-          if (prod) prod.inputResolutions = updated.inputResolutions
+          if (!prod) return
+          prod.inputResolutions = updated.inputResolutions
+          // A window that missed the WS frame still learns the run ended (studio#294).
+          if (updated.status !== prod.status && prod.status !== 'activating') {
+            prod.status = updated.status
+            if (updated.status !== 'active') clearRuntime(prod)
+          }
+          if (updated.status === 'active') {
+            prod.stromFlowId = updated.stromFlowId
+            prod.whepEndpoint = updated.whepEndpoint
+            prod.pgmWhepEndpoint = updated.pgmWhepEndpoint
+            prod.whipEndpoints = updated.whipEndpoints
+            prod.whepOutputUrls = updated.whepOutputUrls
+          }
+          applyEnded(prod, updated)
         })
       },
     })),

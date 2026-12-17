@@ -31,12 +31,21 @@ export function useProgramStartMs(): number | null {
   return airTime ? new Date(airTime).getTime() : null
 }
 
+/**
+ * LIVE / on-air: inside the scheduled programme window AND the production is
+ * actually running. A production that stopped (deactivated, idle, or on a
+ * media-pipeline error, studio#294) is never on air, whatever the clock says.
+ */
 export function useIsOnAir(): boolean {
   const programStartMs = useProgramStartMs()
+  const activeProductionId = useProductionStore((s) => s.activeProductionId)
+  const isRunning = useProductionsStore(
+    (s) => s.productions.find((p) => p.id === activeProductionId)?.status === 'active',
+  )
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
   }, [])
-  return getProgramMode(programStartMs, now) === 'onair'
+  return isRunning && getProgramMode(programStartMs, now) === 'onair'
 }

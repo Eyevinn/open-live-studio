@@ -191,6 +191,82 @@ describe('useProductionsStore.markInactive', () => {
   })
 })
 
+describe('useProductionsStore ended production (studio#294)', () => {
+  it('markInactive with a flow-error end marks it ended and keeps the error', () => {
+    useProductionsStore.setState({ productions: [makeProduction({ status: 'active', stromFlowId: 'flow-1', whepEndpoint: 'whep://x' })] })
+
+    useProductionsStore.getState().markInactive('p1', { endedReason: 'flow-error', endedError: 'pipeline died' })
+
+    const prod = useProductionsStore.getState().productions[0]
+    expect(prod?.status).toBe('ended')
+    expect(prod?.endedReason).toBe('flow-error')
+    expect(prod?.endedError).toBe('pipeline died')
+    expect(prod?.stromFlowId).toBeUndefined()
+    expect(prod?.whepEndpoint).toBeUndefined()
+  })
+
+  it('fetchAll carries endedReason and endedError from REST', async () => {
+    vi.mocked(productionsApi.list).mockResolvedValue([
+      makeApiProduction({ status: 'ended', endedReason: 'flow-error', endedError: 'boom' }),
+    ])
+
+    await useProductionsStore.getState().fetchAll()
+
+    const prod = useProductionsStore.getState().productions[0]
+    expect(prod).toMatchObject({ status: 'ended', endedReason: 'flow-error', endedError: 'boom' })
+  })
+
+  it('activating clears endedReason and endedError', async () => {
+    useProductionsStore.setState({
+      productions: [makeProduction({ status: 'ended', endedReason: 'flow-error', endedError: 'boom' })],
+    })
+    vi.mocked(productionsApi.activate).mockResolvedValue(makeApiProduction({ status: 'active' }))
+
+    await useProductionsStore.getState().updateStatus('p1', 'active')
+
+    const prod = useProductionsStore.getState().productions[0]
+    expect(prod?.status).toBe('active')
+    expect(prod?.endedReason).toBeUndefined()
+    expect(prod?.endedError).toBeUndefined()
+  })
+
+  it('a deactivate response of ended clears the runtime endpoints', async () => {
+    useProductionsStore.setState({
+      productions: [makeProduction({ status: 'active', whipEndpoints: [{ mixerInput: 'video_0', url: 'https://whip/x' }] })],
+    })
+    vi.mocked(productionsApi.deactivate).mockResolvedValue(makeApiProduction({ status: 'ended', endedReason: 'deactivated' }))
+
+    await useProductionsStore.getState().updateStatus('p1', 'inactive')
+
+    const prod = useProductionsStore.getState().productions[0]
+    expect(prod?.status).toBe('ended')
+    expect(prod?.whipEndpoints).toBeUndefined()
+    expect(prod?.endedReason).toBe('deactivated')
+  })
+
+  it('applyStatus active clears the end and refetches the endpoints', async () => {
+    useProductionsStore.setState({
+      productions: [makeProduction({ status: 'ended', endedReason: 'flow-error', endedError: 'boom' })],
+    })
+    vi.mocked(productionsApi.get).mockResolvedValue(makeApiProduction({ status: 'active', whepEndpoint: 'whep://new' }))
+
+    useProductionsStore.getState().applyStatus('p1', 'active')
+
+    expect(useProductionsStore.getState().productions[0]).toMatchObject({ status: 'active', endedReason: undefined, endedError: undefined })
+    await vi.waitFor(() => expect(useProductionsStore.getState().productions[0]?.whepEndpoint).toBe('whep://new'))
+  })
+
+  it('applyStatus ended keeps the end reason a PRODUCTION_DEACTIVATED already recorded', () => {
+    useProductionsStore.setState({
+      productions: [makeProduction({ status: 'ended', endedReason: 'flow-error', endedError: 'boom' })],
+    })
+
+    useProductionsStore.getState().applyStatus('p1', 'ended')
+
+    expect(useProductionsStore.getState().productions[0]).toMatchObject({ status: 'ended', endedReason: 'flow-error', endedError: 'boom' })
+  })
+})
+
 describe('useProductionsStore.fetchAll', () => {
   it('populates productions from the API and toggles isLoading', async () => {
     vi.mocked(productionsApi.list).mockResolvedValue([

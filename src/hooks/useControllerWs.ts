@@ -10,6 +10,7 @@ import { audioApi, type GuestState, type ReturnMode } from '@/lib/api'
 import { parseGuestHealth, guestHealthProblem } from '@/lib/guest-health'
 import { guestSlotNumber } from '@/lib/guest-slots'
 import { parseRecordingStateFrame } from '@/lib/input-recording'
+import { parseProductionDeactivated, parseProductionStatus } from '@/lib/production-ended'
 import { getApiToken, wsAuthProtocols } from '@/lib/sat'
 
 import { BASE } from '@/lib/base'
@@ -174,6 +175,7 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
   const upsertToastByTag          = useToastStore((s) => s.upsertToastByTag)
   const removeToastsByTag         = useToastStore((s) => s.removeToastsByTag)
   const markInactive              = useProductionsStore((s) => s.markInactive)
+  const applyStatus               = useProductionsStore((s) => s.applyStatus)
   const applyGuestState           = useGuestsStore((s) => s.applyGuestState)
   const applyReturnState          = useGuestsStore((s) => s.applyReturnState)
   const applyGuestHealth          = useGuestsStore((s) => s.applyGuestHealth)
@@ -188,7 +190,7 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
     applyMeter, applyLoudness,
     applySourceOffset, applySourceAudioOffset, resetSourceOffsets, applyAfvRamp,
     applyPipState, applyFxState, applyClipState, setDeactivated, setIdleWarning, addToast,
-    upsertToastByTag, removeToastsByTag, markInactive,
+    upsertToastByTag, removeToastsByTag, markInactive, applyStatus,
     applyGuestState, applyReturnState, applyGuestHealth, clearGuestHealth,
   })
   actionsRef.current = {
@@ -200,7 +202,7 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
     applyMeter, applyLoudness,
     applySourceOffset, applySourceAudioOffset, resetSourceOffsets, applyAfvRamp,
     applyPipState, applyFxState, applyClipState, setDeactivated, setIdleWarning, addToast,
-    upsertToastByTag, removeToastsByTag, markInactive,
+    upsertToastByTag, removeToastsByTag, markInactive, applyStatus,
     applyGuestState, applyReturnState, applyGuestHealth, clearGuestHealth,
   }
 
@@ -578,18 +580,29 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
               break
             }
             case 'PRODUCTION_DEACTIVATED': {
-              if (productionId) a.markInactive(productionId)
+              // Attribute the deactivation correctly: an idle auto-timeout must
+              // NOT be reported as "deactivated by another user" (#130), and a
+              // media-pipeline failure (endedReason 'flow-error', open-live#697)
+              // keeps the operator in place with a persistent banner (studio#294).
+              const deactivation = parseProductionDeactivated(msg)
+              if (productionId) {
+                a.markInactive(productionId, deactivation.endedReason
+                  ? { endedReason: deactivation.endedReason, endedError: deactivation.error }
+                  : undefined)
+              }
               a.resetSourceOffsets()
               // Strom sends no recovery for a torn-down flow.
               removeGuestHealthToasts()
               a.clearGuestHealth()
-              // Attribute the deactivation correctly (#130): an idle auto-timeout
-              // must NOT be reported as "deactivated by another user". The backend
-              // marks idle teardown with endedReason: 'idle' / autoDeactivated;
-              // accept either signal defensively across a few field names.
-              const reasonField = msg['reason'] ?? msg['endedReason']
-              const isIdle = reasonField === 'idle' || msg['autoDeactivated'] === true
-              a.setDeactivated(isIdle ? 'idle' : 'external')
+              a.setDeactivated(deactivation.kind, deactivation.error)
+              break
+            }
+            case 'PRODUCTION_STATUS': {
+              // Lifecycle status broadcast (open-live#255): reflect it without a
+              // REST round-trip. Why it ended arrives on PRODUCTION_DEACTIVATED.
+              if (!productionId) break
+              const status = parseProductionStatus(msg, productionId)
+              if (status) a.applyStatus(productionId, status)
               break
             }
             case 'AUDIO_PROC_STATE': {

@@ -393,7 +393,7 @@ export interface ProductionOutputAssignment {
 export interface ApiProduction {
   id: string
   name: string
-  status: 'active' | 'inactive' | 'activating'
+  status: 'active' | 'inactive' | 'activating' | 'ended'
   sources: ProductionSourceAssignment[]
   graphicAssignments?: ProductionGraphicAssignment[]
   outputAssignments?: ProductionOutputAssignment[]
@@ -419,6 +419,13 @@ export interface ApiProduction {
   inputRecordings?: InputRecordingState[]
   /** Which Strom block records in the running activation (OL-32a). */
   recorderType?: 'liverecorder' | 'recorder'
+  /**
+   * Why the production reached `status: 'ended'` (open-live#255), e.g.
+   * `'deactivated'`, `'idle'` or `'flow-error'` (open-live#697). Cleared on activate.
+   */
+  endedReason?: string
+  /** Last media-pipeline error when `endedReason` is `'flow-error'` (open-live#697). */
+  endedError?: string
 }
 
 export interface ProductionConfig {
@@ -432,7 +439,7 @@ export interface ProductionConfig {
 type RawProduction = {
   _id: string
   name: string
-  status: 'active' | 'inactive' | 'activating'
+  status: 'active' | 'inactive' | 'activating' | 'ended'
   sources: ProductionSourceAssignment[]
   graphicAssignments?: ProductionGraphicAssignment[]
   outputAssignments?: ProductionOutputAssignment[]
@@ -452,6 +459,8 @@ type RawProduction = {
   lastRecordingUpload?: RecordingUploadSummary
   inputRecordings?: InputRecordingState[]
   recorderType?: 'liverecorder' | 'recorder'
+  endedReason?: string
+  endedError?: string
 }
 
 function normalizeProduction(d: RawProduction): ApiProduction {
@@ -478,6 +487,8 @@ function normalizeProduction(d: RawProduction): ApiProduction {
     lastRecordingUpload: d.lastRecordingUpload,
     inputRecordings: d.inputRecordings,
     recorderType: d.recorderType,
+    endedReason: typeof d.endedReason === 'string' ? d.endedReason : undefined,
+    endedError: typeof d.endedError === 'string' ? d.endedError : undefined,
   }
 }
 

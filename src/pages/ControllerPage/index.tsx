@@ -20,6 +20,7 @@ import { GuestPanel } from './GuestPanel'
 import { AudioPanel } from './AudioPanel'
 import { TimerBar } from './TimerBar'
 import { IdleWarningBanner } from './IdleWarningBanner'
+import { FlowErrorBanner } from './FlowErrorBanner'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { Tooltip } from '@/components/ui/Tooltip'
@@ -914,6 +915,10 @@ export function ControllerPage() {
           actually works (#130). Not rendered on the phone tier, which shows the
           operator-lite notice instead of the mixer. */}
       {!isPhone && <IdleWarningBanner send={send} />}
+
+      {/* The media pipeline stopped on an error (studio#294): persistent until
+          the production is active again. Shown on every tier, phone included. */}
+      <FlowErrorBanner productionId={activeProductionId} />
 
       {/* Phone tier (<768px): the mixer / studio controller is NOT rendered. Per
           ADR-001 the essential phone surfaces are read-only Tally + production
