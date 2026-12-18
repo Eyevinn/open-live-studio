@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isStoppedOnError, parseProductionDeactivated, parseProductionStatus } from './production-ended'
+import { isStoppedOnError, parseOutputErrors, parseProductionDeactivated, parseProductionStatus } from './production-ended'
 
 describe('parseProductionDeactivated', () => {
   it("maps endedReason 'flow-error' to kind 'error' with the error detail", () => {
@@ -49,5 +49,60 @@ describe('isStoppedOnError', () => {
     expect(isStoppedOnError({ status: 'ended', endedReason: 'idle' })).toBe(false)
     expect(isStoppedOnError({ status: 'ended' })).toBe(false)
     expect(isStoppedOnError(undefined)).toBe(false)
+  })
+})
+
+describe('parseOutputErrors', () => {
+  const ENTRY = {
+    outputId: 'output-1f', outputType: 'rtmp', outputName: 'YouTube',
+    mixerInput: null, sourceId: null, sourceName: null,
+    state: 'error', firstAt: '2026-12-17T14:32:05.120Z', lastAt: '2026-12-17T14:32:09.870Z', count: 3,
+    error: 'Could not write to resource. (rtmp://a.rtmp.youtube.com/[REDACTED])',
+  }
+
+  it('reads a well-formed entry as sent', () => {
+    expect(parseOutputErrors({ type: 'PRODUCTION_STATUS', outputErrors: [ENTRY] })).toEqual([ENTRY])
+  })
+
+  it('is null when the field is absent or not an array, [] when empty', () => {
+    expect(parseOutputErrors({ type: 'PRODUCTION_STATUS', status: 'active' })).toBeNull()
+    expect(parseOutputErrors({ outputErrors: 'nope' })).toBeNull()
+    expect(parseOutputErrors({ outputErrors: [] })).toEqual([])
+  })
+
+  it('skips malformed entries and keeps the good ones', () => {
+    const bad = [
+      null, 42, 'x', [],
+      { ...ENTRY, outputId: '' },
+      { ...ENTRY, outputId: 7 },
+      { ...ENTRY, outputType: 'carrier-pigeon' },
+      { ...ENTRY, outputName: undefined },
+      { ...ENTRY, firstAt: 'yesterday' },
+      { ...ENTRY, firstAt: undefined },
+      { ...ENTRY, mixerInput: 3 },
+      { ...ENTRY, sourceName: {} },
+    ]
+    const good = { ...ENTRY, outputId: 'output-2', outputType: 'recording', mixerInput: 'video_in_3', sourceId: 's3', sourceName: 'Cam 3' }
+    expect(parseOutputErrors({ outputErrors: [...bad, good] })).toEqual([good])
+  })
+
+  it("reads an unknown state as 'error' and fills optional fields", () => {
+    const [e] = parseOutputErrors({ outputErrors: [{
+      outputId: 'o', outputType: 'whep', outputName: 'Web', firstAt: ENTRY.firstAt, state: 'exploded',
+    }] }) ?? []
+    expect(e).toEqual({
+      outputId: 'o', outputType: 'whep', outputName: 'Web', mixerInput: null, sourceId: null, sourceName: null,
+      state: 'error', firstAt: ENTRY.firstAt, lastAt: ENTRY.firstAt, count: 1, error: '',
+    })
+  })
+
+  it("keeps 'stopped'", () => {
+    expect(parseOutputErrors({ outputErrors: [{ ...ENTRY, state: 'stopped' }] })?.[0]?.state).toBe('stopped')
+  })
+
+  it('keeps one entry per (outputId, mixerInput)', () => {
+    const again = { ...ENTRY, error: 'later' }
+    const input = { ...ENTRY, mixerInput: 'video_in_1', sourceId: 's1', sourceName: 'Cam 1' }
+    expect(parseOutputErrors({ outputErrors: [ENTRY, again, input] })).toEqual([ENTRY, input])
   })
 })
