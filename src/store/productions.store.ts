@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
 import { devtools } from 'zustand/middleware'
-import { productionsApi, type ApiProduction, type InputRecordMode, type InputRecordingState, type SourceRecordResult, type ProductionSourceAssignment, type OutputFeeds, type OutputFeedsResult, type ProductionGraphicAssignment, type ProductionOutputAssignment, type RecordingUploadSummary } from '@/lib/api'
+import { productionsApi, type ApiProduction, type OutputError, type InputRecordMode, type InputRecordingState, type SourceRecordResult, type ProductionSourceAssignment, type OutputFeeds, type OutputFeedsResult, type ProductionGraphicAssignment, type ProductionOutputAssignment, type RecordingUploadSummary } from '@/lib/api'
 import type { ActivationWarning } from '@/lib/activation-warnings'
 import { isOutputFeeds } from '@/lib/outputFeeds'
 
@@ -50,6 +50,12 @@ export interface Production {
   endedReason?: string
   /** Media-pipeline error detail for `endedReason: 'flow-error'`. */
   endedError?: string
+  /**
+   * Output parts of the running activation that reported a pipeline error
+   * (open-live#701). From the REST model and `PRODUCTION_STATUS`; cleared when
+   * the production stops.
+   */
+  outputErrors?: OutputError[]
 }
 
 interface ProductionsState {
@@ -78,6 +84,8 @@ interface ProductionsActions {
   markInactive: (id: string, end?: ProductionEnd) => void
   /** Applies a `PRODUCTION_STATUS` frame's status without a REST round-trip. */
   applyStatus: (id: string, status: ProductionStatus) => void
+  /** Applies a `PRODUCTION_STATUS` frame's `outputErrors` (the full current list). */
+  applyOutputErrors: (id: string, errors: OutputError[]) => void
   updateName: (id: string, name: string) => Promise<void>
   updateValues: (id: string, values: Record<string, string | number | boolean>) => Promise<void>
   updateAirTime: (id: string, airTime: string | null) => Promise<void>
@@ -132,6 +140,7 @@ function fromApi(p: ApiProduction): Production {
     inputRecordings: p.inputRecordings,
     endedReason: p.endedReason,
     endedError: p.endedError,
+    outputErrors: p.outputErrors,
   }
 }
 
@@ -143,6 +152,7 @@ function clearRuntime(prod: Production): void {
   prod.whipEndpoints = undefined
   prod.whepOutputUrls = undefined
   prod.inputRecordings = undefined
+  prod.outputErrors = undefined
 }
 
 /** Copies the lifecycle fields of a REST response onto the stored production. */
@@ -304,6 +314,13 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
         if (status === 'active') void get().refreshOne(id).catch(() => {})
       },
 
+      applyOutputErrors: (id, errors) => {
+        set((state) => {
+          const p = state.productions.find((x) => x.id === id)
+          if (p) p.outputErrors = errors.length > 0 ? errors : undefined
+        })
+      },
+
       updateName: async (id, name) => {
         await productionsApi.update(id, { name })
         set((state) => {
@@ -432,6 +449,7 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
             prod.pgmWhepEndpoint = updated.pgmWhepEndpoint
             prod.whipEndpoints = updated.whipEndpoints
             prod.whepOutputUrls = updated.whepOutputUrls
+            prod.outputErrors = updated.outputErrors
           }
           applyEnded(prod, updated)
         })

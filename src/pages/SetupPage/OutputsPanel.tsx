@@ -60,14 +60,21 @@ function editLockedWhileLive(o: Pick<Output, 'outputType'>): boolean {
 const LISTENER_LABEL = 'Listener'
 const CALLER_LABEL = 'Caller'
 
-/** Render the derived output health (open-live #255) as a badge. Flow-level in v1. */
-function StatusBadge({ status }: { status: OutputStatus }) {
-  switch (status) {
-    case 'healthy': return <Badge variant="connected" label="HEALTHY" />
-    case 'degraded': return <Badge variant="connecting" label="DEGRADED" />
-    case 'down': return <Badge variant="error" label="DOWN" />
-    case 'unknown': return <Badge variant="idle" label="UNKNOWN" />
-  }
+/**
+ * Render the derived output health (open-live #255) as a badge. `degraded`
+ * means a part of this output reported a pipeline error while the production
+ * runs (open-live#701); `detail` is that error text, shown as a tooltip.
+ */
+function StatusBadge({ status, detail }: { status: OutputStatus; detail?: string }) {
+  const badge = (() => {
+    switch (status) {
+      case 'healthy': return <Badge variant="connected" label="HEALTHY" />
+      case 'degraded': return <Badge variant="connecting" label="DEGRADED" />
+      case 'down': return <Badge variant="error" label="DOWN" />
+      case 'unknown': return <Badge variant="idle" label="UNKNOWN" />
+    }
+  })()
+  return status === 'degraded' && detail ? <span title={detail}>{badge}</span> : badge
 }
 
 function timeSince(ts: number): string {
@@ -233,6 +240,18 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
       .filter((p) => p.status === 'active' || p.status === 'activating')
       .flatMap((p) => p.outputAssignments.map((o) => o.outputId)),
   )
+
+  // Error text per output from the running productions' `outputErrors`
+  // (open-live#701), for the DEGRADED badge's tooltip.
+  const outputErrorText = new Map<string, string>()
+  for (const p of productions) {
+    if (p.status !== 'active') continue
+    for (const e of p.outputErrors ?? []) {
+      if (!e.error) continue
+      const prev = outputErrorText.get(e.outputId)
+      outputErrorText.set(e.outputId, prev ? `${prev}\n${e.error}` : e.error)
+    }
+  }
 
   const [addOpen, setAddOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<EditState | null>(null)
@@ -575,7 +594,7 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
                   <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-[--color-surface-raised] text-[--color-text-muted] uppercase">
                     {OUTPUT_TYPE_LABELS[o.outputType]}
                   </span>
-                  {o.outputType === 'rtmp' && o.status && <StatusBadge status={o.status} />}
+                  {o.outputType !== 'tams' && o.status && <StatusBadge status={o.status} detail={outputErrorText.get(o.id)} />}
                   {viewer && <InlineCopyButton label="Viewer address" value={viewer} />}
                 </div>
                 {o.outputType === 'recording' && (

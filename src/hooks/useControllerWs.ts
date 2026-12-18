@@ -10,7 +10,8 @@ import { audioApi, type GuestState, type ReturnMode } from '@/lib/api'
 import { parseGuestHealth, guestHealthProblem } from '@/lib/guest-health'
 import { guestSlotNumber } from '@/lib/guest-slots'
 import { parseRecordingStateFrame } from '@/lib/input-recording'
-import { parseProductionDeactivated, parseProductionStatus } from '@/lib/production-ended'
+import { parseOutputErrors, parseProductionDeactivated, parseProductionStatus } from '@/lib/production-ended'
+import { removeOutputErrorNotices, syncOutputErrorNotices } from '@/lib/output-errors'
 import { getApiToken, wsAuthProtocols } from '@/lib/sat'
 
 import { BASE } from '@/lib/base'
@@ -176,6 +177,7 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
   const removeToastsByTag         = useToastStore((s) => s.removeToastsByTag)
   const markInactive              = useProductionsStore((s) => s.markInactive)
   const applyStatus               = useProductionsStore((s) => s.applyStatus)
+  const applyOutputErrors         = useProductionsStore((s) => s.applyOutputErrors)
   const applyGuestState           = useGuestsStore((s) => s.applyGuestState)
   const applyReturnState          = useGuestsStore((s) => s.applyReturnState)
   const applyGuestHealth          = useGuestsStore((s) => s.applyGuestHealth)
@@ -190,7 +192,7 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
     applyMeter, applyLoudness,
     applySourceOffset, applySourceAudioOffset, resetSourceOffsets, applyAfvRamp,
     applyPipState, applyFxState, applyClipState, setDeactivated, setIdleWarning, addToast,
-    upsertToastByTag, removeToastsByTag, markInactive, applyStatus,
+    upsertToastByTag, removeToastsByTag, markInactive, applyStatus, applyOutputErrors,
     applyGuestState, applyReturnState, applyGuestHealth, clearGuestHealth,
   })
   actionsRef.current = {
@@ -202,7 +204,7 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
     applyMeter, applyLoudness,
     applySourceOffset, applySourceAudioOffset, resetSourceOffsets, applyAfvRamp,
     applyPipState, applyFxState, applyClipState, setDeactivated, setIdleWarning, addToast,
-    upsertToastByTag, removeToastsByTag, markInactive, applyStatus,
+    upsertToastByTag, removeToastsByTag, markInactive, applyStatus, applyOutputErrors,
     applyGuestState, applyReturnState, applyGuestHealth, clearGuestHealth,
   }
 
@@ -593,6 +595,7 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
               a.resetSourceOffsets()
               // Strom sends no recovery for a torn-down flow.
               removeGuestHealthToasts()
+              removeOutputErrorNotices()
               a.clearGuestHealth()
               a.setDeactivated(deactivation.kind, deactivation.error)
               break
@@ -603,6 +606,17 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
               if (!productionId) break
               const status = parseProductionStatus(msg, productionId)
               if (status) a.applyStatus(productionId, status)
+              // One output, recording or TAMS capture failed while the
+              // production keeps running (open-live#701, studio#296). The frame
+              // carries the full current list; the connect snapshot does too, so
+              // a late-joining browser sees it. A frame without the field (an
+              // older backend, or another production) leaves notices alone.
+              if (typeof msg['productionId'] === 'string' && msg['productionId'] !== productionId) break
+              const outputErrors = parseOutputErrors(msg)
+              if (outputErrors) {
+                a.applyOutputErrors(productionId, outputErrors)
+                syncOutputErrorNotices(outputErrors)
+              }
               break
             }
             case 'AUDIO_PROC_STATE': {
@@ -714,6 +728,7 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
       // hook unmounts (e.g. navigating away from the production).
       actionsRef.current.removeToastsByTag(WS_TOAST_TAG)
       removeGuestHealthToasts()
+      removeOutputErrorNotices()
     }
   }, [productionId])
 

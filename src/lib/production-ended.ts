@@ -9,6 +9,7 @@
  * the Studio keeps working against a backend that does not send them yet.
  */
 import type { Production, ProductionStatus } from '@/store/productions.store'
+import type { OutputError, OutputType } from '@/lib/api'
 
 /** `endedReason` the backend sets when the media pipeline stopped on an error. */
 export const FLOW_ERROR_REASON = 'flow-error'
@@ -64,4 +65,64 @@ export function parseProductionStatus(msg: Record<string, unknown>, productionId
 export function isStoppedOnError(p: Pick<Production, 'status' | 'endedReason'> | undefined): boolean {
   if (!p) return false
   return p.status !== 'active' && p.status !== 'activating' && p.endedReason === FLOW_ERROR_REASON
+}
+
+const OUTPUT_TYPES: readonly OutputType[] = ['mpegtssrt', 'efpsrt', 'whep', 'rtmp', 'recording', 'tams']
+
+function nullableString(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return null
+  return typeof value === 'string' ? value : undefined
+}
+
+/** One `outputErrors` entry, or null when it is malformed. */
+function parseOutputError(value: unknown): OutputError | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+  const e = value as Record<string, unknown>
+  const { outputId, outputType, outputName, firstAt } = e
+  if (typeof outputId !== 'string' || outputId === '') return null
+  if (typeof outputType !== 'string' || !(OUTPUT_TYPES as readonly string[]).includes(outputType)) return null
+  if (typeof outputName !== 'string') return null
+  // firstAt is the notice identity and its time: it must be a real timestamp.
+  if (typeof firstAt !== 'string' || Number.isNaN(Date.parse(firstAt))) return null
+  const mixerInput = nullableString(e['mixerInput'])
+  const sourceId = nullableString(e['sourceId'])
+  const sourceName = nullableString(e['sourceName'])
+  if (mixerInput === undefined || sourceId === undefined || sourceName === undefined) return null
+  return {
+    outputId,
+    outputType: outputType as OutputType,
+    outputName,
+    mixerInput,
+    sourceId,
+    sourceName,
+    // Spec §3.1: clients read an unknown state as 'error'.
+    state: e['state'] === 'stopped' ? 'stopped' : 'error',
+    firstAt,
+    lastAt: typeof e['lastAt'] === 'string' ? e['lastAt'] : firstAt,
+    count: typeof e['count'] === 'number' && Number.isFinite(e['count']) ? e['count'] : 1,
+    error: typeof e['error'] === 'string' ? e['error'] : '',
+  }
+}
+
+/**
+ * Reads `outputErrors` from a `PRODUCTION_STATUS` frame or a production REST
+ * body (open-live#701, spec output-failure-reporting.md §7). Never throws:
+ * malformed entries are skipped, and a repeated `(outputId, mixerInput)` keeps
+ * its first entry. `null` when the field is absent or not an array, so a
+ * caller can tell "none" (`[]`) from "not sent" (an older backend).
+ */
+export function parseOutputErrors(msg: Record<string, unknown>): OutputError[] | null {
+  const raw = msg['outputErrors']
+  if (!Array.isArray(raw)) return null
+  const seen = new Set<string>()
+  const errors: OutputError[] = []
+  for (const item of raw) {
+    const entry = parseOutputError(item)
+    if (!entry) continue
+    const key = `${entry.outputId}\n${entry.mixerInput ?? ''}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    errors.push(entry)
+  }
+  return errors
 }

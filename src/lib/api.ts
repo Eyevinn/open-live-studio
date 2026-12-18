@@ -4,6 +4,7 @@ import { authenticateWithOpenLive, getApiToken } from './sat.js'
 import type { ActivationWarning } from './activation-warnings.js'
 import type { ConfigFile } from './configFile'
 import type { ConfigImportApplyRequest, ConfigImportApplyResult, ConfigImportPlan } from './configImport'
+import { parseOutputErrors } from './production-ended'
 
 // Paths that manage their own error toasts — skip global handler
 const SILENT_PATHS = ['/api/v1/status', '/api/v1/reconnect']
@@ -231,11 +232,46 @@ export type RtmpPlatform = 'youtube' | 'twitch' | 'facebook' | 'custom'
 
 /**
  * Derived, never-persisted output health (open-live issue #255), computed on
- * read from the owning production's live flow state. Flow-level only in v1: all
- * outputs of a running production read `healthy` uniformly — a truthful
- * per-destination RTMP badge is gated on strom#840 (spec RESOLVED Decision 3).
+ * read from the owning production's live flow state. An output of a running
+ * production reads `healthy`, or `degraded` when one of its parts has an
+ * `outputErrors` entry (open-live#701). Never present on a `tams` output.
  */
 export type OutputStatus = 'healthy' | 'degraded' | 'down' | 'unknown'
+
+/**
+ * One output part (an output, the program recording, one input recording or
+ * one TAMS flow) that reported a Strom PipelineError while the production
+ * keeps running (open-live#701, spec output-failure-reporting.md §3.1).
+ * One entry per `(outputId, mixerInput)` per activation. Read through
+ * `parseOutputErrors` (src/lib/production-ended.ts), which skips malformed entries.
+ */
+export interface OutputError {
+  /** The output's id; `'__whep__'` for the virtual WHEP output. */
+  outputId: string
+  outputType: OutputType
+  /** The output's name at activation. */
+  outputName: string
+  /** `null` = the program feed; else the stored mixer input, e.g. `'video_in_3'`. */
+  mixerInput: string | null
+  /** The input's source; `null` for the program feed. */
+  sourceId: string | null
+  /** Multiview label at activation; `null` for the program feed. */
+  sourceName: string | null
+  /**
+   * `'error'`: Strom reported a PipelineError from this part (it may have
+   * recovered). `'stopped'`: reserved for the Eyevinn/strom#1423 follow-up, not
+   * sent yet. An unknown value is read as `'error'`.
+   */
+  state: 'error' | 'stopped'
+  /** First error for this part in this activation (ISO 8601 UTC). Stable: the notice identity. */
+  firstAt: string
+  /** Newest error for this part (ISO 8601 UTC). */
+  lastAt: string
+  /** PipelineErrors attributed to this part in this activation (>= 1). */
+  count: number
+  /** Newest error text, secrets scrubbed by the backend, at most 500 characters. */
+  error: string
+}
 
 /**
  * RTMP destination material as RETURNED by the API. The stream key is NEVER
@@ -426,6 +462,11 @@ export interface ApiProduction {
   endedReason?: string
   /** Last media-pipeline error when `endedReason` is `'flow-error'` (open-live#697). */
   endedError?: string
+  /**
+   * Output parts of the running activation that reported a pipeline error
+   * (open-live#701). The backend sends it only while `active` and non-empty.
+   */
+  outputErrors?: OutputError[]
 }
 
 export interface ProductionConfig {
@@ -461,6 +502,7 @@ type RawProduction = {
   recorderType?: 'liverecorder' | 'recorder'
   endedReason?: string
   endedError?: string
+  outputErrors?: unknown
 }
 
 function normalizeProduction(d: RawProduction): ApiProduction {
@@ -489,6 +531,7 @@ function normalizeProduction(d: RawProduction): ApiProduction {
     recorderType: d.recorderType,
     endedReason: typeof d.endedReason === 'string' ? d.endedReason : undefined,
     endedError: typeof d.endedError === 'string' ? d.endedError : undefined,
+    outputErrors: parseOutputErrors(d) ?? undefined,
   }
 }
 

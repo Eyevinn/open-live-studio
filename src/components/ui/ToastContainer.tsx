@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useToastStore, getReconnectCallback } from '@/store/toast.store'
 
 export function ToastContainer() {
-  const { toasts, removeToast } = useToastStore()
+  const { toasts, dismissToast } = useToastStore()
   const [reconnecting, setReconnecting] = useState<Set<number>>(new Set())
 
   if (toasts.length === 0) return null
@@ -30,7 +30,7 @@ export function ToastContainer() {
             {/* Dismiss row */}
             <div className="flex justify-end px-3 pt-3">
               <button
-                onClick={() => removeToast(t.id)}
+                onClick={() => dismissToast(t.id)}
                 className="text-zinc-500 hover:text-zinc-200 transition-colors cursor-pointer leading-none"
                 aria-label="Dismiss"
               >
@@ -40,7 +40,7 @@ export function ToastContainer() {
 
             {/* Title */}
             <div className="px-4 pt-2 pb-2">
-              <span className="font-semibold text-red-200">{t.message}</span>
+              <span className="font-semibold text-red-200" title={t.detail}>{t.message}</span>
             </div>
 
             {/* Issues list */}
