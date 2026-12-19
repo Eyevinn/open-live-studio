@@ -99,7 +99,7 @@ Sources and productions are polled from the backend every 5 seconds. All changes
 
 ## OSC deployment
 
-The app is deployed on [Open Source Cloud](https://www.osaas.io) using the `pnpm start` script. Set the `OPEN_LIVE_URL` parameter in the app's OSC parameter store; it is read from the container environment at start and written into `window._env_` (via `docker-entrypoint.sh` for the Docker image, or `pnpm start` for the non-Docker path), so the correct backend URL is picked up at runtime without a rebuild.
+The app is deployed on [Open Source Cloud](https://www.liivo.ai/) using the `pnpm start` script. Set the `OPEN_LIVE_URL` parameter in the app's OSC parameter store; it is read from the container environment at start and written into `window._env_` (via `docker-entrypoint.sh` for the Docker image, or `pnpm start` for the non-Docker path), so the correct backend URL is picked up at runtime without a rebuild.
 
 > **The Docker image (`Dockerfile`) is the canonical production serving path.** It uses nginx with security headers (including `X-Frame-Options`) enabled by default. The `pnpm start` path exists for local preview and quickstart development; for production use, prefer the Docker image.
 
