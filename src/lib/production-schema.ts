@@ -45,10 +45,10 @@ export const PRODUCTION_PROPERTIES: TemplateProperty[] = [
     label: 'PGM Frame Rate',
     type: 'select',
     // Must match open-live's behaviour when no frame rate is stored: the backend
-    // then leaves the Strom mixer at its 30 fps default, and tams-flow's
-    // parseFramerate() also assumes 30. Showing anything else here misreports
-    // what the program actually runs at (Eyevinn/open-live#709).
-    default: '30/1',
+    // then runs the program at 25/1 (Eyevinn/open-live#711, PM decision in
+    // Eyevinn/open-live#710). Showing anything else here misreports what the
+    // program actually runs at.
+    default: '25/1',
     options: [
       { value: '10/1',       label: '10 fps' },
       { value: '15/1',       label: '15 fps' },
@@ -66,8 +66,8 @@ export const PRODUCTION_PROPERTIES: TemplateProperty[] = [
     id: 'multiview_framerate',
     label: 'Multiview Frame Rate',
     type: 'select',
-    // Same constraint as pgm_framerate: must match open-live's unset default (30 fps).
-    default: '30/1',
+    // Same constraint as pgm_framerate: must match open-live's unset default (25/1).
+    default: '25/1',
     options: [
       { value: '10/1',       label: '10 fps' },
       { value: '15/1',       label: '15 fps' },
