@@ -11,6 +11,18 @@
 
 const WHEP_ICE_TIMEOUT_MS = 15000
 
+/**
+ * Number of recvonly audio transceivers each WHEP client offers.
+ *
+ * Strom's `builtin.whep_output` carries at most 8 audio tracks: main (PGM) +
+ * monitor (MON) + up to 6 AUX buses, in that order. Offering all 8 lets every
+ * monitorable bus reach the audio track selectors (which are built from
+ * `stream.getAudioTracks().length`). The server sets transceivers it does not
+ * use to inactive in its answer, so offering more than a production needs is
+ * harmless. Shared by `connectWhep` and `WhepClient` (webrtc.ts).
+ */
+export const MAX_WHEP_AUDIO_TRACKS = 8
+
 export async function connectWhep(
   whepUrl: string,
   iceServers: RTCIceServer[],
@@ -19,10 +31,11 @@ export async function connectWhep(
   let whepResourceUrl: string | null = null
 
   // Add recvonly transceivers so the offer includes a/v m-lines.
-  // Six audio transceivers: main + monitor + up to 4 aux buses.
-  // Unused ones are set inactive by the server — offering extra is harmless.
+  // MAX_WHEP_AUDIO_TRACKS audio transceivers: main + monitor + up to 6 aux
+  // buses (Strom WHEP limit). Unused ones are set inactive by the server —
+  // offering extra is harmless.
   pc.addTransceiver('video', { direction: 'recvonly' })
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < MAX_WHEP_AUDIO_TRACKS; i++) {
     pc.addTransceiver('audio', { direction: 'recvonly' })
   }
 

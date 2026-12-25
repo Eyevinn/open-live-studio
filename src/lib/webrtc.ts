@@ -4,6 +4,8 @@
  * See docs/repo-patterns.md: "WebRTC viewer fails on mobile without TURN"
  */
 
+import { MAX_WHEP_AUDIO_TRACKS } from './whep'
+
 // ---------------------------------------------------------------------------
 // WhepClient — WHEP viewer connection
 // Ported from strom/backend/static/whep/whep.js.
@@ -106,11 +108,12 @@ export class WhepClient {
 
       this.pc.onicecandidate = (_e) => { /* ICE candidate events — no logging needed */ }
 
-      // Six audio transceivers: main + monitor + up to 4 aux buses.
-      // The server sets unused transceivers to inactive in its answer — offering
-      // more than the server uses is harmless. Must match or exceed num_audio_tracks
-      // on the WHEP output block (flow-generator wires main, monitor, aux1…auxN).
-      for (let i = 0; i < 6; i++) {
+      // MAX_WHEP_AUDIO_TRACKS (8) audio transceivers: main + monitor + up to 6
+      // aux buses — Strom's WHEP output limit. The server sets unused
+      // transceivers to inactive in its answer — offering more than the server
+      // uses is harmless. Must match or exceed num_audio_tracks on the WHEP
+      // output block (flow-generator wires main, monitor, aux1…auxN).
+      for (let i = 0; i < MAX_WHEP_AUDIO_TRACKS; i++) {
         this.pc.addTransceiver('audio', { direction: 'recvonly' })
       }
       this.pc.addTransceiver('video', { direction: 'recvonly' })
