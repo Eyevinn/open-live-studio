@@ -110,13 +110,17 @@ export const PRODUCTION_PROPERTIES: TemplateProperty[] = [
     label: 'AUX Buses',
     type: 'select',
     default: '2',
+    // No '8': Strom's WHEP output carries at most PGM + MON + 6 AUX audio
+    // tracks (MAX_WHEP_AUDIO_TRACKS in lib/whep.ts), so AUX7/AUX8 could never be
+    // monitored. Productions saved earlier with '8' keep that value — the
+    // select editor shows it as a legacy option (PropertyField) instead of
+    // rewriting it.
     options: [
       { value: '0', label: 'None' },
       { value: '1', label: '1' },
       { value: '2', label: '2' },
       { value: '4', label: '4' },
       { value: '6', label: '6' },
-      { value: '8', label: '8' },
     ],
   },
   {

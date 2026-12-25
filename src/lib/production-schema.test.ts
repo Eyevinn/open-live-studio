@@ -20,3 +20,30 @@ describe('production-schema frame-rate defaults', () => {
     expect(p.options?.map((o) => o.value)).toContain(p.default)
   })
 })
+
+// Strom's WHEP output carries at most PGM + MON + 6 AUX audio tracks
+// (studio#303), so the AUX Buses setting must not offer a value whose buses
+// cannot all be monitored on the multiviewer / PGM panel.
+describe('production-schema num_aux_buses options', () => {
+  it('offers None, 1, 2, 4 and 6 only', () => {
+    expect(prop('num_aux_buses').options).toEqual([
+      { value: '0', label: 'None' },
+      { value: '1', label: '1' },
+      { value: '2', label: '2' },
+      { value: '4', label: '4' },
+      { value: '6', label: '6' },
+    ])
+  })
+
+  it('default is one of its options', () => {
+    const p = prop('num_aux_buses')
+    expect(p.options?.map((o) => o.value)).toContain(p.default)
+  })
+
+  it('every option fits within the WHEP audio track limit (PGM + MON + AUX)', async () => {
+    const { MAX_WHEP_AUDIO_TRACKS } = await import('./whep')
+    for (const opt of prop('num_aux_buses').options ?? []) {
+      expect(2 + Number(opt.value)).toBeLessThanOrEqual(MAX_WHEP_AUDIO_TRACKS)
+    }
+  })
+})

@@ -56,15 +56,22 @@ export function PropertyField({
     )
   }
   if (property.type === 'select') {
+    const current = String(value)
+    // A stored value that is no longer offered (e.g. num_aux_buses '8' from
+    // before that option was removed) is shown as a legacy option so the
+    // select displays what is actually saved instead of silently falling back
+    // to the first option. The value is only changed if the user picks another.
+    const isLegacy = !(property.options ?? []).some((opt) => opt.value === current)
     return (
       <select
-        value={String(value)}
+        value={current}
         onChange={(e) => onChange(e.target.value)}
         className={selectCls}
       >
         {property.options?.map((opt) => (
           <option key={opt.value} value={opt.value}>{opt.label}</option>
         ))}
+        {isLegacy && <option value={current}>{`${current} (legacy)`}</option>}
       </select>
     )
   }
