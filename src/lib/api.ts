@@ -457,7 +457,7 @@ export interface ApiProduction {
   recorderType?: 'liverecorder' | 'recorder'
   /**
    * Why the production reached `status: 'ended'` (open-live#255), e.g.
-   * `'deactivated'`, `'idle'` or `'flow-error'` (open-live#697). Cleared on activate.
+   * `'deactivated'`, `'idle'`, `'flow-lost'` or `'flow-error'` (open-live#697). Cleared on activate.
    */
   endedReason?: string
   /** Last media-pipeline error when `endedReason` is `'flow-error'` (open-live#697). */

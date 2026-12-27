@@ -146,7 +146,7 @@ interface ProductionState {
    * post-deactivation message so an idle auto-timeout isn't wrongly attributed
    * to another user (#130). `'idle'` = idle-timeout auto-deactivation,
    * `'external'` = deactivated by another user / other cause, `'error'` = the
-   * media pipeline stopped on an error (studio#294).
+   * production stopped on a failure (studio#294).
    */
   deactivationReason: DeactivationKind | null
   /** Error detail of an `'error'` deactivation, when the backend sent one. */

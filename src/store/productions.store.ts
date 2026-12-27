@@ -46,7 +46,7 @@ export interface Production {
   lastRecordingUpload?: RecordingUploadSummary
   /** Inputs the running activation records to their own files (OL-32). */
   inputRecordings?: InputRecordingState[]
-  /** Why the production ended, e.g. `'flow-error'` (studio#294). Cleared on activate. */
+  /** Why the production ended, e.g. `'flow-error'` or `'flow-lost'` (studio#294). Cleared on activate. */
   endedReason?: string
   /** Media-pipeline error detail for `endedReason: 'flow-error'`. */
   endedError?: string
