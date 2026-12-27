@@ -30,9 +30,10 @@ export function FlowErrorBanner({ productionId }: { productionId: string | null 
 
   if (!productionId || !production || !isStoppedOnError(production)) return null
 
-  const detail = production.endedError ?? wsError ?? undefined
-  const restarting = pending === 'activate'
   const flowLost = production.endedReason === FLOW_LOST_REASON
+  // `flow-lost` has no error text of its own; `wsError` would be an earlier stop's.
+  const detail = production.endedError ?? (flowLost ? undefined : (wsError ?? undefined))
+  const restarting = pending === 'activate'
 
   const restart = () => {
     setRestartError(null)

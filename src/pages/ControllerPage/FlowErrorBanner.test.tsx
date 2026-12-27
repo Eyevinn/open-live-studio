@@ -137,6 +137,16 @@ describe('PRODUCTION_DEACTIVATED with endedReason flow-lost', () => {
   })
 })
 
+describe('flow-lost after an earlier flow-error', () => {
+  it('does not show the earlier error', () => {
+    useProductionStore.getState().setDeactivated('error', 'boom')
+    useProductionsStore.setState({ productions: [production({ status: 'ended', endedReason: 'flow-lost', stromFlowId: undefined })] })
+    render(<FlowErrorBanner productionId="p1" />)
+
+    expect(screen.getByTestId('flow-error-banner').textContent).not.toContain('boom')
+  })
+})
+
 describe('idle deactivation', () => {
   it('keeps the idle message path and shows no error banner', async () => {
     render(<FlowErrorBanner productionId="p1" />)
