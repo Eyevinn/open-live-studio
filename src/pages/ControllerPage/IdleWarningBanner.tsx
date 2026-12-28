@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { useProductionStore } from '@/store/production.store'
 import type { OutboundMessage } from '@/hooks/useControllerWs'
+import { useLook } from '@/store/look.store'
+import { NlButton } from '@/components/new-look'
 
 const ORIGINAL_TITLE = typeof document !== 'undefined' ? document.title : ''
 
@@ -26,6 +28,7 @@ export function IdleWarningBanner({ send }: { send: (msg: OutboundMessage) => vo
   const setIdleWarning = useProductionStore((s) => s.setIdleWarning)
   const [now, setNow] = useState(() => Date.now())
   const notifiedRef = useRef(false)
+  const isNewLook = useLook() === 'new'
 
   const active = idleWarning !== null
   const remainingMs = active ? Math.max(0, idleWarning.deadlineMs - now) : 0
@@ -78,6 +81,29 @@ export function IdleWarningBanner({ send }: { send: (msg: OutboundMessage) => vo
     // Optimistically dismiss; the backend confirms via IDLE_WARNING_CLEARED or a
     // fresh IDLE_WARNING if the timer is still winding down.
     setIdleWarning(null)
+  }
+
+  // New look (OL-108b, #326): same warning and Keep active, in the new style.
+  if (isNewLook) {
+    return (
+      <div
+        role="alert"
+        aria-live="assertive"
+        data-testid="nl-idle-warning"
+        className="font-[family-name:var(--nl-font-sans)] normal-case tracking-normal flex items-center justify-between gap-3 px-3 py-2 bg-[var(--nl-warning)] text-[var(--nl-warning-ink)]"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="shrink-0">
+            <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.5" />
+            <path d="M12 7v5l3 3" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+          </svg>
+          <span className="text-[13px] font-semibold truncate">
+            This production goes idle in <span className="nl-mono tabular-nums">{countdown}</span>. Keep it active to stay on the air.
+          </span>
+        </div>
+        <NlButton size="sm" onClick={keepActive} className="shrink-0">Keep active</NlButton>
+      </div>
+    )
   }
 
   return (

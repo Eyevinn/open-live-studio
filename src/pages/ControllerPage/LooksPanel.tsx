@@ -9,12 +9,12 @@ import type { OutboundMessage } from '@/hooks/useControllerWs'
 // while still updating the on-air look live; matches the audio fader cadence.
 const EFFECT_SEND_INTERVAL_MS = 80
 
-function padToIndex(mixerInput: string): number | null {
+export function padToIndex(mixerInput: string): number | null {
   const m = /video_in_(\d+)$/.exec(mixerInput ?? '')
   return m?.[1] !== undefined ? parseInt(m[1], 10) : null
 }
 
-const EFFECT_OPTIONS: { value: string; label: string }[] = [
+export const EFFECT_OPTIONS: { value: string; label: string }[] = [
   { value: 'none',          label: 'None' },
   { value: 'color_correct', label: 'Color Correct' },
   { value: 'chroma_key',    label: 'Chroma Key' },
@@ -33,7 +33,7 @@ const EFFECT_OPTIONS: { value: string; label: string }[] = [
   { value: 'underwater',    label: 'Underwater' },
 ]
 
-function defaultEffect(type: string): VideoEffect {
+export function defaultEffect(type: string): VideoEffect {
   switch (type) {
     case 'none':          return { type: 'none' }
     case 'chroma_key':    return { type: 'chroma_key', key_color: '#00B140', similarity: 0.35, smoothness: 0.1, spill: 0.5 }
@@ -55,35 +55,79 @@ function defaultEffect(type: string): VideoEffect {
   }
 }
 
-function Slider({ label, field, min, max, step = 0.01, effect, onChange }: {
-  label: string; field: string; min: number; max: number; step?: number
-  effect: Record<string, unknown>; onChange: (k: string, v: number) => void
-}) {
-  const serverVal = typeof effect[field] === 'number' ? (effect[field] as number) : 0
-  // Keep a local value while dragging so the slider owns its position and does
-  // not fight / snap back to the lagging FX_STATE server echo (studio#181).
+/**
+ * Local value for an effect slider, shared by the Classic and new-look Looks
+ * panels (OL-113, #316). The slider owns its position while dragged so it does
+ * not fight / snap back to the lagging FX_STATE server echo (studio#181), and
+ * the WebSocket send is throttled: at most one per window while dragging, plus
+ * a trailing send so the final (release) value is always delivered.
+ */
+export function useEffectSlider(serverVal: number, field: string, onChange: (k: string, v: number) => void) {
   const [localVal, setLocalVal] = useState(serverVal)
   const draggingRef = useRef(false)
   useEffect(() => {
     if (!draggingRef.current) setLocalVal(serverVal)
   }, [serverVal])
-
-  // Throttle the WebSocket send: at most one per window while dragging, plus a
-  // trailing send so the final (release) value is always delivered.
   const throttledChange = useThrottledCallback(onChange, EFFECT_SEND_INTERVAL_MS)
+  return {
+    value: localVal,
+    onPointerDown: () => { draggingRef.current = true },
+    onPointerUp: () => { draggingRef.current = false },
+    change: (next: number) => {
+      setLocalVal(next)
+      throttledChange(field, next)
+    },
+  }
+}
+
+/** One adjustable setting of an effect. */
+export type EffectParamSpec =
+  | { kind: 'slider'; field: string; label: string; min: number; max: number; step?: number }
+  | { kind: 'color'; field: string; label: string }
+
+const slider = (field: string, label: string, min: number, max: number, step?: number): EffectParamSpec => ({ kind: 'slider', field, label, min, max, step })
+const color = (field: string, label: string): EffectParamSpec => ({ kind: 'color', field, label })
+
+/** The settings each effect type offers, in display order (both looks render from this). */
+export function effectParamSpecs(type: VideoEffect['type']): EffectParamSpec[] {
+  switch (type) {
+    case 'chroma_key':    return [color('key_color', 'Key color'), slider('similarity', 'Similarity', 0, 1), slider('smoothness', 'Smoothness', 0, 1), slider('spill', 'Spill', 0, 1)]
+    case 'pixelate':      return [slider('block_size', 'Block size', 2, 200, 1)]
+    case 'blur':          return [slider('radius', 'Radius', 0, 40, 0.5)]
+    case 'duotone':       return [color('low', 'Shadow'), color('high', 'Highlight'), slider('mix', 'Mix', 0, 1)]
+    case 'vignette':      return [slider('amount', 'Amount', 0, 1), slider('softness', 'Softness', 0.01, 1)]
+    case 'edge_glow':     return [color('color', 'Glow color'), slider('intensity', 'Intensity', 0, 1)]
+    case 'halftone':      return [slider('dot_size', 'Dot size', 3, 40, 0.5)]
+    case 'posterize':     return [slider('levels', 'Levels', 2, 16, 1)]
+    case 'color_correct': return [
+      slider('brightness', 'Brightness', -1, 1),
+      slider('contrast', 'Contrast', 0, 2),
+      slider('saturation', 'Saturation', 0, 2),
+      slider('hue', 'Hue', -1, 1),
+      slider('gamma', 'Gamma', 0.1, 3),
+      slider('temperature', 'Temperature', -1, 1),
+      slider('tint', 'Tint', -1, 1),
+    ]
+    case 'none':          return []
+    default:              return [slider('intensity', 'Intensity', 0, 1)]
+  }
+}
+
+function Slider({ label, field, min, max, step = 0.01, effect, onChange }: {
+  label: string; field: string; min: number; max: number; step?: number
+  effect: Record<string, unknown>; onChange: (k: string, v: number) => void
+}) {
+  const serverVal = typeof effect[field] === 'number' ? (effect[field] as number) : 0
+  const { value: localVal, onPointerDown, onPointerUp, change } = useEffectSlider(serverVal, field, onChange)
 
   return (
     <div className="flex items-center gap-2">
       <span className="text-[9px] text-zinc-500 w-20 shrink-0">{label}</span>
       <input
         type="range" min={min} max={max} step={step} value={localVal}
-        onPointerDown={() => { draggingRef.current = true }}
-        onPointerUp={() => { draggingRef.current = false }}
-        onChange={(e) => {
-          const next = Number(e.target.value)
-          setLocalVal(next)
-          throttledChange(field, next)
-        }}
+        onPointerDown={onPointerDown}
+        onPointerUp={onPointerUp}
+        onChange={(e) => change(Number(e.target.value))}
         className="flex-1 accent-orange-500 h-1 cursor-pointer"
       />
       <span className="text-[10px] text-zinc-400 w-10 text-right tabular-nums font-mono">{localVal.toFixed(2)}</span>
@@ -126,29 +170,11 @@ function EffectParams({ effect, onChange }: {
   onChange: (k: string, v: number | string) => void
 }) {
   const e = effect as Record<string, unknown>
-  // Use direct JSX — never define component shortcuts inside a render function,
-  // because the new function reference on every render causes React to unmount
-  // and remount the child (losing refs and local state, closing the colour picker).
-  switch (effect.type) {
-    case 'chroma_key':    return <><ColorField field="key_color" label="Key color" effect={e} onChange={onChange} /><Slider field="similarity" min={0} max={1} label="Similarity" effect={e} onChange={onChange} /><Slider field="smoothness" min={0} max={1} label="Smoothness" effect={e} onChange={onChange} /><Slider field="spill" min={0} max={1} label="Spill" effect={e} onChange={onChange} /></>
-    case 'pixelate':      return <Slider field="block_size" min={2} max={200} step={1} label="Block size" effect={e} onChange={onChange} />
-    case 'blur':          return <Slider field="radius" min={0} max={40} step={0.5} label="Radius" effect={e} onChange={onChange} />
-    case 'duotone':       return <><ColorField field="low" label="Shadow" effect={e} onChange={onChange} /><ColorField field="high" label="Highlight" effect={e} onChange={onChange} /><Slider field="mix" min={0} max={1} label="Mix" effect={e} onChange={onChange} /></>
-    case 'vignette':      return <><Slider field="amount" min={0} max={1} label="Amount" effect={e} onChange={onChange} /><Slider field="softness" min={0.01} max={1} label="Softness" effect={e} onChange={onChange} /></>
-    case 'edge_glow':     return <><ColorField field="color" label="Glow color" effect={e} onChange={onChange} /><Slider field="intensity" min={0} max={1} label="Intensity" effect={e} onChange={onChange} /></>
-    case 'halftone':      return <Slider field="dot_size" min={3} max={40} step={0.5} label="Dot size" effect={e} onChange={onChange} />
-    case 'posterize':     return <Slider field="levels" min={2} max={16} step={1} label="Levels" effect={e} onChange={onChange} />
-    case 'color_correct': return <>
-      <Slider field="brightness"  min={-1}  max={1} label="Brightness"  effect={e} onChange={onChange} />
-      <Slider field="contrast"    min={0}   max={2} label="Contrast"    effect={e} onChange={onChange} />
-      <Slider field="saturation"  min={0}   max={2} label="Saturation"  effect={e} onChange={onChange} />
-      <Slider field="hue"         min={-1}  max={1} label="Hue"         effect={e} onChange={onChange} />
-      <Slider field="gamma"       min={0.1} max={3} label="Gamma"       effect={e} onChange={onChange} />
-      <Slider field="temperature" min={-1}  max={1} label="Temperature" effect={e} onChange={onChange} />
-      <Slider field="tint"        min={-1}  max={1} label="Tint"        effect={e} onChange={onChange} />
-    </>
-    default: return <Slider field="intensity" min={0} max={1} label="Intensity" effect={e} onChange={onChange} />
-  }
+  // Keyed by field so React keeps each control's local state and refs (an open
+  // colour picker) across re-renders.
+  return <>{effectParamSpecs(effect.type).map((p) => p.kind === 'color'
+    ? <ColorField key={p.field} field={p.field} label={p.label} effect={e} onChange={onChange} />
+    : <Slider key={p.field} field={p.field} min={p.min} max={p.max} step={p.step} label={p.label} effect={e} onChange={onChange} />)}</>
 }
 
 function SourceCard({ name, isMaster, effect, onSend }: {
