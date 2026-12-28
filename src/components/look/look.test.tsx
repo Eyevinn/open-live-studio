@@ -9,6 +9,13 @@ import { PageHeader } from '@/components/layout/PageHeader'
 import { ByLook } from './ByLook'
 import { LookToggle } from './LookToggle'
 
+// NavBar renders ConnectionStatus, which fetches /status on mount. A real fetch can settle after the
+// test environment is torn down and call setState with no window, so the status request never settles here.
+vi.mock('@/lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api')>()
+  return { ...actual, statusApi: { ...actual.statusApi, get: vi.fn(() => new Promise<never>(() => {})) } }
+})
+
 function reset() {
   localStorage.clear()
   document.documentElement.removeAttribute(LOOK_ATTRIBUTE)
