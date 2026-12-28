@@ -2,14 +2,19 @@ import { NavLink } from 'react-router'
 import { cn } from '@/lib/cn'
 import { ConnectionStatus } from '@/components/ui/ConnectionStatus'
 import { Tooltip } from '@/components/ui/Tooltip'
+import { useLook } from '@/store/look.store'
 
 function OpenLiveLogo() {
+  // Orange in Classic (unchanged), purple in the new look (#310).
+  const isNewLook = useLook() === 'new'
+  const bg = isNewLook ? 'bg-[var(--nl-mark)]' : 'bg-orange-500'
+  const text = isNewLook ? 'text-[var(--nl-mark)]' : 'text-orange-500'
   return (
     <div className="flex items-center gap-2" aria-label="Open Live">
-      <div className="w-3 h-3 bg-orange-500 shrink-0" />
+      <div className={`w-3 h-3 ${bg} shrink-0`} />
       <div className="flex flex-col" style={{ lineHeight: 1.1 }}>
-        <span className="text-[10px] font-bold tracking-[0.2em] text-orange-500">OPEN</span>
-        <span className="text-[10px] font-bold tracking-[0.2em] text-orange-500">LIVE</span>
+        <span className={`text-[10px] font-bold tracking-[0.2em] ${text}`}>OPEN</span>
+        <span className={`text-[10px] font-bold tracking-[0.2em] ${text}`}>LIVE</span>
       </div>
     </div>
   )

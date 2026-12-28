@@ -337,3 +337,80 @@ select.broadcast-select {
 select.broadcast-select:focus {
   border-color: #f97316;
 }
+
+/* ── New look (OL-106 / OL-107, #310) ───────────────────────────────────────
+   Every value here is scoped under [data-look='new'], which src/lib/look.ts
+   sets on <html> only when the new look is on. Classic never sets it, so none
+   of these rules or tokens apply to Classic and it stays pixel-identical.
+   Screens without a new version keep using the Classic tokens above, even
+   with the new look on. New-look components read these through var(--nl-*).
+
+   Contrast (checked by src/lib/look-tokens.test.ts): --nl-text and
+   --nl-text-muted are >= 4.5:1 on page, panel and button surfaces; white is
+   >= 4.5:1 on the accent, on-air and next fills. --nl-accent (#8b5cf6) is for
+   lines, sliders, selection and focus only — use --nl-accent-text for text.
+── */
+[data-look='new'] {
+  /* Surfaces */
+  --nl-page: #0c0e11;
+  --nl-panel: #15181c;
+  --nl-button: #20252a;
+  --nl-button-hover: #2a3037;
+  --nl-field: #0c0e11;
+  --nl-popover: #23272d;
+  --nl-line: #2a2f35;
+
+  /* Text */
+  --nl-text: #e6e9ec;
+  --nl-text-muted: #9aa1aa;
+  --nl-text-on-fill: #ffffff;
+
+  /* Accent — purple instead of Classic's orange */
+  --nl-accent-fill: #7c3aed;   /* filled buttons */
+  --nl-accent-fill-hover: #6d28d9;
+  --nl-accent: #8b5cf6;        /* lines, sliders, selected items, focus */
+  --nl-accent-text: #c4b5fd;   /* accent-coloured text */
+  --nl-accent-tint: #2a2140;   /* background of selected items */
+  --nl-mark: #a78bfa;          /* the Open Live mark */
+
+  /* State — red mainly means on air. Never shown by colour alone. */
+  --nl-on-air: #e0261b;
+  /* Hover shades are darker, not brighter, so white text stays at or above 4.5:1. */
+  --nl-on-air-hover: #c8221a;
+  --nl-next: #0f8a3c;
+  /* #0f8a3c gives white text 4.45:1; this shade is used behind text so it reaches 4.5:1. */
+  --nl-next-fill: #0e8739;
+  --nl-next-fill-hover: #0c7a33;
+  --nl-warning: #f0b429;
+  --nl-warning-ink: #14171a;
+  --nl-meter-over: #e0261b;    /* audio meters: red still marks a level that is too high */
+
+  /* Shape */
+  --nl-radius-panel: 10px;
+  --nl-radius-control: 4px;
+
+  /* Type — sans-serif and sentence case; mono only for times, durations, levels, status */
+  --nl-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --nl-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, 'IBM Plex Mono', monospace;
+}
+
+/* Page-level wrapper for screens rebuilt in the new look (NlSurface). */
+[data-look='new'] .nl-surface {
+  background-color: var(--nl-page);
+  color: var(--nl-text);
+  font-family: var(--nl-font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Times, durations, levels and status. */
+[data-look='new'] .nl-mono {
+  font-family: var(--nl-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-look='new'] .nl-surface input[type="range"] {
+  accent-color: var(--nl-accent);
+}
