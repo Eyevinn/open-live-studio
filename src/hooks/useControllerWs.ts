@@ -584,7 +584,7 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
             case 'PRODUCTION_DEACTIVATED': {
               // Attribute the deactivation correctly: an idle auto-timeout must
               // NOT be reported as "deactivated by another user" (#130), and a
-              // media-pipeline failure (endedReason 'flow-error', open-live#697)
+              // failure (endedReason 'flow-error' or 'flow-lost', open-live#697)
               // keeps the operator in place with a persistent banner (studio#294).
               const deactivation = parseProductionDeactivated(msg)
               if (productionId) {

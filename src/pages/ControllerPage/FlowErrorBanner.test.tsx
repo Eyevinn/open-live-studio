@@ -111,6 +111,42 @@ describe('PRODUCTION_DEACTIVATED with endedReason flow-error', () => {
   })
 })
 
+describe('PRODUCTION_DEACTIVATED with endedReason flow-lost', () => {
+  it('shows the lost-setup banner and keeps the operator in place', async () => {
+    render(<FlowErrorBanner productionId="p1" />)
+    const ws = await connect()
+    act(() => ws.receive({ type: 'PRODUCTION_DEACTIVATED', endedReason: 'flow-lost' }))
+
+    const banner = screen.getByTestId('flow-error-banner')
+    expect(banner.textContent).toContain('Production stopped: mixer setup lost')
+    expect(banner.textContent).toContain('The mixer no longer has the setup for this production')
+    expect(banner.textContent).not.toContain('because of an error')
+    expect(banner.textContent).not.toContain('Error:')
+    expect(screen.getByRole('button', { name: 'Restart' })).toBeTruthy()
+    expect(useProductionStore.getState().deactivatedExternally).toBe(false)
+    expect(useProductionsStore.getState().productions[0]?.status).toBe('ended')
+  })
+
+  it('shows the same banner in a window that only has the REST data', () => {
+    useProductionsStore.setState({
+      productions: [production({ status: 'ended', endedReason: 'flow-lost', stromFlowId: undefined })],
+    })
+    render(<FlowErrorBanner productionId="p1" />)
+
+    expect(screen.getByTestId('flow-error-banner').textContent).toContain('mixer setup lost')
+  })
+})
+
+describe('flow-lost after an earlier flow-error', () => {
+  it('does not show the earlier error', () => {
+    useProductionStore.getState().setDeactivated('error', 'boom')
+    useProductionsStore.setState({ productions: [production({ status: 'ended', endedReason: 'flow-lost', stromFlowId: undefined })] })
+    render(<FlowErrorBanner productionId="p1" />)
+
+    expect(screen.getByTestId('flow-error-banner').textContent).not.toContain('boom')
+  })
+})
+
 describe('idle deactivation', () => {
   it('keeps the idle message path and shows no error banner', async () => {
     render(<FlowErrorBanner productionId="p1" />)

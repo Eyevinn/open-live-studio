@@ -374,7 +374,7 @@ export function PanePage() {
     <>
     <div ref={paneRef} className="h-screen w-screen bg-[--color-surface-1] overflow-hidden flex flex-col">
 
-      {/* Stopped on a media-pipeline error (studio#294). The multiviewer and
+      {/* Stopped on a failure (studio#294). The multiviewer and
           PGM panes hold no controller WS; the 5 s productions poll brings the
           ended production's endedReason in from REST. */}
       <FlowErrorBanner productionId={productionId} />

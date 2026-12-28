@@ -13,6 +13,11 @@ describe('parseProductionDeactivated', () => {
     expect(parseProductionDeactivated({ endedReason: 'flow-error', error: 42 }).error).toBeUndefined()
   })
 
+  it("maps endedReason 'flow-lost' to kind 'error'", () => {
+    expect(parseProductionDeactivated({ type: 'PRODUCTION_DEACTIVATED', endedReason: 'flow-lost' }))
+      .toEqual({ kind: 'error', endedReason: 'flow-lost', error: undefined })
+  })
+
   it('keeps idle deactivations idle, by endedReason, reason or autoDeactivated', () => {
     expect(parseProductionDeactivated({ endedReason: 'idle' })).toEqual({ kind: 'idle', endedReason: 'idle' })
     expect(parseProductionDeactivated({ reason: 'idle' }).kind).toBe('idle')
@@ -39,8 +44,9 @@ describe('parseProductionStatus', () => {
 })
 
 describe('isStoppedOnError', () => {
-  it('is true for an ended production with endedReason flow-error', () => {
+  it('is true for an ended production with endedReason flow-error or flow-lost', () => {
     expect(isStoppedOnError({ status: 'ended', endedReason: 'flow-error' })).toBe(true)
+    expect(isStoppedOnError({ status: 'ended', endedReason: 'flow-lost' })).toBe(true)
   })
 
   it('is false while running or for other end reasons', () => {
