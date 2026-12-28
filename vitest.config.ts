@@ -13,6 +13,8 @@ export default mergeConfig(
     test: {
       environment: 'node',
       include: ['src/**/*.{test,spec}.{ts,tsx}'],
+      // Let look-tokens.test.ts read src/index.css with `?raw` (Vitest blanks CSS by default).
+      css: { include: [/src\/index\.css/] },
     },
   }),
 )
