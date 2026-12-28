@@ -1,6 +1,6 @@
 # New look for Studio: design mockup
 
-A clickable mockup of the new look described in OL-106. It shows the intended layout, controls and style. It is not production code and should not be copied in as it is.
+A clickable mockup of the new look described in [OL-106](https://github.com/Eyevinn/open-live-studio/issues/309). It shows the intended layout, controls and style. It is not production code and should not be copied in as it is.
 
 **To open it:** download `new-look.html` and `control-room.html` to the same folder and open `new-look.html` in a browser, in a large window. GitHub shows only the source.
 
