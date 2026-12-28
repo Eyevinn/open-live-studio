@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { ProductionsPanel } from '@/pages/SetupPage/ProductionsPanel'
 import { ConfigsPanel } from '@/pages/SetupPage/ConfigsPanel'
+import { InPageLeaveContext, type InPageLeaveRequest } from '@/pages/SetupPage/new-look/UnsavedChanges'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
@@ -19,6 +20,21 @@ export function ProductionsPage() {
   const deactivatedExternally = useProductionStore((s) => s.deactivatedExternally)
   const deactivationReason = useProductionStore((s) => s.deactivationReason)
   const setDeactivatedExternally = useProductionStore((s) => s.setDeactivatedExternally)
+
+  // The tabs are local state, not router navigation: a page below with unsaved
+  // changes (new-look Production options, #327) registers here so switching
+  // tabs asks first instead of dropping them.
+  const leaveRequest = useRef<InPageLeaveRequest | null>(null)
+  const registerLeave = useCallback((request: InPageLeaveRequest) => {
+    leaveRequest.current = request
+    return () => { if (leaveRequest.current === request) leaveRequest.current = null }
+  }, [])
+  function selectTab(tab: Tab) {
+    if (tab === activeTab) return
+    const request = leaveRequest.current
+    if (request) request(() => setActiveTab(tab))
+    else setActiveTab(tab)
+  }
 
   // Attribute the deactivation to what actually happened (#130): an idle
   // auto-timeout must not be reported as another user deactivating it.
@@ -39,7 +55,7 @@ export function ProductionsPage() {
         {TABS.map((tab) => (
           <button
             key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
+            onClick={() => selectTab(tab.id)}
             className={cn(
               'px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors cursor-pointer',
               activeTab === tab.id
@@ -53,8 +69,10 @@ export function ProductionsPage() {
       </div>
 
       <div className="flex-1 overflow-auto p-5">
-        {activeTab === 'productions' && <ProductionsPanel />}
-        {activeTab === 'configs' && <ConfigsPanel />}
+        <InPageLeaveContext.Provider value={registerLeave}>
+          {activeTab === 'productions' && <ProductionsPanel />}
+          {activeTab === 'configs' && <ConfigsPanel />}
+        </InPageLeaveContext.Provider>
       </div>
 
       {deactivatedExternally && (
