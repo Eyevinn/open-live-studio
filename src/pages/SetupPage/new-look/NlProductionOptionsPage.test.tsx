@@ -185,7 +185,7 @@ async function createInNewLook(): Promise<string[]> {
   openSection('Graphics')
   select(screen.getByRole('combobox', { name: 'Graphics layer 1' }), 'gfx-1')
   openSection('Outputs')
-  fireEvent.click(screen.getByRole('button', { name: 'Add output' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add existing output' }))
   select(screen.getByRole('combobox', { name: 'Output 1' }), 'out-rec')
   openSection('Guests')
   select(screen.getByRole('combobox', { name: 'Guest slots' }), '1')
