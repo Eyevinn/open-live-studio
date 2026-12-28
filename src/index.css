@@ -375,9 +375,12 @@ select.broadcast-select:focus {
 
   /* State — red mainly means on air. Never shown by colour alone. */
   --nl-on-air: #e0261b;
+  /* Hover shades are darker, not brighter, so white text stays at or above 4.5:1. */
+  --nl-on-air-hover: #c8221a;
   --nl-next: #0f8a3c;
   /* #0f8a3c gives white text 4.45:1; this shade is used behind text so it reaches 4.5:1. */
   --nl-next-fill: #0e8739;
+  --nl-next-fill-hover: #0c7a33;
   --nl-warning: #f0b429;
   --nl-warning-ink: #14171a;
   --nl-meter-over: #e0261b;    /* audio meters: red still marks a level that is too high */

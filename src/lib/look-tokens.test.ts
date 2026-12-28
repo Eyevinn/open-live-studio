@@ -79,7 +79,9 @@ describe('new-look tokens', () => {
     ['--nl-text-on-fill', '--nl-accent-fill-hover'],
     ['--nl-text-on-fill', '--nl-accent-tint'],
     ['--nl-text-on-fill', '--nl-on-air'],
+    ['--nl-text-on-fill', '--nl-on-air-hover'],
     ['--nl-text-on-fill', '--nl-next-fill'],
+    ['--nl-text-on-fill', '--nl-next-fill-hover'],
     ['--nl-warning-ink', '--nl-warning'],
   ]
 

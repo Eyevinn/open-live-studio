@@ -17,8 +17,8 @@ interface NlButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 const variantClasses: Record<NlButtonVariant, string> = {
   default: 'bg-[var(--nl-button)] hover:bg-[var(--nl-button-hover)] text-[var(--nl-text)]',
   primary: 'bg-[var(--nl-accent-fill)] hover:bg-[var(--nl-accent-fill-hover)] text-[var(--nl-text-on-fill)]',
-  onAir: 'bg-[var(--nl-on-air)] hover:brightness-110 text-[var(--nl-text-on-fill)]',
-  next: 'bg-[var(--nl-next-fill)] hover:brightness-110 text-[var(--nl-text-on-fill)]',
+  onAir: 'bg-[var(--nl-on-air)] hover:bg-[var(--nl-on-air-hover)] text-[var(--nl-text-on-fill)]',
+  next: 'bg-[var(--nl-next-fill)] hover:bg-[var(--nl-next-fill-hover)] text-[var(--nl-text-on-fill)]',
   ghost: 'bg-transparent hover:bg-[var(--nl-button)] text-[var(--nl-text-muted)] hover:text-[var(--nl-text)]',
 }
 

@@ -41,6 +41,21 @@ describe('NlButton', () => {
     expect(screen.getByRole('button', { name: 'Next' }).className).toContain('bg-[var(--nl-next-fill)]')
   })
 
+  it('darkens onAir and next on hover with tokens, not a brightness filter (AC6 contrast)', () => {
+    render(
+      <>
+        <NlButton variant="onAir">On air</NlButton>
+        <NlButton variant="next">Next</NlButton>
+      </>,
+    )
+    const onAir = screen.getByRole('button', { name: 'On air' }).className
+    const next = screen.getByRole('button', { name: 'Next' }).className
+    expect(onAir).toContain('hover:bg-[var(--nl-on-air-hover)]')
+    expect(next).toContain('hover:bg-[var(--nl-next-fill-hover)]')
+    expect(onAir).not.toMatch(/brightness/)
+    expect(next).not.toMatch(/brightness/)
+  })
+
   it('does not fire when disabled', () => {
     const onClick = vi.fn()
     render(<NlButton disabled onClick={onClick}>Take</NlButton>)
