@@ -1,7 +1,16 @@
-import { useRef, useImperativeHandle, forwardRef, useEffect, useState, useCallback } from 'react'
-import { useViewerStore } from '@/store/viewer.store'
+import { useRef, useImperativeHandle, forwardRef, useEffect, useState, useCallback, type ReactNode } from 'react'
+import { useViewerStore, type ViewerConnectionState } from '@/store/viewer.store'
 import { VideoTile, type VideoTileHandle } from '@/components/ui/VideoTile'
 import { Badge } from '@/components/ui/Badge'
+import { cn } from '@/lib/cn'
+
+/** What a monitor shows about its connection; passed to `renderStatus`. */
+export interface MonitorStatusInfo {
+  connectionState: ViewerConnectionState
+  retryCountdown: number | null
+  /** True only while the video element is decoding frames. */
+  hasVideo: boolean
+}
 
 export interface ProgramPreviewHandle {
   setMuted:      (muted: boolean) => void
@@ -14,11 +23,15 @@ interface ProgramPreviewProps {
   onAudioOnChange: (v: boolean) => void
   audioTrack: number
   onAudioTrackChange: (i: number) => void
+  /** Extra classes for the frame (new look, OL-110). Classic passes none. */
+  className?: string
+  /** Replaces the Classic LIVE / CONNECTING / RETRYING badges (new look, OL-110). */
+  renderStatus?: (status: MonitorStatusInfo) => ReactNode
 }
 
 export const ProgramPreview = forwardRef<ProgramPreviewHandle, ProgramPreviewProps>(
-  function ProgramPreview({ noSignal = false, audioOn, onAudioOnChange: _onAudioOnChange, audioTrack, onAudioTrackChange: _onAudioTrackChange }, ref) {
-    const { programStream, connectionState, retryCountdown } = useViewerStore()
+  function ProgramPreview({ noSignal = false, audioOn, onAudioOnChange: _onAudioOnChange, audioTrack, onAudioTrackChange: _onAudioTrackChange, className, renderStatus }, ref) {
+    const { programStream, connectionState, retryCountdown, audioTrackCount } = useViewerStore()
     const tileRef = useRef<VideoTileHandle>(null)
 
     // hasVideoReady: true only when the video element is actually decoding frames.
@@ -64,16 +77,19 @@ export const ProgramPreview = forwardRef<ProgramPreviewHandle, ProgramPreviewPro
       })
 
       return () => { nodes.forEach(({ src, gain }) => { gain.disconnect(); src.disconnect() }) }
-    }, [audioOn, programStream, audioTrack])
+    // audioTrackCount: tracks can arrive after the stream (onaddtrack in useWebRTC);
+    // re-route then, as PgmPreview does, so a late track is not left unplayed.
+    }, [audioOn, programStream, audioTrack, audioTrackCount])
 
     useEffect(() => () => { void audioCtxRef.current?.close() }, [])
 
     return (
-      <div className="relative h-full aspect-video max-w-full border border-zinc-800 flex flex-col" style={{ background: '#000' }}>
+      <div className={cn('relative h-full aspect-video max-w-full border border-zinc-800 flex flex-col', className)} style={{ background: '#000' }}>
         <div className="flex-1 min-h-0 relative">
           <VideoTile ref={tileRef} stream={programStream} label="" tally="off" className="h-full w-full" noSignal={noSignal} onHasVideo={handleHasVideo} />
 
-          {/* Connection state badge — bottom right */}
+          {renderStatus ? renderStatus({ connectionState, retryCountdown, hasVideo: hasVideoReady && programStream !== null }) : (
+          /* Connection state badge — bottom right */
           <div className="absolute bottom-2 right-2 pointer-events-none" style={{ zIndex: 2 }}>
             {connectionState === 'connected' && hasVideoReady && <Badge variant="live" label="LIVE" />}
             {(connectionState === 'connecting' || (connectionState === 'connected' && !hasVideoReady)) && (
@@ -84,6 +100,7 @@ export const ProgramPreview = forwardRef<ProgramPreviewHandle, ProgramPreviewPro
             )}
             {connectionState === 'failed' && <Badge variant="disconnected" label="SIGNAL LOST" />}
           </div>
+          )}
 
 
         </div>
