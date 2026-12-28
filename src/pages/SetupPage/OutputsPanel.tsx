@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, type ReactNode } from 'react'
 import { useEditFromLink } from '@/hooks/useEditFromLink'
 import { useOutputsStore, type OutputType, type Output } from '@/store/outputs.store'
 import { useProductionsStore } from '@/store/productions.store'
@@ -207,72 +207,49 @@ function recordingStorageReady(
   return recordingStorageOptions(connections, current).options.some((o) => o.value === value && !o.disabled)
 }
 
-interface OutputsPanelProps {
-  /** Switches Setup to the Storage tab (the "No storage available" link). */
-  onOpenStorage?: () => void
-  /** Open this output's edit dialog once it is loaded (`?edit=<id>`, studio#266). */
-  editId?: string | null
-  /** Called once the `editId` dialog has opened (or the output cannot be edited now). */
-  onEditOpened?: () => void
+function withCallerMode(url: string): string {
+  return /[?&]mode=/i.test(url) ? url : url + (url.includes('?') ? '&' : '?') + 'mode=caller'
 }
 
-export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPanelProps = {}) {
-  const { outputs, isLoading, lastFetchedAt, addOutput, updateOutput, removeOutput, fetchAll } = useOutputsStore()
-  const productions = useProductionsStore((s) => s.productions)
-  const { info } = useServerInfo()
+export interface NewOutputDialogProps {
+  open: boolean
+  /** Called when the dialog closes: after a cancel, or after `onCreated`. */
+  onClose: () => void
+  /** Called with the new output once it is created. */
+  onCreated?: (output: Output) => void
+  /** Switches Setup to the Storage tab (the "No storage available" link). */
+  onOpenStorage?: () => void
+  /** Shown above the form (Production options says where the output goes, studio#329). */
+  intro?: ReactNode
+}
+
+/**
+ * The New Output dialog. Setup's Outputs tab and the new-look Production
+ * options (studio#329) both use it, so an output is created the same way from
+ * either place (`POST /outputs`).
+ */
+export function NewOutputDialog({ open, onClose, onCreated, onOpenStorage, intro }: NewOutputDialogProps) {
+  const outputs = useOutputsStore((s) => s.outputs)
+  const addOutput = useOutputsStore((s) => s.addOutput)
   const portMode = useListenerPortMode()
   const offer = useSrtOffer()
   const storageConnections = useStorageStore((s) => s.connections)
   const storageLoaded = useStorageStore((s) => s.loaded)
   const fetchStorage = useStorageStore((s) => s.fetchAll)
-
-  useEffect(() => {
-    void fetchAll()
-    const id = setInterval(() => void fetchAll(), 15000)
-    return () => clearInterval(id)
-  }, [fetchAll])
-
-  // Connection names for Recording rows and the storage selector.
-  useEffect(() => { void fetchStorage() }, [fetchStorage])
-
-  const activeOutputIds = new Set(
-    productions
-      .filter((p) => p.status === 'active' || p.status === 'activating')
-      .flatMap((p) => p.outputAssignments.map((o) => o.outputId)),
-  )
-
-  // Error text per output from the running productions' `outputErrors`
-  // (open-live#701), for the DEGRADED badge's tooltip.
-  const outputErrorText = new Map<string, string>()
-  for (const p of productions) {
-    if (p.status !== 'active') continue
-    for (const e of p.outputErrors ?? []) {
-      if (!e.error) continue
-      const prev = outputErrorText.get(e.outputId)
-      outputErrorText.set(e.outputId, prev ? `${prev}\n${e.error}` : e.error)
-    }
-  }
-
-  const [addOpen, setAddOpen] = useState(false)
-  const [editTarget, setEditTarget] = useState<EditState | null>(null)
-  const pendingSecrets = usePendingSecretsStore((s) => s.items)
-  const dismissPendingSecret = usePendingSecretsStore((s) => s.dismiss)
   // server-info `srt` follows Strom (capabilities, relays, ports): read it
-  // again whenever a New or Edit dialog opens, so the choices are current.
-  const editOpenId = editTarget?.id ?? null
+  // again whenever the dialog opens, so the choices are current.
   useEffect(() => {
-    if (addOpen || editOpenId !== null) void refreshServerInfo()
-  }, [addOpen, editOpenId])
-  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
+    if (open) void refreshServerInfo()
+  }, [open])
+  // The Outputs tab loads storage itself; elsewhere the dialog does.
+  useEffect(() => {
+    if (open && !storageLoaded) void fetchStorage()
+  }, [open, storageLoaded, fetchStorage])
   const [addUrlError, setAddUrlError] = useState<string | null>(null)
-  const [editUrlError, setEditUrlError] = useState<string | null>(null)
-  // Backend message of a failed create/update, shown once inside the dialog
-  // (the API calls are quiet, so there is no toast as well).
+  // Backend message of a failed create, shown once inside the dialog
+  // (the API call is quiet, so there is no toast as well).
   const [addError, setAddError] = useState<string | null>(null)
-  const [editError, setEditError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-
   const [newName, setNewName] = useState('')
   const [newType, setNewType] = useState<OutputType>('mpegtssrt')
   const [newDirectionChoice, setNewDirection] = useState<SrtDirection>('listener')
@@ -288,9 +265,7 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
   const [newStreamKey, setNewStreamKey] = useState('')
   const [newStorage, setNewStorage] = useState('')
   const [newTams, setNewTams] = useState<TamsOutputForm>(emptyTamsOutputForm)
-  /** "<name> saved … applies from the next activation" after a TAMS edit while live. */
-  const [notice, setNotice] = useState<string | null>(null)
-  const tamsFormOpen = (addOpen && newType === 'tams') || editTarget?.outputType === 'tams'
+  const tamsFormOpen = open && newType === 'tams'
   const tamsDefaults = useTamsDefaults(tamsFormOpen)
   const tamsStorage = useTamsStorageConnections(tamsFormOpen)
   // The TAMS storage picker starts on the first TAMS gateway, like the recording one.
@@ -313,8 +288,9 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
     setAddError(null)
   }
 
-  function withCallerMode(url: string): string {
-    return /[?&]mode=/i.test(url) ? url : url + (url.includes('?') ? '&' : '?') + 'mode=caller'
+  function close() {
+    resetAdd()
+    onClose()
   }
 
   const rtmpAddReady =
@@ -340,16 +316,18 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
   async function submitAdd(body: Parameters<typeof addOutput>[0]) {
     setAddError(null)
     setSaving(true)
+    let created: Output
     try {
-      await addOutput(body)
-      resetAdd()
-      setAddOpen(false)
+      created = await addOutput(body)
     } catch (err) {
       // Keep the dialog open with the entered values; show the backend message once.
       setAddError(srtSaveErrorMessage(err, offer) ?? outputSaveErrorMessage(err))
+      return
     } finally {
       setSaving(false)
     }
+    onCreated?.(created)
+    close()
   }
 
   async function handleAdd() {
@@ -395,6 +373,197 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
     }
     await submitAdd({ name: newName.trim(), outputType: newType, url })
   }
+
+  return (
+    <Modal
+      open={open}
+      title="New Output"
+      onClose={close}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={close}>Cancel</Button>
+          <Button variant="active" onClick={() => void handleAdd()} disabled={!addReady}>
+            Save
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        {intro}
+        <div>
+          <label className={labelCls}>Name</label>
+          <input
+            type="text"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder={newType === 'recording' ? 'Program recording' : newType === 'tams' ? 'TAMS 1 s' : 'Program SRT'}
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label className={labelCls}>Type</label>
+          <div className="grid grid-cols-2 gap-2">
+            {CREATABLE_OUTPUT_TYPES.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => { setNewType(t); setAddError(null) }}
+                className={`py-2 rounded text-sm border transition-colors ${
+                  newType === t
+                    ? 'bg-[var(--color-accent)] border-[var(--color-accent)] text-white'
+                    : 'bg-[var(--color-surface-2)] border-[var(--color-border-strong)] text-[var(--color-text-muted)] hover:text-orange-500'
+                }`}
+              >
+                {OUTPUT_TYPE_LABELS[t]}
+              </button>
+            ))}
+          </div>
+        </div>
+        {newType === 'tams' ? (
+          <TamsOutputFields
+            form={{ ...newTams, connectionId: newTamsConnection }}
+            onChange={(next) => { setNewTams((f) => ({ ...f, connectionId: newTamsConnection, ...next })); setAddError(null) }}
+            storage={tamsStorage}
+            defaults={tamsDefaults}
+            onOpenStorage={onOpenStorage ? () => { close(); onOpenStorage() } : undefined}
+          />
+        ) : newType === 'recording' ? (
+          <RecordingStorageField
+            value={newStorageValue}
+            onChange={(v) => { setNewStorage(v); setAddError(null) }}
+            onOpenStorage={onOpenStorage ? () => { close(); onOpenStorage() } : undefined}
+          />
+        ) : newType === 'rtmp' ? (
+          <RtmpFields
+            platform={newPlatform}
+            onPlatform={setNewPlatform}
+            customUrl={newCustomUrl}
+            onCustomUrl={setNewCustomUrl}
+            streamKey={newStreamKey}
+            onStreamKey={setNewStreamKey}
+          />
+        ) : (
+          <>
+            <DirectionToggle
+              value={newDirection}
+              onChange={(d) => { setNewDirection(d); setAddUrlError(null) }}
+              listenerLabel={LISTENER_LABEL}
+              callerLabel={CALLER_LABEL}
+              relayLabel={offer.relays.length > 0 ? RELAY_LABEL : undefined}
+              listenerDisabled={!offer.listener}
+              note={offer.note}
+            />
+            {newDirection === 'listener' ? (
+              <ListenerFields
+                mode={portMode}
+                manualPort={newManualPort}
+                onManualPort={setNewManualPort}
+                passphrase={newPassphrase}
+                onPassphrase={(v) => { setNewPassphrase(v); setAddUrlError(null) }}
+                passphraseError={addUrlError}
+              />
+            ) : newDirection === 'relay' ? (
+              <RelayFields
+                who="Viewers"
+                passphrase={newPassphrase}
+                onPassphrase={(v) => { setNewPassphrase(v); setAddUrlError(null) }}
+                passphraseError={addUrlError}
+                relays={offer.relays}
+                showPicker={offer.relayPicker}
+                relay={newRelay}
+                onRelay={(relay) => { setNewRelay(relay); setAddError(null) }}
+              />
+            ) : (
+              <div>
+                <label className={labelCls}>Destination address</label>
+                <input
+                  type="text"
+                  value={newUrl}
+                  onChange={(e) => { setNewUrl(e.target.value); setAddUrlError(null) }}
+                  placeholder="srt://cdn.example.com:9000?mode=caller"
+                  className={inputCls}
+                />
+                {addUrlError && <p className="text-xs text-red-400 mt-1">{addUrlError}</p>}
+              </div>
+            )}
+          </>
+        )}
+        {addError && <p className="text-xs text-red-400" role="alert">{addError}</p>}
+      </div>
+    </Modal>
+  )
+}
+
+interface OutputsPanelProps {
+  /** Switches Setup to the Storage tab (the "No storage available" link). */
+  onOpenStorage?: () => void
+  /** Open this output's edit dialog once it is loaded (`?edit=<id>`, studio#266). */
+  editId?: string | null
+  /** Called once the `editId` dialog has opened (or the output cannot be edited now). */
+  onEditOpened?: () => void
+}
+
+export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPanelProps = {}) {
+  const { outputs, isLoading, lastFetchedAt, updateOutput, removeOutput, fetchAll } = useOutputsStore()
+  const productions = useProductionsStore((s) => s.productions)
+  const { info } = useServerInfo()
+  const portMode = useListenerPortMode()
+  const offer = useSrtOffer()
+  const storageConnections = useStorageStore((s) => s.connections)
+  const storageLoaded = useStorageStore((s) => s.loaded)
+  const fetchStorage = useStorageStore((s) => s.fetchAll)
+
+  useEffect(() => {
+    void fetchAll()
+    const id = setInterval(() => void fetchAll(), 15000)
+    return () => clearInterval(id)
+  }, [fetchAll])
+
+  // Connection names for Recording rows and the storage selector.
+  useEffect(() => { void fetchStorage() }, [fetchStorage])
+
+  const activeOutputIds = new Set(
+    productions
+      .filter((p) => p.status === 'active' || p.status === 'activating')
+      .flatMap((p) => p.outputAssignments.map((o) => o.outputId)),
+  )
+
+  // Error text per output from the running productions' `outputErrors`
+  // (open-live#701), for the DEGRADED badge's tooltip.
+  const outputErrorText = new Map<string, string>()
+  for (const p of productions) {
+    if (p.status !== 'active') continue
+    for (const e of p.outputErrors ?? []) {
+      if (!e.error) continue
+      const prev = outputErrorText.get(e.outputId)
+      outputErrorText.set(e.outputId, prev ? `${prev}\n${e.error}` : e.error)
+    }
+  }
+
+  const [addOpen, setAddOpen] = useState(false)
+  const [editTarget, setEditTarget] = useState<EditState | null>(null)
+  const pendingSecrets = usePendingSecretsStore((s) => s.items)
+  const dismissPendingSecret = usePendingSecretsStore((s) => s.dismiss)
+  // server-info `srt` follows Strom (capabilities, relays, ports): read it
+  // again whenever a New or Edit dialog opens, so the choices are current.
+  const editOpenId = editTarget?.id ?? null
+  // (New Output does the same in NewOutputDialog.)
+  useEffect(() => {
+    if (editOpenId !== null) void refreshServerInfo()
+  }, [editOpenId])
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [editUrlError, setEditUrlError] = useState<string | null>(null)
+  // Backend message of a failed create/update, shown once inside the dialog
+  // (the API calls are quiet, so there is no toast as well).
+  const [editError, setEditError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  /** "<name> saved … applies from the next activation" after a TAMS edit while live. */
+  const [notice, setNotice] = useState<string | null>(null)
+  const tamsFormOpen = editTarget?.outputType === 'tams'
+  const tamsDefaults = useTamsDefaults(tamsFormOpen)
+  const tamsStorage = useTamsStorageConnections(tamsFormOpen)
 
   function openEdit(o: Output) {
     const stored = o.url ?? ''
@@ -666,122 +835,7 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
         </Modal>
       )}
 
-      {/* Add modal */}
-      <Modal
-        open={addOpen}
-        title="New Output"
-        onClose={() => { resetAdd(); setAddOpen(false) }}
-        footer={
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => { resetAdd(); setAddOpen(false) }}>Cancel</Button>
-            <Button variant="active" onClick={() => void handleAdd()} disabled={!addReady}>
-              Save
-            </Button>
-          </div>
-        }
-      >
-        <div className="flex flex-col gap-3">
-          <div>
-            <label className={labelCls}>Name</label>
-            <input
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder={newType === 'recording' ? 'Program recording' : newType === 'tams' ? 'TAMS 1 s' : 'Program SRT'}
-              className={inputCls}
-            />
-          </div>
-          <div>
-            <label className={labelCls}>Type</label>
-            <div className="grid grid-cols-2 gap-2">
-              {CREATABLE_OUTPUT_TYPES.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => { setNewType(t); setAddError(null) }}
-                  className={`py-2 rounded text-sm border transition-colors ${
-                    newType === t
-                      ? 'bg-[var(--color-accent)] border-[var(--color-accent)] text-white'
-                      : 'bg-[var(--color-surface-2)] border-[var(--color-border-strong)] text-[var(--color-text-muted)] hover:text-orange-500'
-                  }`}
-                >
-                  {OUTPUT_TYPE_LABELS[t]}
-                </button>
-              ))}
-            </div>
-          </div>
-          {newType === 'tams' ? (
-            <TamsOutputFields
-              form={{ ...newTams, connectionId: newTamsConnection }}
-              onChange={(next) => { setNewTams((f) => ({ ...f, connectionId: newTamsConnection, ...next })); setAddError(null) }}
-              storage={tamsStorage}
-              defaults={tamsDefaults}
-              onOpenStorage={onOpenStorage ? () => { resetAdd(); setAddOpen(false); onOpenStorage() } : undefined}
-            />
-          ) : newType === 'recording' ? (
-            <RecordingStorageField
-              value={newStorageValue}
-              onChange={(v) => { setNewStorage(v); setAddError(null) }}
-              onOpenStorage={onOpenStorage ? () => { resetAdd(); setAddOpen(false); onOpenStorage() } : undefined}
-            />
-          ) : newType === 'rtmp' ? (
-            <RtmpFields
-              platform={newPlatform}
-              onPlatform={setNewPlatform}
-              customUrl={newCustomUrl}
-              onCustomUrl={setNewCustomUrl}
-              streamKey={newStreamKey}
-              onStreamKey={setNewStreamKey}
-            />
-          ) : (
-            <>
-              <DirectionToggle
-                value={newDirection}
-                onChange={(d) => { setNewDirection(d); setAddUrlError(null) }}
-                listenerLabel={LISTENER_LABEL}
-                callerLabel={CALLER_LABEL}
-                relayLabel={offer.relays.length > 0 ? RELAY_LABEL : undefined}
-                listenerDisabled={!offer.listener}
-                note={offer.note}
-              />
-              {newDirection === 'listener' ? (
-                <ListenerFields
-                  mode={portMode}
-                  manualPort={newManualPort}
-                  onManualPort={setNewManualPort}
-                  passphrase={newPassphrase}
-                  onPassphrase={(v) => { setNewPassphrase(v); setAddUrlError(null) }}
-                  passphraseError={addUrlError}
-                />
-              ) : newDirection === 'relay' ? (
-                <RelayFields
-                  who="Viewers"
-                  passphrase={newPassphrase}
-                  onPassphrase={(v) => { setNewPassphrase(v); setAddUrlError(null) }}
-                  passphraseError={addUrlError}
-                  relays={offer.relays}
-                  showPicker={offer.relayPicker}
-                  relay={newRelay}
-                  onRelay={(relay) => { setNewRelay(relay); setAddError(null) }}
-                />
-              ) : (
-                <div>
-                  <label className={labelCls}>Destination address</label>
-                  <input
-                    type="text"
-                    value={newUrl}
-                    onChange={(e) => { setNewUrl(e.target.value); setAddUrlError(null) }}
-                    placeholder="srt://cdn.example.com:9000?mode=caller"
-                    className={inputCls}
-                  />
-                  {addUrlError && <p className="text-xs text-red-400 mt-1">{addUrlError}</p>}
-                </div>
-              )}
-            </>
-          )}
-          {addError && <p className="text-xs text-red-400" role="alert">{addError}</p>}
-        </div>
-      </Modal>
+      <NewOutputDialog open={addOpen} onClose={() => setAddOpen(false)} onOpenStorage={onOpenStorage} />
 
       {/* Edit modal */}
       {editTarget && (
