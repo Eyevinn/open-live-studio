@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, type ReactNode } from 'react'
 import { useEditFromLink } from '@/hooks/useEditFromLink'
-import { useSourcesStore } from '@/store/sources.store'
+import { useSourcesStore, type Source } from '@/store/sources.store'
 import { useProductionsStore } from '@/store/productions.store'
 import { useProductionStore } from '@/store/production.store'
 import { useGatewaysStore } from '@/store/gateways.store'
@@ -9,7 +9,7 @@ import { refreshServerInfo, useServerInfo } from '@/hooks/useServerInfo'
 import { ApiError, sourcesApi, type AudioStreamsResponse, type HtmlSourceAuth, type HtmlSourceAuthInput, type SrtConnect, type StreamType } from '@/lib/api'
 import { openHtmlAuthPopup, originOf, maskCredential } from '@/lib/htmlSourceAuthPopup'
 import { heartbeatAge, indexGatewaysBySource } from '@/lib/gateway'
-import { DEFAULT_RELAY, bareQueryKeyError, buildListenerAddress, buildRelayAddress, chosenRelay, dialInAddress, dialInUnknownReason, isCallerAddress, listenerEditAddress, listenerPort, maskedPassphraseError, offeredDirection, passphraseError, passphraseOf, relayAddressPatch, relayNameOf, rendezvousError, srtConnectWarningText, srtDirection, srtRowLabel, srtSaveErrorMessage, stripPassphrase, type SrtDirection } from '@/lib/srt'
+import { DEFAULT_RELAY, bareQueryKeyError, buildListenerAddress, buildRelayAddress, chosenRelay, dialInAddress, dialInUnknownReason, isCallerAddress, listenerEditAddress, listenerPort, maskedPassphraseError, offeredDirection, passphraseError, passphraseOf, relayAddressPatch, relayNameOf, rendezvousError, srtConnectWarningText, srtDirection, srtRowLabel, srtSaveErrorMessage, stripPassphrase, type SrtDirection, type SrtOffer } from '@/lib/srt'
 import { EFP_AUDIO_STREAM_NOTE, audioStreamIndexPatch, efpIgnoredAudioStreamNote, supportsAudioStreamSelection } from '@/lib/audio-stream-index'
 import { AUDIO_STREAMS_WHERE_HINT, AUDIO_TRACKS_LIVE_MESSAGE, audioTracksConflictMessage, editAudioTracksPatch, initialAudioTrackRows, newAudioTracksBody, type AudioTrackRow, type AudioTracksBody, type StoredAudioTracks } from '@/lib/audio-tracks'
 import { AudioTracksFields } from './AudioTracksFields'
@@ -160,50 +160,50 @@ interface EditState {
   authHasStoredValue: boolean
 }
 
-export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
-  /** Open this source's edit dialog once it is loaded (`?edit=<id>`, studio#266). */
-  editId?: string | null
-  onEditOpened?: () => void
-} = {}) {
-  // Phone tier (<768px): read-only. Hide every state-mutating control (#105).
-  const isPhone = useIsPhone()
-  const { sources, isLoading, lastFetchedAt, removeSource, addSource, updateSource, updateSourceAuth, rotateSourceAuth, fetchAll } = useSourcesStore()
-  const productions = useProductionsStore((s) => s.productions)
-  const gateways = useGatewaysStore((s) => s.gateways)
-  const fetchGateways = useGatewaysStore((s) => s.fetchAll)
-  const { info } = useServerInfo()
+/** `stored`: the address the source already has, which stays saveable as is. */
+function validateSourceAddress(address: string, streamType: StreamType, direction: SrtDirection, offer: SrtOffer, stored?: string): string | null {
+  if (!STREAM_TYPE_HAS_ADDRESS[streamType]) return null
+  // Listener and relay addresses are built here, not typed in.
+  if (isSrt(streamType) && direction !== 'caller') return null
+  if (!address.trim()) return 'Address is required'
+  if (streamType === 'html') {
+    try { const u = new URL(address); if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error() }
+    catch { return 'Must be a valid http:// or https:// URL' }
+  } else if (!isCallerAddress(address)) {
+    return "Enter the sender's host and port, e.g. srt://sender.example.com:9000?mode=caller"
+  } else {
+    // A stored address that is not sent again stays saveable as it is.
+    if (address.trim() === stored?.trim()) return null
+    return bareQueryKeyError(address) ?? rendezvousError(address, offer)
+  }
+  return null
+}
+
+export interface NewSourceDialogProps {
+  open: boolean
+  /** Called when the dialog closes: after a cancel, or after `onCreated`. */
+  onClose: () => void
+  /** Called with the new source once it is created. */
+  onCreated?: (source: Source) => void
+  /** Shown above the form (Production options says where the source goes, studio#329). */
+  intro?: ReactNode
+}
+
+/**
+ * The New Source dialog. Setup's Sources tab and the new-look Production
+ * options (studio#329) both use it, so a source is created the same way from
+ * either place (`POST /sources`).
+ */
+export function NewSourceDialog({ open, onClose, onCreated, intro }: NewSourceDialogProps) {
+  const addSource = useSourcesStore((s) => s.addSource)
+  const updateSourceAuth = useSourcesStore((s) => s.updateSourceAuth)
   const portMode = useListenerPortMode()
   const offer = useSrtOffer()
-
-  useEffect(() => {
-    void fetchAll()
-    const id = setInterval(() => void fetchAll(), 15000)
-    return () => clearInterval(id)
-  }, [fetchAll])
-
-  // Gateway-fed sources: poll gateways so the "via <gateway>" chip, live uplink
-  // stats and offline banner stay fresh (open-live #263, read-only Phase 1).
-  useEffect(() => {
-    void fetchGateways()
-    const id = setInterval(() => void fetchGateways(), 5000)
-    return () => clearInterval(id)
-  }, [fetchGateways])
-
-  // source id -> { gateway, input } for gateway-owned sources.
-  const gatewayBySource = indexGatewaysBySource(gateways)
-  const [addOpen, setAddOpen] = useState(false)
-  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
-  /** The live source whose read-only Audio streams view is open (studio#290). */
-  const [streamsSourceId, setStreamsSourceId] = useState<string | null>(null)
-  const [editTarget, setEditTarget] = useState<EditState | null>(null)
-  const pendingSecrets = usePendingSecretsStore((s) => s.items)
-  const dismissPendingSecret = usePendingSecretsStore((s) => s.dismiss)
   // server-info `srt` follows Strom (capabilities, relays, ports): read it
-  // again whenever a New or Edit dialog opens, so the choices are current.
-  const editOpenId = editTarget?.id ?? null
+  // again whenever the dialog opens, so the choices are current.
   useEffect(() => {
-    if (addOpen || editOpenId !== null) void refreshServerInfo()
-  }, [addOpen, editOpenId])
+    if (open) void refreshServerInfo()
+  }, [open])
   const [newName, setNewName] = useState('')
   const [newAddress, setNewAddress] = useState('')
   const [newStreamType, setNewStreamType] = useState<StreamType>('srt')
@@ -221,22 +221,10 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
   const [newAudioStreamError, setNewAudioStreamError] = useState<string | null>(null)
   const [newClipRef, setNewClipRef] = useState<ClipRefState>({ ...emptyClipRef })
   const [addAddressError, setAddAddressError] = useState<string | null>(null)
-  const [editAddressError, setEditAddressError] = useState<string | null>(null)
-  // Latency range errors (studio#242) and a failed Edit Source PATCH, shown
-  // inline so the dialog stays open instead of a generic "Validation error".
+  // Latency range error (studio#242), shown inline.
   const [addLatencyError, setAddLatencyError] = useState<string | null>(null)
-  const [editLatencyError, setEditLatencyError] = useState<string | null>(null)
-  const [editSaveError, setEditSaveError] = useState<string | null>(null)
-  // An invalid audio track list in Edit Source (studio#286), shown under the list.
-  const [editAudioError, setEditAudioError] = useState<string | null>(null)
   // A failed New Source POST, shown inline (the call is quiet, so no toast too).
   const [addSaveError, setAddSaveError] = useState<string | null>(null)
-  // Audio-stream discovery for the open MPEG-TS/SRT edit dialog (ADR-006, OL-45).
-  // `null` = loading; `'error'` = request failed (treated like unavailable).
-  const [audioStreams, setAudioStreams] = useState<AudioStreamsResponse | 'error' | null>(null)
-  // HTML-auth (studio#129) inline error + in-flight guard for the popup/save flow.
-  const [authError, setAuthError] = useState<string | null>(null)
-  const [authBusy, setAuthBusy] = useState(false)
   // HTML-auth in New Source (studio#154 item 3): a scoped-down version of the
   // Edit dialog's section — manual entry only, no "Open Interactive Window"
   // popup (that flow assumes an already-persisted source/address) and no
@@ -245,41 +233,6 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
   const [newAuthHeaderName, setNewAuthHeaderName] = useState(DEFAULT_HEADER_NAME)
   const [newAuthHeaderValue, setNewAuthHeaderValue] = useState('')
   const [newAuthError, setNewAuthError] = useState<string | null>(null)
-
-  // Source IDs currently assigned to an active or activating production
-  const activeSourceIds = new Set(
-    productions
-      .filter((p) => p.status === 'active' || p.status === 'activating')
-      .flatMap((p) => p.sources.map((s) => s.sourceId)),
-  )
-
-  // sourceId -> mixerInput for the same active/activating productions, so a
-  // clip source row can look up its live playback state (OL-20c).
-  const mixerInputBySource = new Map(
-    productions
-      .filter((p) => p.status === 'active' || p.status === 'activating')
-      .flatMap((p) => p.sources.map((s) => [s.sourceId, s.mixerInput] as const)),
-  )
-  const clipStates = useProductionStore((s) => s.clipStates)
-
-  /** `stored`: the address the source already has, which stays saveable as is. */
-  function validateAddress(address: string, streamType: StreamType, direction: SrtDirection, stored?: string): string | null {
-    if (!STREAM_TYPE_HAS_ADDRESS[streamType]) return null
-    // Listener and relay addresses are built here, not typed in.
-    if (isSrt(streamType) && direction !== 'caller') return null
-    if (!address.trim()) return 'Address is required'
-    if (streamType === 'html') {
-      try { const u = new URL(address); if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error() }
-      catch { return 'Must be a valid http:// or https:// URL' }
-    } else if (!isCallerAddress(address)) {
-      return "Enter the sender's host and port, e.g. srt://sender.example.com:9000?mode=caller"
-    } else {
-      // A stored address that is not sent again stays saveable as it is.
-      if (address.trim() === stored?.trim()) return null
-      return bareQueryKeyError(address) ?? rendezvousError(address, offer)
-    }
-    return null
-  }
 
   function resetAdd() {
     setNewName('')
@@ -311,15 +264,15 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
     if (newStreamType === 'clip') {
       const refErr = validateClipRef(newClipRef)
       if (refErr) { setAddAddressError(refErr); return }
-      await addSource({
+      const created = await addSource({
         name: newName.trim(),
         address: serializeClipRef(newClipRef),
         streamType: 'clip',
         status: 'inactive',
         color: '#27272a',
       })
-      resetAdd()
-      setAddOpen(false)
+      onCreated?.(created)
+      close()
       return
     }
     // HTML auth in New Source (studio#154 item 3): same "don't silently
@@ -337,7 +290,7 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
         return
       }
     }
-    const addrErr = validateAddress(newAddress, newStreamType, newDirection)
+    const addrErr = validateSourceAddress(newAddress, newStreamType, newDirection, offer)
     if (addrErr) { setAddAddressError(addrErr); return }
     const latency = validateLatency(newLatency)
     if (STREAM_TYPE_HAS_LATENCY[newStreamType] && !latency.ok) { setAddLatencyError(latency.message); return }
@@ -386,8 +339,280 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
         // Swallowed here by design — see comment above.
       }
     }
+    onCreated?.(created)
+    close()
+  }
+
+  function close() {
     resetAdd()
-    setAddOpen(false)
+    onClose()
+  }
+
+  return (
+    <Modal
+      open={open}
+      title="New Source"
+      onClose={close}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={close}>Cancel</Button>
+          <Button variant="active" onClick={() => { void handleAdd() }} disabled={!addReady}>Save</Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        {intro}
+        <div>
+          <label className={labelCls}>Name</label>
+          <input
+            type="text"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="Camera 4 — Closeup"
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label className={labelCls}>Stream Type</label>
+          <div className="grid grid-cols-2 gap-2">
+            {CREATABLE_STREAM_TYPES.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => {
+                  setNewStreamType(t)
+                  setNewAddress('')
+                  setNewClipRef({ ...emptyClipRef })
+                  setAddAddressError(null)
+                  setNewAudioTracks([{ stream: '0', label: '' }])
+                  setNewAudioStreamError(null)
+                  setNewAuthEnabled(false)
+                  setNewAuthHeaderName(DEFAULT_HEADER_NAME)
+                  setNewAuthHeaderValue('')
+                  setNewAuthError(null)
+                }}
+                className={`py-2 rounded text-sm border transition-colors ${
+                  newStreamType === t
+                    ? 'bg-[var(--color-accent)] border-[var(--color-accent)] text-white'
+                    : 'bg-[var(--color-surface-2)] border-[var(--color-border-strong)] text-[var(--color-text-muted)] hover:text-orange-500'
+                }`}
+              >
+                {STREAM_TYPE_LABELS[t]}
+              </button>
+            ))}
+          </div>
+        </div>
+        {isSrt(newStreamType) && (
+          <DirectionToggle
+            value={newDirection}
+            onChange={(d) => { setNewDirection(d); setAddAddressError(null) }}
+            listenerLabel={LISTENER_LABEL}
+            callerLabel={CALLER_LABEL}
+            relayLabel={offer.relays.length > 0 ? RELAY_LABEL : undefined}
+            listenerDisabled={!offer.listener}
+            note={offer.note}
+          />
+        )}
+        {newStreamType === 'clip' ? (
+          <ClipReferenceFields
+            value={newClipRef}
+            onChange={(ref) => { setNewClipRef(ref); setAddAddressError(null) }}
+            error={addAddressError}
+          />
+        ) : newIsListener ? (
+          <ListenerFields
+            mode={portMode}
+            manualPort={newManualPort}
+            onManualPort={setNewManualPort}
+            passphrase={newPassphrase}
+            onPassphrase={(v) => { setNewPassphrase(v); setAddAddressError(null) }}
+            passphraseError={addAddressError}
+          />
+        ) : newIsRelay ? (
+          <RelayFields
+            who="The sender"
+            passphrase={newPassphrase}
+            onPassphrase={(v) => { setNewPassphrase(v); setAddAddressError(null) }}
+            passphraseError={addAddressError}
+            relays={offer.relays}
+            showPicker={offer.relayPicker}
+            relay={newRelay}
+            onRelay={(relay) => { setNewRelay(relay); setAddSaveError(null) }}
+          />
+        ) : STREAM_TYPE_HAS_ADDRESS[newStreamType] && (
+          <div>
+            <label className={labelCls}>{isSrt(newStreamType) ? "Sender's address" : 'Address'}</label>
+            <input
+              type="text"
+              value={newAddress}
+              onChange={(e) => { setNewAddress(e.target.value); setAddAddressError(null) }}
+              placeholder={isSrt(newStreamType) ? 'srt://sender.example.com:9000?mode=caller' : 'https://example.com/overlay'}
+              className={inputCls}
+            />
+            {addAddressError && <p className="text-xs text-red-400 mt-1">{addAddressError}</p>}
+          </div>
+        )}
+        {newStreamType === 'html' && (
+          <div className="flex flex-col gap-2 rounded border border-[--color-border] bg-[--color-surface-2] p-3">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={newAuthEnabled}
+                onChange={(e) => { setNewAuthEnabled(e.target.checked); setNewAuthError(null) }}
+                className="accent-[var(--color-accent)]"
+              />
+              <span className="text-sm text-[--color-text-primary]">Interactive (Popup)</span>
+            </label>
+            <p className="text-xs text-[--color-text-muted]">
+              Store a scoped header credential (e.g. a bearer token) for this source now, rather
+              than in a separate Edit step. The interactive login popup is available once the
+              source exists — open Edit Source after creating it to use it.
+            </p>
+            {newAuthEnabled && (
+              <>
+                <div>
+                  <label className={labelCls}>Header name</label>
+                  <input
+                    type="text"
+                    value={newAuthHeaderName}
+                    placeholder={DEFAULT_HEADER_NAME}
+                    onChange={(e) => { setNewAuthHeaderName(e.target.value); setNewAuthError(null) }}
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>Credential value</label>
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={newAuthHeaderValue}
+                    placeholder="Bearer …"
+                    onChange={(e) => { setNewAuthHeaderValue(e.target.value); setNewAuthError(null) }}
+                    className={inputCls}
+                  />
+                  {newAuthHeaderValue && (
+                    <p className="text-xs text-[--color-text-muted] mt-1 font-mono">
+                      captured: {maskCredential(newAuthHeaderValue)}
+                    </p>
+                  )}
+                </div>
+                {newAuthError && <p className="text-xs text-red-400">{newAuthError}</p>}
+              </>
+            )}
+          </div>
+        )}
+        {STREAM_TYPE_HAS_LATENCY[newStreamType] && (
+          <div>
+            <label className={labelCls} htmlFor="new-latency">
+              Latency <span className="normal-case opacity-60">(ms, {LATENCY_MIN_MS}-{LATENCY_MAX_MS}, default {LATENCY_DEFAULT_MS})</span>
+            </label>
+            <input
+              id="new-latency"
+              type="number"
+              min={LATENCY_MIN_MS}
+              max={LATENCY_MAX_MS}
+              value={newLatency}
+              placeholder={String(LATENCY_DEFAULT_MS)}
+              onChange={(e) => { setNewLatency(e.target.value); setAddLatencyError(null) }}
+              className={inputCls}
+            />
+            {addLatencyError && <p className="text-xs text-red-400 mt-1">{addLatencyError}</p>}
+          </div>
+        )}
+        {supportsAudioStreamSelection(newStreamType) && (
+          <AudioTracksFields
+            idPrefix="new-audio-stream"
+            rows={newAudioTracks}
+            onChange={(rows) => { setNewAudioTracks(rows); setNewAudioStreamError(null) }}
+            streams={null}
+            error={newAudioStreamError}
+            hint={`Enter the 0-based audio stream index. Add a track for each stream that needs its own mixer strip. ${AUDIO_STREAMS_WHERE_HINT} Takes effect on the next production activation.`}
+          />
+        )}
+        {addSaveError && <p role="alert" className="text-xs text-red-400">{addSaveError}</p>}
+      </div>
+    </Modal>
+  )
+}
+
+export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
+  /** Open this source's edit dialog once it is loaded (`?edit=<id>`, studio#266). */
+  editId?: string | null
+  onEditOpened?: () => void
+} = {}) {
+  // Phone tier (<768px): read-only. Hide every state-mutating control (#105).
+  const isPhone = useIsPhone()
+  const { sources, isLoading, lastFetchedAt, removeSource, updateSource, updateSourceAuth, rotateSourceAuth, fetchAll } = useSourcesStore()
+  const productions = useProductionsStore((s) => s.productions)
+  const gateways = useGatewaysStore((s) => s.gateways)
+  const fetchGateways = useGatewaysStore((s) => s.fetchAll)
+  const { info } = useServerInfo()
+  const portMode = useListenerPortMode()
+  const offer = useSrtOffer()
+
+  useEffect(() => {
+    void fetchAll()
+    const id = setInterval(() => void fetchAll(), 15000)
+    return () => clearInterval(id)
+  }, [fetchAll])
+
+  // Gateway-fed sources: poll gateways so the "via <gateway>" chip, live uplink
+  // stats and offline banner stay fresh (open-live #263, read-only Phase 1).
+  useEffect(() => {
+    void fetchGateways()
+    const id = setInterval(() => void fetchGateways(), 5000)
+    return () => clearInterval(id)
+  }, [fetchGateways])
+
+  // source id -> { gateway, input } for gateway-owned sources.
+  const gatewayBySource = indexGatewaysBySource(gateways)
+  const [addOpen, setAddOpen] = useState(false)
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
+  /** The live source whose read-only Audio streams view is open (studio#290). */
+  const [streamsSourceId, setStreamsSourceId] = useState<string | null>(null)
+  const [editTarget, setEditTarget] = useState<EditState | null>(null)
+  const pendingSecrets = usePendingSecretsStore((s) => s.items)
+  const dismissPendingSecret = usePendingSecretsStore((s) => s.dismiss)
+  // server-info `srt` follows Strom (capabilities, relays, ports): read it
+  // again whenever a New or Edit dialog opens, so the choices are current.
+  const editOpenId = editTarget?.id ?? null
+  // (New Source does the same in NewSourceDialog.)
+  useEffect(() => {
+    if (editOpenId !== null) void refreshServerInfo()
+  }, [editOpenId])
+  const [editAddressError, setEditAddressError] = useState<string | null>(null)
+  // Latency range errors (studio#242) and a failed Edit Source PATCH, shown
+  // inline so the dialog stays open instead of a generic "Validation error".
+  const [editLatencyError, setEditLatencyError] = useState<string | null>(null)
+  const [editSaveError, setEditSaveError] = useState<string | null>(null)
+  // An invalid audio track list in Edit Source (studio#286), shown under the list.
+  const [editAudioError, setEditAudioError] = useState<string | null>(null)
+  // Audio-stream discovery for the open MPEG-TS/SRT edit dialog (ADR-006, OL-45).
+  // `null` = loading; `'error'` = request failed (treated like unavailable).
+  const [audioStreams, setAudioStreams] = useState<AudioStreamsResponse | 'error' | null>(null)
+  // HTML-auth (studio#129) inline error + in-flight guard for the popup/save flow.
+  const [authError, setAuthError] = useState<string | null>(null)
+  const [authBusy, setAuthBusy] = useState(false)
+
+  // Source IDs currently assigned to an active or activating production
+  const activeSourceIds = new Set(
+    productions
+      .filter((p) => p.status === 'active' || p.status === 'activating')
+      .flatMap((p) => p.sources.map((s) => s.sourceId)),
+  )
+
+  // sourceId -> mixerInput for the same active/activating productions, so a
+  // clip source row can look up its live playback state (OL-20c).
+  const mixerInputBySource = new Map(
+    productions
+      .filter((p) => p.status === 'active' || p.status === 'activating')
+      .flatMap((p) => p.sources.map((s) => [s.sourceId, s.mixerInput] as const)),
+  )
+  const clipStates = useProductionStore((s) => s.clipStates)
+
+  /** `stored`: the address the source already has, which stays saveable as is. */
+  function validateAddress(address: string, streamType: StreamType, direction: SrtDirection, stored?: string): string | null {
+    return validateSourceAddress(address, streamType, direction, offer, stored)
   }
 
   function openEdit(src: { id: string; name: string; address?: string; latency?: number; audioStreamIndex?: number; audioTracks?: number[]; audioTrackLabels?: string[]; streamType: StreamType; auth?: HtmlSourceAuth; connect?: SrtConnect }) {
@@ -1089,188 +1314,7 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
         </Modal>
       )}
 
-      <Modal
-        open={addOpen}
-        title="New Source"
-        onClose={() => { resetAdd(); setAddOpen(false) }}
-        footer={
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => { resetAdd(); setAddOpen(false) }}>Cancel</Button>
-            <Button variant="active" onClick={() => { void handleAdd() }} disabled={!addReady}>Save</Button>
-          </div>
-        }
-      >
-        <div className="flex flex-col gap-3">
-          <div>
-            <label className={labelCls}>Name</label>
-            <input
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Camera 4 — Closeup"
-              className={inputCls}
-            />
-          </div>
-          <div>
-            <label className={labelCls}>Stream Type</label>
-            <div className="grid grid-cols-2 gap-2">
-              {CREATABLE_STREAM_TYPES.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => {
-                    setNewStreamType(t)
-                    setNewAddress('')
-                    setNewClipRef({ ...emptyClipRef })
-                    setAddAddressError(null)
-                    setNewAudioTracks([{ stream: '0', label: '' }])
-                    setNewAudioStreamError(null)
-                    setNewAuthEnabled(false)
-                    setNewAuthHeaderName(DEFAULT_HEADER_NAME)
-                    setNewAuthHeaderValue('')
-                    setNewAuthError(null)
-                  }}
-                  className={`py-2 rounded text-sm border transition-colors ${
-                    newStreamType === t
-                      ? 'bg-[var(--color-accent)] border-[var(--color-accent)] text-white'
-                      : 'bg-[var(--color-surface-2)] border-[var(--color-border-strong)] text-[var(--color-text-muted)] hover:text-orange-500'
-                  }`}
-                >
-                  {STREAM_TYPE_LABELS[t]}
-                </button>
-              ))}
-            </div>
-          </div>
-          {isSrt(newStreamType) && (
-            <DirectionToggle
-              value={newDirection}
-              onChange={(d) => { setNewDirection(d); setAddAddressError(null) }}
-              listenerLabel={LISTENER_LABEL}
-              callerLabel={CALLER_LABEL}
-              relayLabel={offer.relays.length > 0 ? RELAY_LABEL : undefined}
-              listenerDisabled={!offer.listener}
-              note={offer.note}
-            />
-          )}
-          {newStreamType === 'clip' ? (
-            <ClipReferenceFields
-              value={newClipRef}
-              onChange={(ref) => { setNewClipRef(ref); setAddAddressError(null) }}
-              error={addAddressError}
-            />
-          ) : newIsListener ? (
-            <ListenerFields
-              mode={portMode}
-              manualPort={newManualPort}
-              onManualPort={setNewManualPort}
-              passphrase={newPassphrase}
-              onPassphrase={(v) => { setNewPassphrase(v); setAddAddressError(null) }}
-              passphraseError={addAddressError}
-            />
-          ) : newIsRelay ? (
-            <RelayFields
-              who="The sender"
-              passphrase={newPassphrase}
-              onPassphrase={(v) => { setNewPassphrase(v); setAddAddressError(null) }}
-              passphraseError={addAddressError}
-              relays={offer.relays}
-              showPicker={offer.relayPicker}
-              relay={newRelay}
-              onRelay={(relay) => { setNewRelay(relay); setAddSaveError(null) }}
-            />
-          ) : STREAM_TYPE_HAS_ADDRESS[newStreamType] && (
-            <div>
-              <label className={labelCls}>{isSrt(newStreamType) ? "Sender's address" : 'Address'}</label>
-              <input
-                type="text"
-                value={newAddress}
-                onChange={(e) => { setNewAddress(e.target.value); setAddAddressError(null) }}
-                placeholder={isSrt(newStreamType) ? 'srt://sender.example.com:9000?mode=caller' : 'https://example.com/overlay'}
-                className={inputCls}
-              />
-              {addAddressError && <p className="text-xs text-red-400 mt-1">{addAddressError}</p>}
-            </div>
-          )}
-          {newStreamType === 'html' && (
-            <div className="flex flex-col gap-2 rounded border border-[--color-border] bg-[--color-surface-2] p-3">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={newAuthEnabled}
-                  onChange={(e) => { setNewAuthEnabled(e.target.checked); setNewAuthError(null) }}
-                  className="accent-[var(--color-accent)]"
-                />
-                <span className="text-sm text-[--color-text-primary]">Interactive (Popup)</span>
-              </label>
-              <p className="text-xs text-[--color-text-muted]">
-                Store a scoped header credential (e.g. a bearer token) for this source now, rather
-                than in a separate Edit step. The interactive login popup is available once the
-                source exists — open Edit Source after creating it to use it.
-              </p>
-              {newAuthEnabled && (
-                <>
-                  <div>
-                    <label className={labelCls}>Header name</label>
-                    <input
-                      type="text"
-                      value={newAuthHeaderName}
-                      placeholder={DEFAULT_HEADER_NAME}
-                      onChange={(e) => { setNewAuthHeaderName(e.target.value); setNewAuthError(null) }}
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Credential value</label>
-                    <input
-                      type="password"
-                      autoComplete="off"
-                      value={newAuthHeaderValue}
-                      placeholder="Bearer …"
-                      onChange={(e) => { setNewAuthHeaderValue(e.target.value); setNewAuthError(null) }}
-                      className={inputCls}
-                    />
-                    {newAuthHeaderValue && (
-                      <p className="text-xs text-[--color-text-muted] mt-1 font-mono">
-                        captured: {maskCredential(newAuthHeaderValue)}
-                      </p>
-                    )}
-                  </div>
-                  {newAuthError && <p className="text-xs text-red-400">{newAuthError}</p>}
-                </>
-              )}
-            </div>
-          )}
-          {STREAM_TYPE_HAS_LATENCY[newStreamType] && (
-            <div>
-              <label className={labelCls} htmlFor="new-latency">
-                Latency <span className="normal-case opacity-60">(ms, {LATENCY_MIN_MS}-{LATENCY_MAX_MS}, default {LATENCY_DEFAULT_MS})</span>
-              </label>
-              <input
-                id="new-latency"
-                type="number"
-                min={LATENCY_MIN_MS}
-                max={LATENCY_MAX_MS}
-                value={newLatency}
-                placeholder={String(LATENCY_DEFAULT_MS)}
-                onChange={(e) => { setNewLatency(e.target.value); setAddLatencyError(null) }}
-                className={inputCls}
-              />
-              {addLatencyError && <p className="text-xs text-red-400 mt-1">{addLatencyError}</p>}
-            </div>
-          )}
-          {supportsAudioStreamSelection(newStreamType) && (
-            <AudioTracksFields
-              idPrefix="new-audio-stream"
-              rows={newAudioTracks}
-              onChange={(rows) => { setNewAudioTracks(rows); setNewAudioStreamError(null) }}
-              streams={null}
-              error={newAudioStreamError}
-              hint={`Enter the 0-based audio stream index. Add a track for each stream that needs its own mixer strip. ${AUDIO_STREAMS_WHERE_HINT} Takes effect on the next production activation.`}
-            />
-          )}
-          {addSaveError && <p role="alert" className="text-xs text-red-400">{addSaveError}</p>}
-        </div>
-      </Modal>
+      <NewSourceDialog open={addOpen} onClose={() => setAddOpen(false)} />
     </div>
   )
 }

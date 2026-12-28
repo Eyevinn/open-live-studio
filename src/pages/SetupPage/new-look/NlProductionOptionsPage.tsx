@@ -12,6 +12,7 @@ import {
   guestSlotsAvailable, isGuestSlotAssignment, useNewProduction, useProductionOptions,
 } from '../ProductionsPanel'
 import { NlPropertyFields } from './NlPropertyFields'
+import { NewOutputAction, NewSourceAction, newOutputConflict, newOutputSlot, newSourceSlot } from './NlCreateFromOptions'
 import { OPTIONS_SECTIONS, SECTION_PROPERTIES, type OptionsSectionId } from './productionOptionsSections'
 import { UnsavedChangesDialog, useUnsavedChangesGuard } from './UnsavedChanges'
 import { NlReadyCheck } from './NlReadyCheck'
@@ -159,6 +160,22 @@ export function NlProductionOptionsPage({ production, onClose, initialSection = 
     }
   }
 
+  // "+ New source" / "+ New output" (#329): the created item goes in the first
+  // empty row, or a new one, with the same writes as picking it there.
+  async function addNewSource(source: { id: string }) {
+    const i = newSourceSlot(o.assignments, o.slotCount, MAX_INPUTS - o.guestSlotCount)
+    if (i === null) throw new Error('All inputs are in use.')
+    if (i === o.slotCount) o.setSlotCount((c) => c + 1)
+    await o.handleChange(i, source.id)
+  }
+  async function addNewOutput(output: { id: string }) {
+    const i = newOutputSlot(o.outputList, MAX_OUTPUTS)
+    if (i === null) throw new Error('The production has the most outputs it can have.')
+    const conflict = newOutputConflict(o.outputList, i, output.id)
+    if (conflict) throw new Error(conflict)
+    await o.handleOutputChange(i, output.id)
+  }
+
   const ro = o.isActive
   const readyItems = useReadyCheck(production)
   const slotAssignments = production.sources.filter((s) => !isGuestSlotAssignment(s))
@@ -207,9 +224,12 @@ export function NlProductionOptionsPage({ production, onClose, initialSection = 
                   )
                 })}
                 <MinInputsNote id={o.minInputsNoteId} slotCount={o.slotCount} />
-                {o.slotCount < MAX_INPUTS - o.guestSlotCount && (
-                  <div><NlButton size="sm" onClick={() => o.setSlotCount((c) => c + 1)}>Add input</NlButton></div>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {o.slotCount < MAX_INPUTS - o.guestSlotCount && (
+                    <NlButton size="sm" onClick={() => o.setSlotCount((c) => c + 1)}>Add existing source</NlButton>
+                  )}
+                  <NewSourceAction productionName={production.name} full={newSourceSlot(o.assignments, o.slotCount, MAX_INPUTS - o.guestSlotCount) === null} onCreated={addNewSource} />
+                </div>
               </>
             )}
           </div>
@@ -258,9 +278,12 @@ export function NlProductionOptionsPage({ production, onClose, initialSection = 
             {o.outputList.map((id, i) => (
               <OutputSlotRow key={i} value={id} slotIndex={i} usedIds={o.outputList} canRemove onChange={(newId) => o.handleOutputChange(i, newId)} onRemove={() => void o.handleOutputRemove(i)} />
             ))}
-            {o.outputList.length < MAX_OUTPUTS && (
-              <div><NlButton size="sm" onClick={() => o.setOutputList((prev) => [...prev, ''])}>Add output</NlButton></div>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {o.outputList.length < MAX_OUTPUTS && (
+                <NlButton size="sm" onClick={() => o.setOutputList((prev) => [...prev, ''])}>Add existing output</NlButton>
+              )}
+              <NewOutputAction productionName={production.name} full={newOutputSlot(o.outputList, MAX_OUTPUTS) === null} onCreated={addNewOutput} />
+            </div>
           </div>
         )
       default:
@@ -332,6 +355,23 @@ export function NlNewProductionPage({ onClose, onCreated }: NewPageProps) {
     }
   }
 
+  // "+ New source" / "+ New output" (#329): as for an existing production, but
+  // only in the form; Create writes them with everything else.
+  function addNewSource(source: { id: string }) {
+    const i = newSourceSlot(n.assignments, n.slotCount, MAX_INPUTS - n.guestSlotCount)
+    if (i === null) throw new Error('All inputs are in use.')
+    if (i === n.slotCount) n.setSlotCount((c) => c + 1)
+    n.setAssignment(i, source.id)
+  }
+  function addNewOutput(output: { id: string }) {
+    const i = newOutputSlot(n.outputList, MAX_OUTPUTS)
+    if (i === null) throw new Error('The production has the most outputs it can have.')
+    const conflict = newOutputConflict(n.outputList, i, output.id)
+    if (conflict) throw new Error(conflict)
+    if (i === n.outputList.length) n.addOutput()
+    n.setOutput(i, output.id)
+  }
+
   function body() {
     switch (section) {
       case 'general':
@@ -342,15 +382,25 @@ export function NlNewProductionPage({ onClose, onCreated }: NewPageProps) {
           </div>
         )
       case 'sources':
-        return n.sources.length === 0 ? <Muted>No sources available.</Muted> : (
+        return n.sources.length === 0 ? (
+          <div className="flex flex-col gap-3">
+            <Muted>No sources available.</Muted>
+            <div className="flex flex-wrap items-center gap-2">
+              <NewSourceAction productionName={n.name} onCreated={addNewSource} />
+            </div>
+          </div>
+        ) : (
           <div className="flex flex-col gap-3">
             {Array.from({ length: n.slotCount }, (_, i) => (
               <SlotRow key={i} index={i} currentSourceId={n.assignments[mixerInput(i)] ?? ''} excludeIds={n.guestSlotSources} canRemove={n.slotCount > MIN_INPUTS} removeDisabledReasonId={n.minInputsNoteId} onChange={(id) => n.setAssignment(i, id)} onRemove={() => n.removeSlot(i)} />
             ))}
             <MinInputsNote id={n.minInputsNoteId} slotCount={n.slotCount} />
-            {n.slotCount < MAX_INPUTS - n.guestSlotCount && (
-              <div><NlButton size="sm" onClick={() => n.setSlotCount((c) => c + 1)}>Add input</NlButton></div>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {n.slotCount < MAX_INPUTS - n.guestSlotCount && (
+                <NlButton size="sm" onClick={() => n.setSlotCount((c) => c + 1)}>Add existing source</NlButton>
+              )}
+              <NewSourceAction productionName={n.name} full={newSourceSlot(n.assignments, n.slotCount, MAX_INPUTS - n.guestSlotCount) === null} onCreated={addNewSource} />
+            </div>
           </div>
         )
       case 'guests':
@@ -379,7 +429,10 @@ export function NlNewProductionPage({ onClose, onCreated }: NewPageProps) {
             {n.outputList.map((id, i) => (
               <OutputSlotRow key={i} value={id} slotIndex={i} usedIds={n.outputList} canRemove onChange={(newId) => n.setOutput(i, newId)} onRemove={() => n.removeOutput(i)} />
             ))}
-            <div><NlButton size="sm" onClick={n.addOutput}>Add output</NlButton></div>
+            <div className="flex flex-wrap items-center gap-2">
+              <NlButton size="sm" onClick={n.addOutput}>Add existing output</NlButton>
+              <NewOutputAction productionName={n.name} full={newOutputSlot(n.outputList, MAX_OUTPUTS) === null} onCreated={addNewOutput} />
+            </div>
           </div>
         )
       default:
