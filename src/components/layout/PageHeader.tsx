@@ -1,5 +1,6 @@
 import { cn } from '@/lib/cn'
 import type { ReactNode } from 'react'
+import { LookToggle } from '@/components/look/LookToggle'
 
 interface PageHeaderProps {
   title: ReactNode
@@ -27,6 +28,8 @@ export function PageHeader({ title, subtitle, center, actions, className }: Page
       </div>
       {center && <div className="flex items-center gap-6">{center}</div>}
       {actions && <div className="flex items-center gap-3 shrink-0">{actions}</div>}
+      {/* Renders nothing until OL-118 (#321) shows the button. */}
+      <LookToggle />
     </div>
   )
 }
