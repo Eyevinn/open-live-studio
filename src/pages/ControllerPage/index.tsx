@@ -23,6 +23,11 @@ import { IdleWarningBanner } from './IdleWarningBanner'
 import { FlowErrorBanner } from './FlowErrorBanner'
 import { NlMultiviewerPanel, NlPgmPanel } from './new-look/MonitorPanels'
 import { ByLook } from '@/components/look/ByLook'
+import { useLook } from '@/store/look.store'
+import { ProductionWorkspace } from './new-look/ProductionWorkspace'
+import { LayoutControls } from './new-look/LayoutControls'
+import { useNewLookLayout } from './new-look/useNewLookLayout'
+import type { SplitArea } from './new-look/SplitGroup'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { Tooltip } from '@/components/ui/Tooltip'
@@ -550,7 +555,16 @@ export function ControllerPage() {
   }, [fetchProductions, fetchSources, fetchGraphics, fetchOutputs])
 
   const [searchParams] = useSearchParams()
-  const [panels, setPanels] = useState<Panels>(loadPanels)
+  // Classic keeps its own saved panels (`ol-studio-panels`); the new look has
+  // its panels, sizes and lock under a separate key (OL-108a, #325), so
+  // neither look changes the other's layout.
+  const isNewLook = useLook() === 'new'
+  const newLookLayout = useNewLookLayout()
+  const [classicPanels, setClassicPanels] = useState<Panels>(loadPanels)
+  const panels: Panels = isNewLook ? newLookLayout.layout.panels : classicPanels
+  // Resizable panels on desktop only. Tablets keep the stacked layout without
+  // dividers, and phones the read-only ADR-001 view, in both looks.
+  const resizable = isNewLook && !isTablet && !isPhone
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isPgmFullscreen, setIsPgmFullscreen] = useState(false)
   const [controllerOptions, setControllerOptions] = useState<ControllerOptions>(loadControllerOptions)
@@ -572,7 +586,11 @@ export function ControllerPage() {
   const pgmPreviewRef = useRef<PgmPreviewHandle>(null)
 
   const togglePanel = (key: keyof Panels) => {
-    setPanels(prev => {
+    if (isNewLook) {
+      newLookLayout.togglePanel(key)
+      return
+    }
+    setClassicPanels(prev => {
       const next = { ...prev, [key]: !prev[key] }
       savePanels(next)
       return next
@@ -868,6 +886,280 @@ export function ControllerPage() {
 
   const showBottomRow = panels.controller || panels.audio || (panels.pip && numPips > 0) || panels.fx || panels.clip || panels.guests
 
+  // Panel content shared by both looks' layouts (Classic's fixed row and the
+  // new look's resizable one, OL-108a #325), so the panels are the same in both.
+  const multiviewerPanel = (
+    <ByLook
+      newLook={
+        <NlMultiviewerPanel
+          panelRef={multiviewerRef}
+          multiviewerUrl={whepEndpoint}
+          channels={pgmChannels}
+          selectedUrl={selectedMvUrl}
+          onSelectUrl={setSelectedMvUrl}
+          isFullscreen={isFullscreen}
+          onFullscreen={handleFullscreen}
+          onPopOut={activeProductionId ? () => { window.open(`/pane/multiviewer?production=${activeProductionId}`, '_blank', 'noopener') } : undefined}
+          onHide={() => togglePanel('multiviewer')}
+          onSetOvl={handleSetOvl}
+        />
+      }
+      classic={
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-1.5" ref={multiviewerRef}>
+          <div className="flex-none">
+            <SectionLabel
+              icon={<MultiviewerIcon />}
+              tooltip="Shows all camera sources in a grid. Use the audio track selector to switch between PGM, monitor, and AUX mixes. Click the speaker to toggle monitor audio. Pop out into a separate window for a dedicated confidence monitor. The position of the multiviewer relative to PGM can be swapped in the production config."
+              onPopOut={activeProductionId ? () => { window.open(`/pane/multiviewer?production=${activeProductionId}`, '_blank', 'noopener') } : undefined}
+              onHide={() => togglePanel('multiviewer')}
+              actions={
+                <>
+                  {pgmChannels.length > 1 && pgmChannels.map((ch) => {
+                    const active = ch.url === (selectedMvUrl ?? pgmChannels[0]?.url)
+                    return (
+                      <button
+                        key={ch.url}
+                        type="button"
+                        onClick={() => setSelectedMvUrl(ch.url)}
+                        className={cn('text-[9px] font-bold uppercase tracking-widest cursor-pointer transition-colors px-1', active ? 'text-orange-500' : 'hover:text-[--color-text-primary]')}
+                      >
+                        {ch.label}
+                      </button>
+                    )
+                  })}
+                  {mvAudioTrackCount > 1 && (
+                    <select
+                      value={mvAudioTrack}
+                      onChange={(e) => setMvAudioTrack(parseInt(e.target.value, 10))}
+                      className="text-[9px] font-bold uppercase tracking-widest cursor-pointer bg-zinc-900 border border-zinc-700 text-zinc-400 px-1 py-0.5 focus:outline-none focus:border-orange-500"
+                    >
+                      {Array.from({ length: mvAudioTrackCount }, (_, i) =>
+                        i === 0 ? 'PGM' : i === 1 ? 'MON' : `AUX${i - 1}`
+                      ).map((label, i) => (
+                        <option key={i} value={i}>{label}</option>
+                      ))}
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !mvAudioOn
+                      setMvAudioOn(next)
+                      programPreviewRef.current?.setVideoMuted(!next || mvAudioTrackCount > 1)
+                    }}
+                    title={mvAudioOn ? 'Mute monitor' : 'Unmute monitor'}
+                    className={cn('cursor-pointer transition-colors', mvAudioOn ? 'text-orange-500' : 'text-[--color-text-muted] hover:text-[--color-text-primary]')}
+                  >
+                    {mvAudioOn ? <MuteIcon /> : <MutedIcon />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleFullscreen}
+                    title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                    className="cursor-pointer hover:text-[--color-text-primary] transition-colors"
+                  >
+                    {isFullscreen ? <ExitFullscreenIcon /> : <FullscreenIcon />}
+                  </button>
+                </>
+              }
+            >
+              Multiviewer
+            </SectionLabel>
+          </div>
+          <div className="flex-1 min-h-0 flex items-center justify-center">
+            <ProgramPreview
+              ref={programPreviewRef}
+              audioOn={mvAudioOn}
+              onAudioOnChange={setMvAudioOn}
+              audioTrack={mvAudioTrack}
+              onAudioTrackChange={setMvAudioTrack}
+            />
+          </div>
+        </div>
+      }
+    />
+  )
+  const pgmPanel = (
+    <ByLook
+      newLook={
+        <NlPgmPanel
+          panelRef={pgmRef}
+          channels={pgmChannels}
+          selectedUrl={selectedPgmUrl}
+          onSelectUrl={setSelectedPgmUrl}
+          isFullscreen={isPgmFullscreen}
+          onFullscreen={handlePgmFullscreen}
+          onPopOut={activeProductionId ? () => { window.open(`/pane/pgm?production=${activeProductionId}`, '_blank', 'noopener') } : undefined}
+          onHide={() => togglePanel('pgm')}
+        />
+      }
+      classic={
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-1.5" ref={pgmRef}>
+          <div className="flex-none">
+            <SectionLabel
+              icon={<MonitorIcon />}
+              tooltip="Live programme output — exactly what is going to air. Use the audio track selector to monitor PGM, monitor bus, or AUX. Pop out into a separate window for a dedicated programme monitor."
+              onPopOut={activeProductionId ? () => { window.open(`/pane/pgm?production=${activeProductionId}`, '_blank', 'noopener') } : undefined}
+              onHide={() => togglePanel('pgm')}
+              actions={
+                <>
+                  {pgmChannels.length > 1 && pgmChannels.map((ch) => {
+                    const active = ch.url === (selectedPgmUrl ?? pgmChannels[0]?.url)
+                    return (
+                      <button
+                        key={ch.url}
+                        type="button"
+                        onClick={() => setSelectedPgmUrl(ch.url)}
+                        className={cn('text-[9px] font-bold uppercase tracking-widest cursor-pointer transition-colors px-1', active ? 'text-orange-500' : 'hover:text-[--color-text-primary]')}
+                      >
+                        {ch.label}
+                      </button>
+                    )
+                  })}
+                  {pgmAudioTrackCount > 1 && (
+                    <select
+                      value={pgmAudioTrack}
+                      onChange={(e) => setPgmAudioTrack(parseInt(e.target.value, 10))}
+                      className="text-[9px] font-bold uppercase tracking-widest cursor-pointer bg-zinc-900 border border-zinc-700 text-zinc-400 px-1 py-0.5 focus:outline-none focus:border-orange-500"
+                    >
+                      {Array.from({ length: pgmAudioTrackCount }, (_, i) =>
+                        i === 0 ? 'PGM' : i === 1 ? 'MON' : `AUX${i - 1}`
+                      ).map((label, i) => (
+                        <option key={i} value={i}>{label}</option>
+                      ))}
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !pgmAudioOn
+                      setPgmAudioOn(next)
+                      pgmPreviewRef.current?.setVideoMuted(!next || pgmAudioTrackCount > 1)
+                    }}
+                    title={pgmAudioOn ? 'Mute monitor' : 'Unmute monitor'}
+                    className={cn('cursor-pointer transition-colors', pgmAudioOn ? 'text-orange-500' : 'text-[--color-text-muted] hover:text-[--color-text-primary]')}
+                  >
+                    {pgmAudioOn ? <MuteIcon /> : <MutedIcon />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePgmFullscreen}
+                    title={isPgmFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                    className="cursor-pointer hover:text-[--color-text-primary] transition-colors"
+                  >
+                    {isPgmFullscreen ? <ExitFullscreenIcon /> : <FullscreenIcon />}
+                  </button>
+                </>
+              }
+            >
+              PGM
+            </SectionLabel>
+          </div>
+          <div className="flex-1 min-h-0 flex items-center justify-center">
+            <PgmPreview
+              ref={pgmPreviewRef}
+              channels={pgmChannels}
+              selectedUrl={selectedPgmUrl}
+              onSelectUrl={setSelectedPgmUrl}
+              audioOn={pgmAudioOn}
+              onAudioOnChange={setPgmAudioOn}
+              audioTrack={pgmAudioTrack}
+              onAudioTrackChange={setPgmAudioTrack}
+              onAudioTrackCount={setPgmAudioTrackCount}
+            />
+          </div>
+        </div>
+      }
+    />
+  )
+  const controllerContent = (
+    <>
+      <SectionLabel icon={<ControllerIcon />} tooltip="Vision mixer controls. Click a source to set it on preview, then press Cut or Auto to take it to programme. Toggle FTB to fade to black. Use DSK to layer graphics over programme. Press the gear icon to set transition types and source timing offsets." onPopOut={activeProductionId ? () => { window.open(`/pane/controller?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('controller')} actions={
+        <>
+          <button type="button" onClick={() => setHelpOpen(true)} title="Shortcuts cheat sheet (press ?)" className="cursor-pointer hover:text-[--color-text-primary] transition-colors text-sm font-bold leading-none">?</button>
+          <button type="button" onClick={() => setShortcutsOpen(true)} title="Keyboard shortcuts" className="cursor-pointer hover:text-[--color-text-primary] transition-colors"><KeyboardIcon /></button>
+          <button type="button" onClick={() => setControllerOptionsOpen(true)} title="Controller options" className="cursor-pointer hover:text-[--color-text-primary] transition-colors"><GearIcon /></button>
+        </>
+      }>Controller</SectionLabel>
+      <div className="flex flex-col flex-1 gap-2 overflow-y-auto min-h-0">
+        <TransitionPanel onCut={handleCut} onAuto={handleAuto} onFtb={handleFtb} onSelectPvw={handleSelectPvw} onSetOvl={handleSetOvl} onSelectPvwPip={handleSelectPvwPip} pips={pips} pgmPip={pgmPip} pvwPip={pvwPip} className="flex-1" visibleTransitions={controllerOptions.visibleTransitions} mutedMixerInputs={mutedGuestMixerInputs} droppedMixerInputs={droppedGuestMixerInputs} droppedPipIdxs={droppedGuestPipIdxs} />
+        <DskPanel onToggle={handleDskToggle} />
+        {MACROS_ENABLED && activeProductionId && (
+          <MacroBar productionId={activeProductionId!} onExec={handleMacroExec} />
+        )}
+      </div>
+    </>
+  )
+  const fxContent = (
+    <>
+      <SectionLabel icon={<LooksIcon />} tooltip="Per-source GPU shader effects. Select a source tab, then pick an effect type and adjust its parameters. Changes apply live to the programme output. Requires a GPU node — a note is shown if unavailable." onHide={() => togglePanel('fx')}>Looks</SectionLabel>
+      <div className="border border-zinc-800 overflow-y-auto flex-1 min-h-0" style={{ background: '#0d0d0d' }}>
+        <LooksPanel
+          sources={sortedSources.map((s) => {
+            const src = sources.find((src) => src.id === s.sourceId)
+            return { mixerInput: s.mixerInput, name: src?.name ?? s.mixerInput }
+          })}
+          send={send}
+        />
+      </div>
+    </>
+  )
+  const clipContent = (
+    <>
+      <SectionLabel icon={<ClipIcon />} tooltip="Clip bin. Pick a clip for each slot and Cue to preload it (preview-ready, does not go to air), then Play, Pause, Stop, or scrub. Live state and playhead come from the server. Take a cued clip to programme with the vision-mixer controls." onHide={() => togglePanel('clip')}>Clips</SectionLabel>
+      <div className="border border-zinc-800 overflow-y-auto flex-1 min-h-0 p-1.5" style={{ background: '#0d0d0d' }}>
+        <ClipPanel clips={clipSources} library={clipLibrary} send={send} />
+      </div>
+    </>
+  )
+  const guestsContent = activeProduction ? (
+    <>
+      <SectionLabel icon={<GuestsIcon />} tooltip="Guest calling. Invite a guest into a reserved slot (configured in Production Options → Guest Slots) and share the guest-page link. Joined guests appear here and in the vision-mixer tiles — take them to air with the vision-mixer controls. A muted-mic badge shows when a guest has muted, emphasized while they're on PVW/PGM. Switch a guest's return-feed mode between full program (PGM) and mix-minus (PGM-N1, program without the guest's own audio). When a guest has an intercom line, click Talkback to open operator talkback: hold Talk to speak to that guest (Latch keeps it on, one guest at a time), Listen plays their line. Pick the talkback mic above the slots." onHide={() => togglePanel('guests')}>Guests</SectionLabel>
+      <div className="border border-zinc-800 overflow-y-auto flex-1 min-h-0 p-1.5" style={{ background: '#0d0d0d' }}>
+        <GuestPanel production={activeProduction} send={send} />
+      </div>
+    </>
+  ) : null
+  const pipContent = (
+    <>
+      <SectionLabel icon={<PipIcon />} tooltip="Picture-in-Picture editor. Select a PiP slot, then drag zones on the canvas to position them. Assign sources to zones by clicking the source chips. Use Crop / Zoom to pan and zoom individual sources within a zone. Set a border colour and width per zone. Click Take to bring the PiP to programme." onPopOut={activeProductionId ? () => { window.open(`/pane/pip?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('pip')}>PiP Editor</SectionLabel>
+      <PipPanel onApply={handleApplyPip} className="flex-1 overflow-y-auto min-h-0" />
+    </>
+  )
+  const audioContent = (
+    <>
+      <SectionLabel icon={<AudioIcon />} tooltip="Audio mixer. Drag faders or click the level to adjust channel volume. Toggle On/Off to mute a channel. Use AUX sends to route audio to commentary or recording feeds. Group channels together to control them as one. Adjust the monitor level with the master fader. Press the gear icon to set AFV ramp times." onPopOut={activeProductionId ? () => { window.open(`/pane/audio?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('audio')} actions={
+        <button type="button" onClick={() => setAudioOptionsOpen(true)} title="Audio options" className="cursor-pointer hover:text-[--color-text-primary] transition-colors"><GearIcon /></button>
+      }>Audio</SectionLabel>
+      <AudioPanel
+        send={send}
+        numAuxBuses={activeProduction?.values?.num_aux_buses !== undefined ? parseInt(String(activeProduction.values.num_aux_buses), 10) : 2}
+        numGroups={activeProduction?.values?.num_groups !== undefined ? parseInt(String(activeProduction.values.num_groups), 10) : 2}
+        showEbuMain={activeProduction?.values?.ebu_main === true}
+        faderHeight={isTablet ? 160 : undefined}
+        auxBusPre={activeProduction?.values ? Object.fromEntries(
+          Array.from({ length: activeProduction.values.num_aux_buses !== undefined ? parseInt(String(activeProduction.values.num_aux_buses), 10) : 2 }, (_, i) => i + 1)
+            .map((bus) => [bus, activeProduction.values![`aux${bus}_pre`] !== false])
+        ) : undefined}
+      />
+    </>
+  )
+
+  // New-look resizable layout (desktop): the same panel content, in resizable areas.
+  const nlColumn = (content: ReactNode) => <div className="flex flex-col gap-2 flex-1 min-w-0 h-full px-1">{content}</div>
+  const videoAreas: SplitArea[] = [
+    ...(panels.multiviewer ? [{ id: 'multiviewer', label: 'Multiviewer', node: multiviewerPanel } as const] : []),
+    ...(panels.pgm ? [{ id: 'pgm', label: 'PGM', node: pgmPanel } as const] : []),
+  ]
+  const bottomAreas: SplitArea[] = [
+    ...(panels.controller ? [{ id: 'controller', label: 'Controller', node: nlColumn(controllerContent) } as const] : []),
+    ...(panels.fx ? [{ id: 'fx', label: 'Looks', node: nlColumn(fxContent) } as const] : []),
+    ...(panels.clip ? [{ id: 'clip', label: 'Clips', node: nlColumn(clipContent) } as const] : []),
+    ...(panels.guests && guestsContent ? [{ id: 'guests', label: 'Guests', node: nlColumn(guestsContent) } as const] : []),
+    ...(panels.pip && numPips > 0 && activeProduction?.status === 'active' ? [{ id: 'pip', label: 'PiP Editor', node: nlColumn(pipContent) } as const] : []),
+    ...(panels.audio ? [{ id: 'audio', label: 'Audio', node: nlColumn(audioContent) } as const] : []),
+  ]
+
   return (
     <>
     <div className="flex flex-col flex-1 min-h-0" style={{ background: '#000000' }}>
@@ -889,6 +1181,13 @@ export function ControllerPage() {
                 <Icon />
               </button>
             ))}
+            {resizable && (
+              <LayoutControls
+                locked={newLookLayout.layout.locked}
+                onLockedChange={newLookLayout.setLocked}
+                onReset={newLookLayout.resetSizes}
+              />
+            )}
           </div>
         }
         actions={
@@ -932,6 +1231,15 @@ export function ControllerPage() {
           <OperatorLiteNotice />
           <PhoneTallyStrip />
         </div>
+      ) : resizable ? (
+        <ProductionWorkspace
+          videoAreas={videoAreas}
+          bottomAreas={bottomAreas}
+          sizes={newLookLayout.layout.sizes}
+          locked={newLookLayout.layout.locked}
+          onResize={newLookLayout.setSizes}
+          onResetPair={newLookLayout.resetPair}
+        />
       ) : (
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
         {/* Video monitors row — Multiviewer + PGM side by side on desktop, stacked on tablet.
@@ -942,192 +1250,10 @@ export function ControllerPage() {
           <div className="flex-1 min-h-0 px-4 pt-2 pb-2 overflow-hidden flex flex-row max-lg:flex-col items-stretch gap-6">
 
             {/* Multiviewer — unmounts fully when disabled, killing the WebRTC connection */}
-            {panels.multiviewer && (
-              <ByLook
-                newLook={
-                  <NlMultiviewerPanel
-                    panelRef={multiviewerRef}
-                    multiviewerUrl={whepEndpoint}
-                    channels={pgmChannels}
-                    selectedUrl={selectedMvUrl}
-                    onSelectUrl={setSelectedMvUrl}
-                    isFullscreen={isFullscreen}
-                    onFullscreen={handleFullscreen}
-                    onPopOut={activeProductionId ? () => { window.open(`/pane/multiviewer?production=${activeProductionId}`, '_blank', 'noopener') } : undefined}
-                    onHide={() => togglePanel('multiviewer')}
-                    onSetOvl={handleSetOvl}
-                  />
-                }
-                classic={
-                  <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-1.5" ref={multiviewerRef}>
-                    <div className="flex-none">
-                      <SectionLabel
-                        icon={<MultiviewerIcon />}
-                        tooltip="Shows all camera sources in a grid. Use the audio track selector to switch between PGM, monitor, and AUX mixes. Click the speaker to toggle monitor audio. Pop out into a separate window for a dedicated confidence monitor. The position of the multiviewer relative to PGM can be swapped in the production config."
-                        onPopOut={activeProductionId ? () => { window.open(`/pane/multiviewer?production=${activeProductionId}`, '_blank', 'noopener') } : undefined}
-                        onHide={() => togglePanel('multiviewer')}
-                        actions={
-                          <>
-                            {pgmChannels.length > 1 && pgmChannels.map((ch) => {
-                              const active = ch.url === (selectedMvUrl ?? pgmChannels[0]?.url)
-                              return (
-                                <button
-                                  key={ch.url}
-                                  type="button"
-                                  onClick={() => setSelectedMvUrl(ch.url)}
-                                  className={cn('text-[9px] font-bold uppercase tracking-widest cursor-pointer transition-colors px-1', active ? 'text-orange-500' : 'hover:text-[--color-text-primary]')}
-                                >
-                                  {ch.label}
-                                </button>
-                              )
-                            })}
-                            {mvAudioTrackCount > 1 && (
-                              <select
-                                value={mvAudioTrack}
-                                onChange={(e) => setMvAudioTrack(parseInt(e.target.value, 10))}
-                                className="text-[9px] font-bold uppercase tracking-widest cursor-pointer bg-zinc-900 border border-zinc-700 text-zinc-400 px-1 py-0.5 focus:outline-none focus:border-orange-500"
-                              >
-                                {Array.from({ length: mvAudioTrackCount }, (_, i) =>
-                                  i === 0 ? 'PGM' : i === 1 ? 'MON' : `AUX${i - 1}`
-                                ).map((label, i) => (
-                                  <option key={i} value={i}>{label}</option>
-                                ))}
-                              </select>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = !mvAudioOn
-                                setMvAudioOn(next)
-                                programPreviewRef.current?.setVideoMuted(!next || mvAudioTrackCount > 1)
-                              }}
-                              title={mvAudioOn ? 'Mute monitor' : 'Unmute monitor'}
-                              className={cn('cursor-pointer transition-colors', mvAudioOn ? 'text-orange-500' : 'text-[--color-text-muted] hover:text-[--color-text-primary]')}
-                            >
-                              {mvAudioOn ? <MuteIcon /> : <MutedIcon />}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={handleFullscreen}
-                              title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-                              className="cursor-pointer hover:text-[--color-text-primary] transition-colors"
-                            >
-                              {isFullscreen ? <ExitFullscreenIcon /> : <FullscreenIcon />}
-                            </button>
-                          </>
-                        }
-                      >
-                        Multiviewer
-                      </SectionLabel>
-                    </div>
-                    <div className="flex-1 min-h-0 flex items-center justify-center">
-                      <ProgramPreview
-                        ref={programPreviewRef}
-                        audioOn={mvAudioOn}
-                        onAudioOnChange={setMvAudioOn}
-                        audioTrack={mvAudioTrack}
-                        onAudioTrackChange={setMvAudioTrack}
-                      />
-                    </div>
-                  </div>
-                }
-              />
-            )}
+            {panels.multiviewer && multiviewerPanel}
 
             {/* PGM — self-contained WebRTC, independent of multiviewer stream */}
-            {panels.pgm && (
-              <ByLook
-                newLook={
-                  <NlPgmPanel
-                    panelRef={pgmRef}
-                    channels={pgmChannels}
-                    selectedUrl={selectedPgmUrl}
-                    onSelectUrl={setSelectedPgmUrl}
-                    isFullscreen={isPgmFullscreen}
-                    onFullscreen={handlePgmFullscreen}
-                    onPopOut={activeProductionId ? () => { window.open(`/pane/pgm?production=${activeProductionId}`, '_blank', 'noopener') } : undefined}
-                    onHide={() => togglePanel('pgm')}
-                  />
-                }
-                classic={
-                  <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-1.5" ref={pgmRef}>
-                    <div className="flex-none">
-                      <SectionLabel
-                        icon={<MonitorIcon />}
-                        tooltip="Live programme output — exactly what is going to air. Use the audio track selector to monitor PGM, monitor bus, or AUX. Pop out into a separate window for a dedicated programme monitor."
-                        onPopOut={activeProductionId ? () => { window.open(`/pane/pgm?production=${activeProductionId}`, '_blank', 'noopener') } : undefined}
-                        onHide={() => togglePanel('pgm')}
-                        actions={
-                          <>
-                            {pgmChannels.length > 1 && pgmChannels.map((ch) => {
-                              const active = ch.url === (selectedPgmUrl ?? pgmChannels[0]?.url)
-                              return (
-                                <button
-                                  key={ch.url}
-                                  type="button"
-                                  onClick={() => setSelectedPgmUrl(ch.url)}
-                                  className={cn('text-[9px] font-bold uppercase tracking-widest cursor-pointer transition-colors px-1', active ? 'text-orange-500' : 'hover:text-[--color-text-primary]')}
-                                >
-                                  {ch.label}
-                                </button>
-                              )
-                            })}
-                            {pgmAudioTrackCount > 1 && (
-                              <select
-                                value={pgmAudioTrack}
-                                onChange={(e) => setPgmAudioTrack(parseInt(e.target.value, 10))}
-                                className="text-[9px] font-bold uppercase tracking-widest cursor-pointer bg-zinc-900 border border-zinc-700 text-zinc-400 px-1 py-0.5 focus:outline-none focus:border-orange-500"
-                              >
-                                {Array.from({ length: pgmAudioTrackCount }, (_, i) =>
-                                  i === 0 ? 'PGM' : i === 1 ? 'MON' : `AUX${i - 1}`
-                                ).map((label, i) => (
-                                  <option key={i} value={i}>{label}</option>
-                                ))}
-                              </select>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = !pgmAudioOn
-                                setPgmAudioOn(next)
-                                pgmPreviewRef.current?.setVideoMuted(!next || pgmAudioTrackCount > 1)
-                              }}
-                              title={pgmAudioOn ? 'Mute monitor' : 'Unmute monitor'}
-                              className={cn('cursor-pointer transition-colors', pgmAudioOn ? 'text-orange-500' : 'text-[--color-text-muted] hover:text-[--color-text-primary]')}
-                            >
-                              {pgmAudioOn ? <MuteIcon /> : <MutedIcon />}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={handlePgmFullscreen}
-                              title={isPgmFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-                              className="cursor-pointer hover:text-[--color-text-primary] transition-colors"
-                            >
-                              {isPgmFullscreen ? <ExitFullscreenIcon /> : <FullscreenIcon />}
-                            </button>
-                          </>
-                        }
-                      >
-                        PGM
-                      </SectionLabel>
-                    </div>
-                    <div className="flex-1 min-h-0 flex items-center justify-center">
-                      <PgmPreview
-                        ref={pgmPreviewRef}
-                        channels={pgmChannels}
-                        selectedUrl={selectedPgmUrl}
-                        onSelectUrl={setSelectedPgmUrl}
-                        audioOn={pgmAudioOn}
-                        onAudioOnChange={setPgmAudioOn}
-                        audioTrack={pgmAudioTrack}
-                        onAudioTrackChange={setPgmAudioTrack}
-                        onAudioTrackCount={setPgmAudioTrackCount}
-                      />
-                    </div>
-                  </div>
-                }
-              />
-            )}
+            {panels.pgm && pgmPanel}
 
           </div>
         )}
@@ -1137,74 +1263,32 @@ export function ControllerPage() {
           <div className="flex flex-none pt-2 pb-3 gap-0 bottom-panel-row" style={{ height: 392 }}>
             {panels.controller && (
               <div className="px-3 flex flex-col gap-2 min-w-0 flex-1 h-full">
-                <SectionLabel icon={<ControllerIcon />} tooltip="Vision mixer controls. Click a source to set it on preview, then press Cut or Auto to take it to programme. Toggle FTB to fade to black. Use DSK to layer graphics over programme. Press the gear icon to set transition types and source timing offsets." onPopOut={activeProductionId ? () => { window.open(`/pane/controller?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('controller')} actions={
-                  <>
-                    <button type="button" onClick={() => setHelpOpen(true)} title="Shortcuts cheat sheet (press ?)" className="cursor-pointer hover:text-[--color-text-primary] transition-colors text-sm font-bold leading-none">?</button>
-                    <button type="button" onClick={() => setShortcutsOpen(true)} title="Keyboard shortcuts" className="cursor-pointer hover:text-[--color-text-primary] transition-colors"><KeyboardIcon /></button>
-                    <button type="button" onClick={() => setControllerOptionsOpen(true)} title="Controller options" className="cursor-pointer hover:text-[--color-text-primary] transition-colors"><GearIcon /></button>
-                  </>
-                }>Controller</SectionLabel>
-                <div className="flex flex-col flex-1 gap-2 overflow-y-auto min-h-0">
-                  <TransitionPanel onCut={handleCut} onAuto={handleAuto} onFtb={handleFtb} onSelectPvw={handleSelectPvw} onSetOvl={handleSetOvl} onSelectPvwPip={handleSelectPvwPip} pips={pips} pgmPip={pgmPip} pvwPip={pvwPip} className="flex-1" visibleTransitions={controllerOptions.visibleTransitions} mutedMixerInputs={mutedGuestMixerInputs} droppedMixerInputs={droppedGuestMixerInputs} droppedPipIdxs={droppedGuestPipIdxs} />
-                  <DskPanel onToggle={handleDskToggle} />
-                  {MACROS_ENABLED && activeProductionId && (
-                    <MacroBar productionId={activeProductionId!} onExec={handleMacroExec} />
-                  )}
-                </div>
+                {controllerContent}
               </div>
             )}
             {panels.fx && (
               <div className={`flex flex-col gap-2 panel-col-fixed h-full ${panels.controller ? 'pr-3' : 'px-3'}`} style={{ width: 280 }}>
-                <SectionLabel icon={<LooksIcon />} tooltip="Per-source GPU shader effects. Select a source tab, then pick an effect type and adjust its parameters. Changes apply live to the programme output. Requires a GPU node — a note is shown if unavailable." onHide={() => togglePanel('fx')}>Looks</SectionLabel>
-                <div className="border border-zinc-800 overflow-y-auto flex-1 min-h-0" style={{ background: '#0d0d0d' }}>
-                  <LooksPanel
-                    sources={sortedSources.map((s) => {
-                      const src = sources.find((src) => src.id === s.sourceId)
-                      return { mixerInput: s.mixerInput, name: src?.name ?? s.mixerInput }
-                    })}
-                    send={send}
-                  />
-                </div>
+                {fxContent}
               </div>
             )}
             {panels.clip && (
               <div className={`flex flex-col gap-2 panel-col-fixed h-full ${panels.controller || panels.fx ? 'pr-3' : 'px-3'}`} style={{ width: 320 }}>
-                <SectionLabel icon={<ClipIcon />} tooltip="Clip bin. Pick a clip for each slot and Cue to preload it (preview-ready, does not go to air), then Play, Pause, Stop, or scrub. Live state and playhead come from the server. Take a cued clip to programme with the vision-mixer controls." onHide={() => togglePanel('clip')}>Clips</SectionLabel>
-                <div className="border border-zinc-800 overflow-y-auto flex-1 min-h-0 p-1.5" style={{ background: '#0d0d0d' }}>
-                  <ClipPanel clips={clipSources} library={clipLibrary} send={send} />
-                </div>
+                {clipContent}
               </div>
             )}
             {panels.guests && activeProduction && (
               <div className={`flex flex-col gap-2 panel-col-fixed h-full ${panels.controller || panels.fx || panels.clip ? 'pr-3' : 'px-3'}`} style={{ width: 320 }}>
-                <SectionLabel icon={<GuestsIcon />} tooltip="Guest calling. Invite a guest into a reserved slot (configured in Production Options → Guest Slots) and share the guest-page link. Joined guests appear here and in the vision-mixer tiles — take them to air with the vision-mixer controls. A muted-mic badge shows when a guest has muted, emphasized while they're on PVW/PGM. Switch a guest's return-feed mode between full program (PGM) and mix-minus (PGM-N1, program without the guest's own audio). When a guest has an intercom line, click Talkback to open operator talkback: hold Talk to speak to that guest (Latch keeps it on, one guest at a time), Listen plays their line. Pick the talkback mic above the slots." onHide={() => togglePanel('guests')}>Guests</SectionLabel>
-                <div className="border border-zinc-800 overflow-y-auto flex-1 min-h-0 p-1.5" style={{ background: '#0d0d0d' }}>
-                  <GuestPanel production={activeProduction} send={send} />
-                </div>
+                {guestsContent}
               </div>
             )}
             {panels.pip && numPips > 0 && activeProduction?.status === 'active' && (
               <div className={`${panels.controller || panels.fx ? 'pr-3' : 'px-3'} flex flex-col gap-2 panel-col-fixed h-full overflow-hidden`} style={{ width: 540 }}>
-                <SectionLabel icon={<PipIcon />} tooltip="Picture-in-Picture editor. Select a PiP slot, then drag zones on the canvas to position them. Assign sources to zones by clicking the source chips. Use Crop / Zoom to pan and zoom individual sources within a zone. Set a border colour and width per zone. Click Take to bring the PiP to programme." onPopOut={activeProductionId ? () => { window.open(`/pane/pip?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('pip')}>PiP Editor</SectionLabel>
-                <PipPanel onApply={handleApplyPip} className="flex-1 overflow-y-auto min-h-0" />
+                {pipContent}
               </div>
             )}
             {panels.audio && (
               <div className={`flex flex-col gap-2 flex-1 min-w-0 h-full ${panels.controller || panels.fx ? 'pr-3' : 'px-3'}`}>
-                <SectionLabel icon={<AudioIcon />} tooltip="Audio mixer. Drag faders or click the level to adjust channel volume. Toggle On/Off to mute a channel. Use AUX sends to route audio to commentary or recording feeds. Group channels together to control them as one. Adjust the monitor level with the master fader. Press the gear icon to set AFV ramp times." onPopOut={activeProductionId ? () => { window.open(`/pane/audio?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('audio')} actions={
-                  <button type="button" onClick={() => setAudioOptionsOpen(true)} title="Audio options" className="cursor-pointer hover:text-[--color-text-primary] transition-colors"><GearIcon /></button>
-                }>Audio</SectionLabel>
-                <AudioPanel
-                  send={send}
-                  numAuxBuses={activeProduction?.values?.num_aux_buses !== undefined ? parseInt(String(activeProduction.values.num_aux_buses), 10) : 2}
-                  numGroups={activeProduction?.values?.num_groups !== undefined ? parseInt(String(activeProduction.values.num_groups), 10) : 2}
-                  showEbuMain={activeProduction?.values?.ebu_main === true}
-                  faderHeight={isTablet ? 160 : undefined}
-                  auxBusPre={activeProduction?.values ? Object.fromEntries(
-                    Array.from({ length: activeProduction.values.num_aux_buses !== undefined ? parseInt(String(activeProduction.values.num_aux_buses), 10) : 2 }, (_, i) => i + 1)
-                      .map((bus) => [bus, activeProduction.values![`aux${bus}_pre`] !== false])
-                  ) : undefined}
-                />
+                {audioContent}
               </div>
             )}
           </div>
