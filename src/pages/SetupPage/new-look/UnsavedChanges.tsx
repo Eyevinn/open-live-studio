@@ -1,11 +1,12 @@
-import { useEffect, useId, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useState } from 'react'
 import { useBlocker } from 'react-router'
 import { NlButton } from '@/components/new-look'
 
 /**
  * Unsaved changes on the new-look Production options page (OL-116a, #327):
  * they are never lost without a question first — not by Back, not by going to
- * another page in Studio, and not by closing or reloading the tab.
+ * another page in Studio, not by the tabs above the page, and not by closing
+ * or reloading the tab.
  */
 
 /** What the question offers. `onSave` is left out where there is nothing to save to yet (a new production). */
@@ -14,6 +15,18 @@ export interface LeaveChoice {
   onLeave: () => void
   onStay: () => void
 }
+
+/**
+ * A view switch that is not router navigation — ProductionsPage's
+ * Productions | Configs tabs are local state, so neither `useBlocker` nor
+ * `beforeunload` sees them. The parent provides `register`; while the page is
+ * dirty it registers a request function, and the parent calls it with the
+ * switch to make instead of switching straight away.
+ */
+export type InPageLeaveRequest = (proceed: () => void) => void
+/** Registers the request; returns the function that unregisters it. */
+export type RegisterInPageLeave = (request: InPageLeaveRequest) => () => void
+export const InPageLeaveContext = createContext<RegisterInPageLeave | null>(null)
 
 /**
  * Asks before leaving while `dirty`. Returns the question to show (or null)
@@ -30,6 +43,14 @@ export function useUnsavedChangesGuard(dirty: boolean, leave: () => void, save?:
     return () => window.removeEventListener('beforeunload', handler)
   }, [dirty])
 
+  // Another view on the same page (ProductionsPage's tabs).
+  const registerInPage = useContext(InPageLeaveContext)
+  const [pendingInPage, setPendingInPage] = useState<(() => void) | null>(null)
+  useEffect(() => {
+    if (!registerInPage || !dirty) return
+    return registerInPage((proceed) => setPendingInPage(() => proceed))
+  }, [registerInPage, dirty])
+
   const [askingBack, setAskingBack] = useState(false)
 
   function requestLeave() {
@@ -43,6 +64,13 @@ export function useUnsavedChangesGuard(dirty: boolean, leave: () => void, save?:
       onSave: save && (async () => { await save(); blocker.proceed() }),
       onLeave: () => blocker.proceed(),
       onStay: () => blocker.reset(),
+    }
+  } else if (pendingInPage) {
+    const proceed = pendingInPage
+    question = {
+      onSave: save && (async () => { await save(); setPendingInPage(null); proceed() }),
+      onLeave: () => { setPendingInPage(null); proceed() },
+      onStay: () => setPendingInPage(null),
     }
   } else if (askingBack) {
     question = {
