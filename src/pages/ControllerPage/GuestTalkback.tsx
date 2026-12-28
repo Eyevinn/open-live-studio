@@ -65,6 +65,58 @@ export function TalkbackChip({
 }
 
 /**
+ * Push-to-talk handlers for a Talk button, shared by both looks (OL-113, #316):
+ * talk while the pointer, Space or Enter is held; stop on release, cancel, lost
+ * capture or blur.
+ */
+export function holdToTalkHandlers(manager: TalkbackManager, guestId: string) {
+  const release = () => manager.release(guestId)
+  return {
+    onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
+      if (e.button !== 0) return
+      e.currentTarget.setPointerCapture?.(e.pointerId)
+      manager.press(guestId)
+    },
+    onPointerUp: release,
+    onPointerCancel: release,
+    onLostPointerCapture: release,
+    onBlur: release,
+    onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => {
+      if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+        e.preventDefault()
+        manager.press(guestId)
+      }
+    },
+    onKeyUp: (e: KeyboardEvent<HTMLButtonElement>) => {
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault()
+        release()
+      }
+    },
+    onContextMenu: (e: { preventDefault: () => void }) => e.preventDefault(),
+  }
+}
+
+/** Talkback microphone and output choices, shared by both looks. */
+export function useTalkbackDevices() {
+  const micDeviceId = useIntercomStore((s) => s.micDeviceId)
+  const availableDevices = useIntercomStore((s) => s.availableDevices)
+  const setMicDeviceId = useIntercomStore((s) => s.setMicDeviceId)
+  const outputDeviceId = useIntercomStore((s) => s.outputDeviceId)
+  const availableOutputDevices = useIntercomStore((s) => s.availableOutputDevices)
+  const setOutputDeviceId = useIntercomStore((s) => s.setOutputDeviceId)
+  return {
+    micDeviceId,
+    setMicDeviceId,
+    mics: availableDevices.filter((d) => d.deviceId && d.deviceId !== 'default'),
+    outputDeviceId,
+    setOutputDeviceId,
+    outputs: availableOutputDevices.filter((d) => d.deviceId && d.deviceId !== 'default'),
+    showOutput: supportsSetSinkId() && availableOutputDevices.length > 0,
+  }
+}
+
+/**
  * Talk / Latch / Listen / Close row for a guest whose talkback is connecting,
  * open, or failed. Talk is push-to-talk (hold); Latch keeps it on (one guest at
  * a time — latching another guest releases the first).
@@ -107,24 +159,7 @@ export function TalkbackControls({
   }
 
   const connecting = view.status === 'connecting'
-  const press = (e: PointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0) return
-    e.currentTarget.setPointerCapture?.(e.pointerId)
-    manager.press(guestId)
-  }
-  const release = () => manager.release(guestId)
-  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
-    if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
-      e.preventDefault()
-      manager.press(guestId)
-    }
-  }
-  const onKeyUp = (e: KeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === ' ' || e.key === 'Enter') {
-      e.preventDefault()
-      release()
-    }
-  }
+  const { onPointerDown: press, onPointerUp: release, onKeyDown, onKeyUp } = holdToTalkHandlers(manager, guestId)
 
   return (
     <div className="flex items-center gap-1">
@@ -203,13 +238,7 @@ export function TalkbackControls({
 
 /** Mic (and, where `setSinkId` is supported, output) picker for talkback, in the Guests panel header. */
 export function TalkbackDevicePicker() {
-  const micDeviceId = useIntercomStore((s) => s.micDeviceId)
-  const availableDevices = useIntercomStore((s) => s.availableDevices)
-  const setMicDeviceId = useIntercomStore((s) => s.setMicDeviceId)
-  const outputDeviceId = useIntercomStore((s) => s.outputDeviceId)
-  const availableOutputDevices = useIntercomStore((s) => s.availableOutputDevices)
-  const setOutputDeviceId = useIntercomStore((s) => s.setOutputDeviceId)
-  const showOutput = supportsSetSinkId() && availableOutputDevices.length > 0
+  const { micDeviceId, setMicDeviceId, mics, outputDeviceId, setOutputDeviceId, outputs, showOutput } = useTalkbackDevices()
   const select = 'flex-1 min-w-0 text-[9px] cursor-pointer bg-zinc-900 border border-zinc-700 text-zinc-400 px-1 py-0.5 focus:outline-none focus:border-orange-500'
 
   return (
@@ -222,7 +251,7 @@ export function TalkbackDevicePicker() {
         className={select}
       >
         <option value="">System default</option>
-        {availableDevices.filter((d) => d.deviceId && d.deviceId !== 'default').map((d, i) => (
+        {mics.map((d, i) => (
           <option key={d.deviceId} value={d.deviceId}>{d.label || `Microphone ${i + 1}`}</option>
         ))}
       </select>
@@ -236,7 +265,7 @@ export function TalkbackDevicePicker() {
             className={select}
           >
             <option value="">System default</option>
-            {availableOutputDevices.filter((d) => d.deviceId && d.deviceId !== 'default').map((d, i) => (
+            {outputs.map((d, i) => (
               <option key={d.deviceId} value={d.deviceId}>{d.label || `Output ${i + 1}`}</option>
             ))}
           </select>

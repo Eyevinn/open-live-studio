@@ -15,7 +15,7 @@ import { NewClipDialog } from './NewClipDialog'
 // air is the existing source-selection path in the vision-mixer controller.
 
 /** Human labels + accent colours for each clip playback state. */
-const STATE_META: Record<ClipPlaybackState, { label: string; className: string }> = {
+export const STATE_META: Record<ClipPlaybackState, { label: string; className: string }> = {
   idle:      { label: 'Idle',      className: 'text-zinc-500' },
   cued:      { label: 'Cued',      className: 'text-sky-400' },
   playing:   { label: 'Playing',   className: 'text-green-400' },
@@ -26,7 +26,7 @@ const STATE_META: Record<ClipPlaybackState, { label: string; className: string }
 }
 
 /** Formats a millisecond position as m:ss (or -:-- when unknown). */
-function formatMs(ms: number | undefined): string {
+export function formatMs(ms: number | undefined): string {
   if (ms === undefined || !Number.isFinite(ms) || ms < 0) return '-:--'
   const totalSec = Math.floor(ms / 1000)
   const min = Math.floor(totalSec / 60)
@@ -64,16 +64,22 @@ function ClipButton({ label, onClick, disabled, active, title }: ClipButtonProps
 }
 
 /** A scrub/seek bar bound to a clip's live position; commits on release. */
-function ScrubBar({
+export function ScrubBar({
   positionMs,
   durationMs,
   disabled,
   onSeek,
+  label = 'Clip position',
+  className,
 }: {
   positionMs: number | undefined
   durationMs: number | undefined
   disabled: boolean
   onSeek: (positionMs: number) => void
+  /** Accessible name; the new look names the slot ("Position of Clip 1"). */
+  label?: string
+  /** Replaces the Classic look's track classes (the new look styles its own). */
+  className?: string
 }) {
   const hasDuration = typeof durationMs === 'number' && durationMs > 0
   const serverValue = hasDuration ? Math.min(positionMs ?? 0, durationMs) : 0
@@ -95,7 +101,7 @@ function ScrubBar({
       step={100}
       value={value}
       disabled={disabled || !hasDuration}
-      aria-label="Clip position"
+      aria-label={label}
       onChange={(e) => {
         isDraggingRef.current = true
         setDragValue(Number(e.target.value))
@@ -111,29 +117,28 @@ function ScrubBar({
         setDragValue(null)
       }}
       className={cn(
-        'flex-1 h-1 accent-orange-500',
+        className ?? 'flex-1 h-1 accent-orange-500',
         disabled || !hasDuration ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer',
       )}
     />
   )
 }
 
-interface ClipLibraryEntry {
+export interface ClipLibraryEntry {
   id: string
   name: string
 }
 
-interface ClipRowProps {
-  mixerInput: string
-  name: string
-  library: ClipLibraryEntry[]
-  send: (msg: OutboundMessage) => void
-}
+/** On-air guard text: the server rejects CLIP_CUE with a 409 while the slot is playing. */
+export const CLIP_ON_AIR_TITLE = 'Clip is on air - stop or pause it before changing or re-cueing'
 
-function ClipRow({ mixerInput, name, library, send }: ClipRowProps) {
+/**
+ * State and commands for one clip slot, shared by the Classic and new-look
+ * Clips panels (OL-113, #316) so both send the same CLIP_* messages.
+ */
+export function useClipSlot(mixerInput: string, name: string, library: ClipLibraryEntry[], send: (msg: OutboundMessage) => void) {
   const clip = useProductionStore((s) => s.clipStates[mixerInput])
   const state: ClipPlaybackState = clip?.state ?? 'idle'
-  const meta = STATE_META[state]
 
   const isLoaded = state !== 'idle'
   const isPlaying = state === 'playing'
@@ -144,10 +149,6 @@ function ClipRow({ mixerInput, name, library, send }: ClipRowProps) {
   // Seeking is meaningful once a clip is loaded (not idle) and not in an error state.
   const canSeek = isLoaded && state !== 'error'
 
-  // On-air guard: the server rejects CLIP_CUE with a 409 while the slot is playing,
-  // so the picker and Cue are disabled here to mirror it.
-  const onAirTitle = 'Clip is on air - stop or pause it before changing or re-cueing'
-
   // The loaded clip (CLIP_STATE.clipId) names the row; fall back to the slot's
   // assigned source until something has been cued.
   const loadedId = clip?.clipId
@@ -157,6 +158,39 @@ function ClipRow({ mixerInput, name, library, send }: ClipRowProps) {
   // Operator's pending pick; null means "follow the loaded clip".
   const [pickedId, setPickedId] = useState<string | null>(null)
   const selectedId = pickedId ?? loadedId ?? ''
+
+  return {
+    clip,
+    state,
+    isLoaded,
+    isPlaying,
+    canPlay,
+    canSeek,
+    displayName,
+    selectedId,
+    pick: setPickedId,
+    cue: () => {
+      send({ type: 'CLIP_CUE', mixerInput, clipId: selectedId })
+      setPickedId(null)
+    },
+    play: () => send({ type: 'CLIP_PLAY', mixerInput }),
+    pause: () => send({ type: 'CLIP_PAUSE', mixerInput }),
+    stop: () => send({ type: 'CLIP_STOP', mixerInput }),
+    seek: (positionMs: number) => send({ type: 'CLIP_SEEK', mixerInput, positionMs }),
+  }
+}
+
+interface ClipRowProps {
+  mixerInput: string
+  name: string
+  library: ClipLibraryEntry[]
+  send: (msg: OutboundMessage) => void
+}
+
+function ClipRow({ mixerInput, name, library, send }: ClipRowProps) {
+  const { clip, state, isLoaded, isPlaying, canPlay, canSeek, displayName, selectedId, pick: setPickedId, cue, play, pause, stop, seek } = useClipSlot(mixerInput, name, library, send)
+  const meta = STATE_META[state]
+  const onAirTitle = CLIP_ON_AIR_TITLE
 
   return (
     <div className="flex flex-col gap-1 border border-zinc-800 bg-zinc-950 px-2.5 py-2">
@@ -209,29 +243,26 @@ function ClipRow({ mixerInput, name, library, send }: ClipRowProps) {
           }
           disabled={isPlaying || selectedId === ''}
           active={state === 'cued'}
-          onClick={() => {
-            send({ type: 'CLIP_CUE', mixerInput, clipId: selectedId })
-            setPickedId(null)
-          }}
+          onClick={cue}
         />
         <ClipButton
           label="Play"
           title={canPlay ? 'Play the cued clip' : 'Cue the clip first'}
           disabled={!canPlay}
           active={isPlaying}
-          onClick={() => send({ type: 'CLIP_PLAY', mixerInput })}
+          onClick={play}
         />
         <ClipButton
           label="Pause"
           title="Pause playback"
           disabled={!isPlaying}
-          onClick={() => send({ type: 'CLIP_PAUSE', mixerInput })}
+          onClick={pause}
         />
         <ClipButton
           label="Stop"
           title="Stop playback and clear the cue"
           disabled={!isLoaded}
-          onClick={() => send({ type: 'CLIP_STOP', mixerInput })}
+          onClick={stop}
         />
       </div>
 
@@ -241,7 +272,7 @@ function ClipRow({ mixerInput, name, library, send }: ClipRowProps) {
           positionMs={clip?.positionMs}
           durationMs={clip?.durationMs}
           disabled={!canSeek}
-          onSeek={(positionMs) => send({ type: 'CLIP_SEEK', mixerInput, positionMs })}
+          onSeek={seek}
         />
         <span className="text-[9px] font-mono tabular-nums text-zinc-500 shrink-0">
           {formatMs(clip?.positionMs)} / {formatMs(clip?.durationMs)}
