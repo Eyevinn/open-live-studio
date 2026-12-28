@@ -21,6 +21,8 @@ import { AudioPanel } from './AudioPanel'
 import { TimerBar } from './TimerBar'
 import { IdleWarningBanner } from './IdleWarningBanner'
 import { FlowErrorBanner } from './FlowErrorBanner'
+import { NlMultiviewerPanel, NlPgmPanel } from './new-look/MonitorPanels'
+import { ByLook } from '@/components/look/ByLook'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { Tooltip } from '@/components/ui/Tooltip'
@@ -941,156 +943,190 @@ export function ControllerPage() {
 
             {/* Multiviewer — unmounts fully when disabled, killing the WebRTC connection */}
             {panels.multiviewer && (
-              <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-1.5" ref={multiviewerRef}>
-                <div className="flex-none">
-                  <SectionLabel
-                    icon={<MultiviewerIcon />}
-                    tooltip="Shows all camera sources in a grid. Use the audio track selector to switch between PGM, monitor, and AUX mixes. Click the speaker to toggle monitor audio. Pop out into a separate window for a dedicated confidence monitor. The position of the multiviewer relative to PGM can be swapped in the production config."
+              <ByLook
+                newLook={
+                  <NlMultiviewerPanel
+                    panelRef={multiviewerRef}
+                    multiviewerUrl={whepEndpoint}
+                    channels={pgmChannels}
+                    selectedUrl={selectedMvUrl}
+                    onSelectUrl={setSelectedMvUrl}
+                    isFullscreen={isFullscreen}
+                    onFullscreen={handleFullscreen}
                     onPopOut={activeProductionId ? () => { window.open(`/pane/multiviewer?production=${activeProductionId}`, '_blank', 'noopener') } : undefined}
                     onHide={() => togglePanel('multiviewer')}
-                    actions={
-                      <>
-                        {pgmChannels.length > 1 && pgmChannels.map((ch) => {
-                          const active = ch.url === (selectedMvUrl ?? pgmChannels[0]?.url)
-                          return (
-                            <button
-                              key={ch.url}
-                              type="button"
-                              onClick={() => setSelectedMvUrl(ch.url)}
-                              className={cn('text-[9px] font-bold uppercase tracking-widest cursor-pointer transition-colors px-1', active ? 'text-orange-500' : 'hover:text-[--color-text-primary]')}
-                            >
-                              {ch.label}
-                            </button>
-                          )
-                        })}
-                        {mvAudioTrackCount > 1 && (
-                          <select
-                            value={mvAudioTrack}
-                            onChange={(e) => setMvAudioTrack(parseInt(e.target.value, 10))}
-                            className="text-[9px] font-bold uppercase tracking-widest cursor-pointer bg-zinc-900 border border-zinc-700 text-zinc-400 px-1 py-0.5 focus:outline-none focus:border-orange-500"
-                          >
-                            {Array.from({ length: mvAudioTrackCount }, (_, i) =>
-                              i === 0 ? 'PGM' : i === 1 ? 'MON' : `AUX${i - 1}`
-                            ).map((label, i) => (
-                              <option key={i} value={i}>{label}</option>
-                            ))}
-                          </select>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = !mvAudioOn
-                            setMvAudioOn(next)
-                            programPreviewRef.current?.setVideoMuted(!next || mvAudioTrackCount > 1)
-                          }}
-                          title={mvAudioOn ? 'Mute monitor' : 'Unmute monitor'}
-                          className={cn('cursor-pointer transition-colors', mvAudioOn ? 'text-orange-500' : 'text-[--color-text-muted] hover:text-[--color-text-primary]')}
-                        >
-                          {mvAudioOn ? <MuteIcon /> : <MutedIcon />}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleFullscreen}
-                          title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-                          className="cursor-pointer hover:text-[--color-text-primary] transition-colors"
-                        >
-                          {isFullscreen ? <ExitFullscreenIcon /> : <FullscreenIcon />}
-                        </button>
-                      </>
-                    }
-                  >
-                    Multiviewer
-                  </SectionLabel>
-                </div>
-                <div className="flex-1 min-h-0 flex items-center justify-center">
-                  <ProgramPreview
-                    ref={programPreviewRef}
-                    audioOn={mvAudioOn}
-                    onAudioOnChange={setMvAudioOn}
-                    audioTrack={mvAudioTrack}
-                    onAudioTrackChange={setMvAudioTrack}
+                    onSetOvl={handleSetOvl}
                   />
-                </div>
-              </div>
+                }
+                classic={
+                  <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-1.5" ref={multiviewerRef}>
+                    <div className="flex-none">
+                      <SectionLabel
+                        icon={<MultiviewerIcon />}
+                        tooltip="Shows all camera sources in a grid. Use the audio track selector to switch between PGM, monitor, and AUX mixes. Click the speaker to toggle monitor audio. Pop out into a separate window for a dedicated confidence monitor. The position of the multiviewer relative to PGM can be swapped in the production config."
+                        onPopOut={activeProductionId ? () => { window.open(`/pane/multiviewer?production=${activeProductionId}`, '_blank', 'noopener') } : undefined}
+                        onHide={() => togglePanel('multiviewer')}
+                        actions={
+                          <>
+                            {pgmChannels.length > 1 && pgmChannels.map((ch) => {
+                              const active = ch.url === (selectedMvUrl ?? pgmChannels[0]?.url)
+                              return (
+                                <button
+                                  key={ch.url}
+                                  type="button"
+                                  onClick={() => setSelectedMvUrl(ch.url)}
+                                  className={cn('text-[9px] font-bold uppercase tracking-widest cursor-pointer transition-colors px-1', active ? 'text-orange-500' : 'hover:text-[--color-text-primary]')}
+                                >
+                                  {ch.label}
+                                </button>
+                              )
+                            })}
+                            {mvAudioTrackCount > 1 && (
+                              <select
+                                value={mvAudioTrack}
+                                onChange={(e) => setMvAudioTrack(parseInt(e.target.value, 10))}
+                                className="text-[9px] font-bold uppercase tracking-widest cursor-pointer bg-zinc-900 border border-zinc-700 text-zinc-400 px-1 py-0.5 focus:outline-none focus:border-orange-500"
+                              >
+                                {Array.from({ length: mvAudioTrackCount }, (_, i) =>
+                                  i === 0 ? 'PGM' : i === 1 ? 'MON' : `AUX${i - 1}`
+                                ).map((label, i) => (
+                                  <option key={i} value={i}>{label}</option>
+                                ))}
+                              </select>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = !mvAudioOn
+                                setMvAudioOn(next)
+                                programPreviewRef.current?.setVideoMuted(!next || mvAudioTrackCount > 1)
+                              }}
+                              title={mvAudioOn ? 'Mute monitor' : 'Unmute monitor'}
+                              className={cn('cursor-pointer transition-colors', mvAudioOn ? 'text-orange-500' : 'text-[--color-text-muted] hover:text-[--color-text-primary]')}
+                            >
+                              {mvAudioOn ? <MuteIcon /> : <MutedIcon />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleFullscreen}
+                              title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                              className="cursor-pointer hover:text-[--color-text-primary] transition-colors"
+                            >
+                              {isFullscreen ? <ExitFullscreenIcon /> : <FullscreenIcon />}
+                            </button>
+                          </>
+                        }
+                      >
+                        Multiviewer
+                      </SectionLabel>
+                    </div>
+                    <div className="flex-1 min-h-0 flex items-center justify-center">
+                      <ProgramPreview
+                        ref={programPreviewRef}
+                        audioOn={mvAudioOn}
+                        onAudioOnChange={setMvAudioOn}
+                        audioTrack={mvAudioTrack}
+                        onAudioTrackChange={setMvAudioTrack}
+                      />
+                    </div>
+                  </div>
+                }
+              />
             )}
 
             {/* PGM — self-contained WebRTC, independent of multiviewer stream */}
             {panels.pgm && (
-              <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-1.5" ref={pgmRef}>
-                <div className="flex-none">
-                  <SectionLabel
-                    icon={<MonitorIcon />}
-                    tooltip="Live programme output — exactly what is going to air. Use the audio track selector to monitor PGM, monitor bus, or AUX. Pop out into a separate window for a dedicated programme monitor."
-                    onPopOut={activeProductionId ? () => { window.open(`/pane/pgm?production=${activeProductionId}`, '_blank', 'noopener') } : undefined}
-                    onHide={() => togglePanel('pgm')}
-                    actions={
-                      <>
-                        {pgmChannels.length > 1 && pgmChannels.map((ch) => {
-                          const active = ch.url === (selectedPgmUrl ?? pgmChannels[0]?.url)
-                          return (
-                            <button
-                              key={ch.url}
-                              type="button"
-                              onClick={() => setSelectedPgmUrl(ch.url)}
-                              className={cn('text-[9px] font-bold uppercase tracking-widest cursor-pointer transition-colors px-1', active ? 'text-orange-500' : 'hover:text-[--color-text-primary]')}
-                            >
-                              {ch.label}
-                            </button>
-                          )
-                        })}
-                        {pgmAudioTrackCount > 1 && (
-                          <select
-                            value={pgmAudioTrack}
-                            onChange={(e) => setPgmAudioTrack(parseInt(e.target.value, 10))}
-                            className="text-[9px] font-bold uppercase tracking-widest cursor-pointer bg-zinc-900 border border-zinc-700 text-zinc-400 px-1 py-0.5 focus:outline-none focus:border-orange-500"
-                          >
-                            {Array.from({ length: pgmAudioTrackCount }, (_, i) =>
-                              i === 0 ? 'PGM' : i === 1 ? 'MON' : `AUX${i - 1}`
-                            ).map((label, i) => (
-                              <option key={i} value={i}>{label}</option>
-                            ))}
-                          </select>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = !pgmAudioOn
-                            setPgmAudioOn(next)
-                            pgmPreviewRef.current?.setVideoMuted(!next || pgmAudioTrackCount > 1)
-                          }}
-                          title={pgmAudioOn ? 'Mute monitor' : 'Unmute monitor'}
-                          className={cn('cursor-pointer transition-colors', pgmAudioOn ? 'text-orange-500' : 'text-[--color-text-muted] hover:text-[--color-text-primary]')}
-                        >
-                          {pgmAudioOn ? <MuteIcon /> : <MutedIcon />}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handlePgmFullscreen}
-                          title={isPgmFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-                          className="cursor-pointer hover:text-[--color-text-primary] transition-colors"
-                        >
-                          {isPgmFullscreen ? <ExitFullscreenIcon /> : <FullscreenIcon />}
-                        </button>
-                      </>
-                    }
-                  >
-                    PGM
-                  </SectionLabel>
-                </div>
-                <div className="flex-1 min-h-0 flex items-center justify-center">
-                  <PgmPreview
-                    ref={pgmPreviewRef}
+              <ByLook
+                newLook={
+                  <NlPgmPanel
+                    panelRef={pgmRef}
                     channels={pgmChannels}
                     selectedUrl={selectedPgmUrl}
                     onSelectUrl={setSelectedPgmUrl}
-                    audioOn={pgmAudioOn}
-                    onAudioOnChange={setPgmAudioOn}
-                    audioTrack={pgmAudioTrack}
-                    onAudioTrackChange={setPgmAudioTrack}
-                    onAudioTrackCount={setPgmAudioTrackCount}
+                    isFullscreen={isPgmFullscreen}
+                    onFullscreen={handlePgmFullscreen}
+                    onPopOut={activeProductionId ? () => { window.open(`/pane/pgm?production=${activeProductionId}`, '_blank', 'noopener') } : undefined}
+                    onHide={() => togglePanel('pgm')}
                   />
-                </div>
-              </div>
+                }
+                classic={
+                  <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-1.5" ref={pgmRef}>
+                    <div className="flex-none">
+                      <SectionLabel
+                        icon={<MonitorIcon />}
+                        tooltip="Live programme output — exactly what is going to air. Use the audio track selector to monitor PGM, monitor bus, or AUX. Pop out into a separate window for a dedicated programme monitor."
+                        onPopOut={activeProductionId ? () => { window.open(`/pane/pgm?production=${activeProductionId}`, '_blank', 'noopener') } : undefined}
+                        onHide={() => togglePanel('pgm')}
+                        actions={
+                          <>
+                            {pgmChannels.length > 1 && pgmChannels.map((ch) => {
+                              const active = ch.url === (selectedPgmUrl ?? pgmChannels[0]?.url)
+                              return (
+                                <button
+                                  key={ch.url}
+                                  type="button"
+                                  onClick={() => setSelectedPgmUrl(ch.url)}
+                                  className={cn('text-[9px] font-bold uppercase tracking-widest cursor-pointer transition-colors px-1', active ? 'text-orange-500' : 'hover:text-[--color-text-primary]')}
+                                >
+                                  {ch.label}
+                                </button>
+                              )
+                            })}
+                            {pgmAudioTrackCount > 1 && (
+                              <select
+                                value={pgmAudioTrack}
+                                onChange={(e) => setPgmAudioTrack(parseInt(e.target.value, 10))}
+                                className="text-[9px] font-bold uppercase tracking-widest cursor-pointer bg-zinc-900 border border-zinc-700 text-zinc-400 px-1 py-0.5 focus:outline-none focus:border-orange-500"
+                              >
+                                {Array.from({ length: pgmAudioTrackCount }, (_, i) =>
+                                  i === 0 ? 'PGM' : i === 1 ? 'MON' : `AUX${i - 1}`
+                                ).map((label, i) => (
+                                  <option key={i} value={i}>{label}</option>
+                                ))}
+                              </select>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = !pgmAudioOn
+                                setPgmAudioOn(next)
+                                pgmPreviewRef.current?.setVideoMuted(!next || pgmAudioTrackCount > 1)
+                              }}
+                              title={pgmAudioOn ? 'Mute monitor' : 'Unmute monitor'}
+                              className={cn('cursor-pointer transition-colors', pgmAudioOn ? 'text-orange-500' : 'text-[--color-text-muted] hover:text-[--color-text-primary]')}
+                            >
+                              {pgmAudioOn ? <MuteIcon /> : <MutedIcon />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handlePgmFullscreen}
+                              title={isPgmFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                              className="cursor-pointer hover:text-[--color-text-primary] transition-colors"
+                            >
+                              {isPgmFullscreen ? <ExitFullscreenIcon /> : <FullscreenIcon />}
+                            </button>
+                          </>
+                        }
+                      >
+                        PGM
+                      </SectionLabel>
+                    </div>
+                    <div className="flex-1 min-h-0 flex items-center justify-center">
+                      <PgmPreview
+                        ref={pgmPreviewRef}
+                        channels={pgmChannels}
+                        selectedUrl={selectedPgmUrl}
+                        onSelectUrl={setSelectedPgmUrl}
+                        audioOn={pgmAudioOn}
+                        onAudioOnChange={setPgmAudioOn}
+                        audioTrack={pgmAudioTrack}
+                        onAudioTrackChange={setPgmAudioTrack}
+                        onAudioTrackCount={setPgmAudioTrackCount}
+                      />
+                    </div>
+                  </div>
+                }
+              />
             )}
 
           </div>
