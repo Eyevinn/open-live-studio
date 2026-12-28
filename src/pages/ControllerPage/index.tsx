@@ -23,6 +23,10 @@ import { IdleWarningBanner } from './IdleWarningBanner'
 import { FlowErrorBanner } from './FlowErrorBanner'
 import { NlMultiviewerPanel, NlPgmPanel } from './new-look/MonitorPanels'
 import { ByLook } from '@/components/look/ByLook'
+import { NlLooksPanel } from './new-look/NlLooksPanel'
+import { NlClipPanel } from './new-look/NlClipPanel'
+import { NlGuestPanel } from './new-look/NlGuestPanel'
+import { NlPipPanel } from './new-look/NlPipPanel'
 import { useLook } from '@/store/look.store'
 import { ProductionWorkspace } from './new-look/ProductionWorkspace'
 import { LayoutControls, LayoutPicker } from './new-look/LayoutControls'
@@ -1103,41 +1107,57 @@ export function ControllerPage() {
       </div>
     </>
   )
+  const looksSources = sortedSources.map((s) => {
+    const src = sources.find((src) => src.id === s.sourceId)
+    return { mixerInput: s.mixerInput, name: src?.name ?? s.mixerInput }
+  })
+  // Looks, Clips, Guests and PiP: the new look's versions (OL-113, #316) use the
+  // same state and commands as Classic's, which renders exactly as before.
   const fxContent = (
-    <>
+    <ByLook
+      newLook={<NlLooksPanel sources={looksSources} send={send} onHide={() => togglePanel('fx')} />}
+      classic={<>
       <SectionLabel icon={<LooksIcon />} tooltip="Per-source GPU shader effects. Select a source tab, then pick an effect type and adjust its parameters. Changes apply live to the programme output. Requires a GPU node — a note is shown if unavailable." onHide={() => togglePanel('fx')}>Looks</SectionLabel>
       <div className="border border-zinc-800 overflow-y-auto flex-1 min-h-0" style={{ background: '#0d0d0d' }}>
         <LooksPanel
-          sources={sortedSources.map((s) => {
-            const src = sources.find((src) => src.id === s.sourceId)
-            return { mixerInput: s.mixerInput, name: src?.name ?? s.mixerInput }
-          })}
+          sources={looksSources}
           send={send}
         />
       </div>
-    </>
+    </>}
+    />
   )
   const clipContent = (
-    <>
+    <ByLook
+      newLook={<NlClipPanel clips={clipSources} library={clipLibrary} send={send} onHide={() => togglePanel('clip')} />}
+      classic={<>
       <SectionLabel icon={<ClipIcon />} tooltip="Clip bin. Pick a clip for each slot and Cue to preload it (preview-ready, does not go to air), then Play, Pause, Stop, or scrub. Live state and playhead come from the server. Take a cued clip to programme with the vision-mixer controls." onHide={() => togglePanel('clip')}>Clips</SectionLabel>
       <div className="border border-zinc-800 overflow-y-auto flex-1 min-h-0 p-1.5" style={{ background: '#0d0d0d' }}>
         <ClipPanel clips={clipSources} library={clipLibrary} send={send} />
       </div>
-    </>
+    </>}
+    />
   )
   const guestsContent = activeProduction ? (
-    <>
+    <ByLook
+      newLook={<NlGuestPanel production={activeProduction} send={send} onHide={() => togglePanel('guests')} />}
+      classic={<>
       <SectionLabel icon={<GuestsIcon />} tooltip="Guest calling. Invite a guest into a reserved slot (configured in Production Options → Guest Slots) and share the guest-page link. Joined guests appear here and in the vision-mixer tiles — take them to air with the vision-mixer controls. A muted-mic badge shows when a guest has muted, emphasized while they're on PVW/PGM. Switch a guest's return-feed mode between full program (PGM) and mix-minus (PGM-N1, program without the guest's own audio). When a guest has an intercom line, click Talkback to open operator talkback: hold Talk to speak to that guest (Latch keeps it on, one guest at a time), Listen plays their line. Pick the talkback mic above the slots." onHide={() => togglePanel('guests')}>Guests</SectionLabel>
       <div className="border border-zinc-800 overflow-y-auto flex-1 min-h-0 p-1.5" style={{ background: '#0d0d0d' }}>
         <GuestPanel production={activeProduction} send={send} />
       </div>
-    </>
+    </>}
+    />
   ) : null
+  const openPipPane = activeProductionId ? () => { window.open(`/pane/pip?production=${activeProductionId}`, '_blank', 'noopener') } : undefined
   const pipContent = (
-    <>
+    <ByLook
+      newLook={<NlPipPanel onApply={handleApplyPip} onPopOut={openPipPane} onHide={() => togglePanel('pip')} />}
+      classic={<>
       <SectionLabel icon={<PipIcon />} tooltip="Picture-in-Picture editor. Select a PiP slot, then drag zones on the canvas to position them. Assign sources to zones by clicking the source chips. Use Crop / Zoom to pan and zoom individual sources within a zone. Set a border colour and width per zone. Click Take to bring the PiP to programme." onPopOut={activeProductionId ? () => { window.open(`/pane/pip?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('pip')}>PiP Editor</SectionLabel>
       <PipPanel onApply={handleApplyPip} className="flex-1 overflow-y-auto min-h-0" />
-    </>
+    </>}
+    />
   )
   const audioContent = (
     <>

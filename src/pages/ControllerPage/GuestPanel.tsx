@@ -58,7 +58,7 @@ function actionErrorMessage(err: unknown, fallback: string): string {
 // ends their return session but leaves the encoder feeding the slot.
 
 /** Badge variant + short label per guest state. */
-const STATE_BADGE: Record<GuestState, { variant: 'idle' | 'connected' | 'preview' | 'live' | 'disconnected' | 'error'; label: string }> = {
+export const STATE_BADGE: Record<GuestState, { variant: 'idle' | 'connected' | 'preview' | 'live' | 'disconnected' | 'error'; label: string }> = {
   invited:    { variant: 'idle',         label: 'INVITED' },
   joined:     { variant: 'connected',    label: 'JOINED' },
   previewing: { variant: 'preview',      label: 'PREVIEW' },
@@ -71,12 +71,12 @@ const STATE_BADGE: Record<GuestState, { variant: 'idle' | 'connected' | 'preview
  * Best-effort human name for a guest row: the invite label, else the slot's
  * "Guest N" number — never the raw mixer input (`video_in_15`, studio#221).
  */
-function guestName(g: GuestView, slotNumber: number): string {
+export function guestName(g: GuestView, slotNumber: number): string {
   return g.label?.trim() || `Guest ${slotNumber}`
 }
 
 /** Relative "expires in" / "expired" label for an ISO 8601 timestamp. */
-function expiryLabel(iso: string): string {
+export function expiryLabel(iso: string): string {
   const ms = new Date(iso).getTime()
   if (!Number.isFinite(ms)) return ''
   const deltaS = Math.round((ms - Date.now()) / 1000)
@@ -87,7 +87,7 @@ function expiryLabel(iso: string): string {
 }
 
 // TTL choices for the create form (seconds), mirroring the backend default of 1 day.
-const TTL_OPTIONS: Array<{ label: string; value: number }> = [
+export const TTL_OPTIONS: Array<{ label: string; value: number }> = [
   { label: '1 hour', value: 3600 },
   { label: '4 hours', value: 14400 },
   { label: '1 day', value: 86400 },
@@ -99,12 +99,12 @@ function mixerInputIndex(mi: string): number {
   return parseInt(/(\d+)$/.exec(mi)?.[1] ?? '0', 10)
 }
 
-interface GuestPanelProps {
-  production: Production
-  send: (msg: OutboundMessage) => void
-}
-
-export function GuestPanel({ production, send }: GuestPanelProps) {
+/**
+ * State and commands of the Guests panel, shared by the Classic and new-look
+ * versions (OL-113, #316) so both seed, invite, revoke, remove and set the
+ * return the same way.
+ */
+export function useGuestPanel(production: Production, send: (msg: OutboundMessage) => void) {
   const productionId = production.id
   const invites = useGuestsStore((s) => s.invites)
   const guestsMap = useGuestsStore((s) => s.guests)
@@ -226,6 +226,67 @@ export function GuestPanel({ production, send }: GuestPanelProps) {
     send({ type: 'RETURN_SET', mixerInput, mode })
   }
 
+  // One view per guest slot, in "Slot 1, Slot 2, …" order.
+  const slots = guestSlots.map((slot, i) => {
+    const invite = invites.find((inv) => inv.mixerInput === slot.mixerInput)
+    const guest = Object.values(guestsMap).find((g) => g.mixerInput === slot.mixerInput)
+    const returnOnly = isReturnOnlySlot(slot.sourceId, sources)
+    return {
+      slot,
+      number: i + 1,
+      invite,
+      guest,
+      badge: guest ? STATE_BADGE[guest.state] : null,
+      mode: guest ? returnModes[guest.mixerInput] : undefined,
+      onAirOrPvw: guest ? pgmInput === guest.mixerInput || pvwInput === guest.mixerInput : false,
+      onAir: guest ? pgmInput === guest.mixerInput : false,
+      onPvw: guest ? pvwInput === guest.mixerInput : false,
+      returnOnly,
+      sourceName: returnOnly ? (sources.find((s) => s.id === slot.sourceId)?.name ?? slot.sourceId) : null,
+      failure: guestHealth[slot.mixerInput],
+      talkbackView: guest ? talkback[guest.guestId] : undefined,
+      kickTitle: returnOnly
+        ? 'Remove guest: ends their return session. The encoder keeps feeding this slot until you stop it.'
+        : 'Remove guest',
+    }
+  })
+
+  return {
+    productionActive,
+    talkbackManager,
+    anyTalkbackLine,
+    openInviteSlot,
+    setOpenInviteSlot,
+    label,
+    setLabel,
+    ttlS,
+    setTtlS,
+    creating,
+    disabledReason,
+    actionError,
+    slots,
+    openInvite,
+    handleCreateForSlot,
+    handleRevoke,
+    handleKick,
+    handleReturnMode,
+  }
+}
+
+export type GuestSlotView = ReturnType<typeof useGuestPanel>['slots'][number]
+
+interface GuestPanelProps {
+  production: Production
+  send: (msg: OutboundMessage) => void
+}
+
+export function GuestPanel({ production, send }: GuestPanelProps) {
+  const {
+    productionActive, talkbackManager, anyTalkbackLine, openInviteSlot, setOpenInviteSlot,
+    label, setLabel, ttlS, setTtlS, creating, disabledReason, actionError, slots,
+    openInvite, handleCreateForSlot, handleRevoke, handleKick, handleReturnMode,
+  } = useGuestPanel(production, send)
+
   return (
     <div className="flex flex-col gap-3 text-zinc-300">
 
@@ -247,26 +308,15 @@ export function GuestPanel({ production, send }: GuestPanelProps) {
         <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-500">Guest Slots</span>
         {anyTalkbackLine && productionActive && <TalkbackDevicePicker />}
 
-        {guestSlots.length === 0 ? (
+        {slots.length === 0 ? (
           !disabledReason && (
             <p className="text-[9px] text-zinc-600 px-1 leading-snug">
               No guest slots on this production. Add guest slots in Production Options (Sources · Graphics · Guest Slots).
             </p>
           )
         ) : (
-          guestSlots.map((slot, i) => {
-            const invite = invites.find((inv) => inv.mixerInput === slot.mixerInput)
-            const guest = Object.values(guestsMap).find((g) => g.mixerInput === slot.mixerInput)
-            const badge = guest ? STATE_BADGE[guest.state] : null
-            const mode = guest ? returnModes[guest.mixerInput] : undefined
-            const onAirOrPvw = guest ? pgmInput === guest.mixerInput || pvwInput === guest.mixerInput : false
-            const returnOnly = isReturnOnlySlot(slot.sourceId, sources)
-            const sourceName = returnOnly ? (sources.find((s) => s.id === slot.sourceId)?.name ?? slot.sourceId) : null
-            const failure = guestHealth[slot.mixerInput]
-            const talkbackView = guest ? talkback[guest.guestId] : undefined
-            const kickTitle = returnOnly
-              ? 'Remove guest: ends their return session. The encoder keeps feeding this slot until you stop it.'
-              : 'Remove guest'
+          slots.map(({ slot, number, invite, guest, badge, mode, onAirOrPvw, returnOnly, sourceName, failure, talkbackView, kickTitle }) => {
+            const i = number - 1
 
             return (
               <div key={slot.mixerInput} className={cn('flex flex-col gap-1.5 border bg-zinc-950 px-2.5 py-2', failure ? 'border-red-700' : 'border-zinc-800')}>
