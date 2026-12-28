@@ -271,13 +271,12 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
     let cancelled = false
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null
     let reconnectCount = 0
-    // Whether any socket for this production ever reached OPEN. A close *without*
-    // a prior open is how a rejected upgrade (e.g. the OSC reverse proxy answering the
+    // Whether the current socket ever reached OPEN. A close *without* a prior
+    // open is how a rejected upgrade (e.g. the OSC reverse proxy answering the
     // handshake with HTTP 401) surfaces to the browser — the status code is
     // not readable client-side, but "never opened" is a strong auth-failure
     // signal, since a genuine network drop of an established connection would
-    // have opened first. It is not reset per attempt: after a good connection, a
-    // failed reconnect usually means the backend is still restarting.
+    // have opened first.
     let everOpened = false
 
     const connect = async () => {
@@ -286,6 +285,7 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
       const token = await getApiToken().catch(() => undefined)
       const wsUrl = new URL(`${WS_BASE}/ws/productions/${productionId}/controller`)
 
+      everOpened = false
       // The SAT travels as a WS subprotocol (osc.bearer.<token>), not a
       // ?token= query param — the OSC ingress gate has never accepted the
       // latter on a WS upgrade (issue #144). See lib/sat.ts.
