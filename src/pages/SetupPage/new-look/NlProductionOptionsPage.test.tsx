@@ -21,7 +21,7 @@ import { useGraphicsStore } from '@/store/graphics.store'
 import { useOutputsStore } from '@/store/outputs.store'
 import { LIVE_OPTIONS_FOOTER, ProductionOptionsModal, ProductionsPanel } from '../ProductionsPanel'
 import { ProductionsPage } from '@/pages/ProductionsPage'
-import { NlProductionOptionsPage } from './NlProductionOptionsPage'
+import { MISSING_CONFIG_NAME, MISSING_NAME, NlProductionOptionsPage } from './NlProductionOptionsPage'
 import { OPTIONS_SECTIONS, SECTION_PROPERTIES } from './productionOptionsSections'
 import { UNSAVED_TITLE } from './UnsavedChanges'
 
@@ -479,6 +479,25 @@ describe('unsaved changes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Configs' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Leave without saving' }))
     expect(await screen.findByRole('button', { name: '+ New Config' })).toBeTruthy()
+    expect(vi.mocked(productionsApi.create)).not.toHaveBeenCalled()
+  })
+
+  it('Create says what is missing instead of being greyed out', async () => {
+    useLookStore.setState({ look: 'new' })
+    renderInRouter(<ProductionsPanel />)
+    fireEvent.click(screen.getByRole('button', { name: '+ New Production' }))
+    openSection('Outputs')
+    const create = screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement
+    expect(create.disabled).toBe(false)
+    fireEvent.click(create)
+    expect(screen.getByRole('alert').textContent).toBe(MISSING_NAME)
+    // Back on General, where the name goes.
+    expect(screen.getByLabelText('Name')).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Match' } })
+    fireEvent.click(screen.getByLabelText('Save these settings'))
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    expect(screen.getByRole('alert').textContent).toBe(MISSING_CONFIG_NAME)
     expect(vi.mocked(productionsApi.create)).not.toHaveBeenCalled()
   })
 

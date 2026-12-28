@@ -294,6 +294,9 @@ export function NlProductionOptionsPage({ production, onClose, initialSection = 
 // A new production
 // ---------------------------------------------------------------------------
 
+export const MISSING_NAME = 'Give the production a name first.'
+export const MISSING_CONFIG_NAME = 'Name the saved settings, or untick Save these settings.'
+
 interface NewPageProps {
   onClose: () => void
   onCreated: () => void
@@ -304,12 +307,17 @@ export function NlNewProductionPage({ onClose, onCreated }: NewPageProps) {
   const [section, setSection] = useState<OptionsSectionId>('general')
   const [createError, setCreateError] = useState<string | null>(null)
   const { question, requestLeave } = useUnsavedChangesGuard(n.dirty && !n.saving, onClose)
-  const canCreate = !!n.name.trim() && !(n.saveAsConfig && !n.configName.trim()) && !n.saving
 
   async function handleCreate() {
-    if (!canCreate) {
-      // Say what is missing instead of a silent, disabled button.
-      if (!n.name.trim()) setSection('general')
+    if (n.saving) return
+    // Say what is missing instead of a silent, disabled button.
+    if (!n.name.trim()) {
+      setSection('general')
+      setCreateError(MISSING_NAME)
+      return
+    }
+    if (n.saveAsConfig && !n.configName.trim()) {
+      setCreateError(MISSING_CONFIG_NAME)
       return
     }
     setCreateError(null)
@@ -394,7 +402,7 @@ export function NlNewProductionPage({ onClose, onCreated }: NewPageProps) {
             )}
           </>
         )}
-        primary={<NlButton variant="primary" onClick={() => void handleCreate()} disabled={!canCreate}>{n.saving ? 'Creating…' : 'Create'}</NlButton>}
+        primary={<NlButton variant="primary" onClick={() => void handleCreate()} disabled={n.saving}>{n.saving ? 'Creating…' : 'Create'}</NlButton>}
         banner={createError && <p role="alert" className="m-0 text-xs text-[var(--nl-warning)]">{createError}</p>}
       >
         {body()}
