@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useId, useRef, useState, useCallback } from 'react'
 import { BASE } from '@/lib/api'
 import { authenticateWithOpenLive, getApiToken } from '@/lib/sat'
-import { useProgramStartMs, getProgramMode } from '@/store/programClock.store'
+import { useProgramStartMs, getProgramMode, type ProgramMode } from '@/store/programClock.store'
 import { useProductionStore } from '@/store/production.store'
 import { useProductionsStore } from '@/store/productions.store'
+import { useLook } from '@/store/look.store'
+import { NlButton } from '@/components/new-look'
+import { cn } from '@/lib/cn'
 
 // ── Server time sync ──────────────────────────────────────────────────────────
 async function fetchServerOffset(): Promise<number> {
@@ -42,11 +45,22 @@ function formatHMS(totalSec: number): string {
   return `${pad2(h)}:${pad2(m)}:${pad2(s)}`
 }
 
+/** New-look program clock labels, in sentence case (OL-108b, #326). */
+const NL_PROGRAM_LABEL: Record<ProgramMode, string> = {
+  idle: 'Program',
+  scheduled: 'Scheduled',
+  countdown: 'Countdown',
+  onair: 'On air',
+  expired: 'Past',
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 export function TimerBar() {
   const [serverOffset, setServerOffset] = useState(0)
   const [now, setNow] = useState(() => Date.now())
   const [tz] = useState(tzAbbr)
+  const isNewLook = useLook() === 'new'
+  const startInputId = useId()
 
   const activeProductionId = useProductionStore((s) => s.activeProductionId)
   const updateAirTime = useProductionsStore((s) => s.updateAirTime)
@@ -146,6 +160,65 @@ export function TimerBar() {
     if (activeProductionId) void updateAirTime(activeProductionId, null)
     setPopoverOpen(false)
   }, [activeProductionId, updateAirTime])
+
+  // New look (OL-108b, #326): the same clocks and start-time setting, in the
+  // new style. The state is in the label (Countdown, On air), not only in the mark.
+  if (isNewLook) {
+    const programMark = mode === 'onair' ? 'bg-[var(--nl-on-air)]' : mode === 'countdown' ? 'bg-[var(--nl-warning)]' : null
+    const programText = NL_PROGRAM_LABEL[mode]
+    return (
+      <div data-testid="nl-timer" className="flex items-center gap-1 text-[var(--nl-text)]">
+        <div className="flex flex-col justify-center h-8 px-2 leading-tight" title="Local time (server-synced)">
+          <span className="text-[10px] text-[var(--nl-text-muted)]">{tz}</span>
+          <span className="nl-mono text-xs tabular-nums">{wallTime}</span>
+        </div>
+        <div className="relative" ref={popoverRef}>
+          <button
+            type="button"
+            onClick={openPopover}
+            title={activeProductionId ? 'Set program start time' : 'No active production'}
+            disabled={!activeProductionId}
+            aria-expanded={popoverOpen}
+            className={cn(
+              'flex flex-col justify-center items-start h-8 px-2 leading-tight rounded-[var(--nl-radius-control)] border-0 text-left normal-case tracking-normal cursor-pointer',
+              'bg-[var(--nl-button)] hover:bg-[var(--nl-button-hover)] text-[var(--nl-text)]',
+              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nl-accent)]',
+              'disabled:opacity-50 disabled:cursor-not-allowed',
+              popoverOpen && 'bg-[var(--nl-button-hover)]',
+            )}
+          >
+            <span className="inline-flex items-center gap-1 text-[10px] text-[var(--nl-text-muted)]">
+              {programMark && <span aria-hidden="true" className={cn('inline-block w-1.5 h-1.5 rounded-full', programMark)} />}
+              {programText}
+            </span>
+            <span className="nl-mono text-xs tabular-nums">{programDisplay}</span>
+          </button>
+
+          {popoverOpen && (
+            <div className="absolute top-full right-0 mt-1 z-50 flex flex-col gap-2 p-3 rounded-[var(--nl-radius-panel)] bg-[var(--nl-popover)] shadow-xl" style={{ minWidth: 240 }}>
+              <label htmlFor={startInputId} className="text-xs font-medium text-[var(--nl-text-muted)]">Program start time</label>
+              <input
+                id={startInputId}
+                key={popoverKey}
+                ref={inputRef}
+                type="datetime-local"
+                defaultValue={inputDefaultValue}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitStartTime()
+                  if (e.key === 'Escape') setPopoverOpen(false)
+                }}
+                className="w-full h-8 px-2 rounded-[var(--nl-radius-control)] border-0 bg-[var(--nl-field)] text-[var(--nl-text)] text-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--nl-accent)]"
+              />
+              <div className="flex gap-1.5">
+                <NlButton size="sm" variant="primary" className="flex-1" onClick={commitStartTime}>Set</NlButton>
+                {programStartMs !== null && <NlButton size="sm" onClick={clearStartTime}>Clear</NlButton>}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="flex items-center gap-0 text-[10px] font-mono border border-zinc-800 bg-zinc-950">

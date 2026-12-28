@@ -1,10 +1,12 @@
 import { useCallback, useState } from 'react'
 import {
-  DEFAULT_SIZES,
+  applyReadyLayout,
+  layoutSizes,
   loadLayout,
   resetPair as resetPairSizes,
   saveLayout,
   type AreaKey,
+  type LayoutId,
   type NewLookLayout,
   type PanelKey,
   type Sizes,
@@ -25,13 +27,16 @@ export interface NewLookLayoutControls {
   setSizes: (sizes: Partial<Sizes>) => void
   /** Double-click on a divider. Ignored while locked. */
   resetPair: (a: AreaKey, b: AreaKey) => void
-  /** Reset button: every size back to its default. Visible panels and lock stay. */
+  /** Reset button: every size back to the chosen layout's. Visible panels and lock stay. */
   resetSizes: () => void
+  /** Pick a ready-made layout (OL-108b, #326): its panels and sizes. Works while locked. */
+  chooseLayout: (id: LayoutId) => void
   setLocked: (locked: boolean) => void
 }
 
 /**
- * The new-look production screen layout (OL-108a, #325), saved in this
+ * The new-look production screen layout (OL-108a #325, ready-made layouts
+ * OL-108b #326), saved in this
  * browser on every change. Local UI state only: nothing here is sent to the
  * API or the controller WebSocket.
  */
@@ -59,12 +64,16 @@ export function useNewLookLayout(): NewLookLayoutControls {
   }, [update])
 
   const resetSizes = useCallback(() => {
-    update((prev) => ({ ...prev, sizes: { ...DEFAULT_SIZES } }))
+    update((prev) => ({ ...prev, sizes: layoutSizes(prev.layoutId) }))
+  }, [update])
+
+  const chooseLayout = useCallback((id: LayoutId) => {
+    update((prev) => applyReadyLayout(prev, id))
   }, [update])
 
   const setLocked = useCallback((locked: boolean) => {
     update((prev) => (prev.locked === locked ? prev : { ...prev, locked }))
   }, [update])
 
-  return { layout, togglePanel, setSizes, resetPair, resetSizes, setLocked }
+  return { layout, togglePanel, setSizes, resetPair, resetSizes, chooseLayout, setLocked }
 }

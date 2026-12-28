@@ -17,10 +17,24 @@ export type Panels = Record<PanelKey, boolean>
 export type AreaKey = PanelKey | 'videoRow' | 'bottomRow'
 export type Sizes = Record<AreaKey, number>
 
+/**
+ * Stable ids of the ready-made layouts (OL-108b, #326). Saved in the browser
+ * and used by other parts of the new look (e.g. the audio panel opens in Full
+ * in the `audio` layout, OL-111c #339), so never rename them; the labels
+ * shown to the user live in `READY_LAYOUTS`.
+ */
+export type LayoutId = 'solo' | 'vision' | 'audio' | 'all'
+
 export interface NewLookLayout {
   panels: Panels
   sizes: Sizes
   locked: boolean
+  /**
+   * The ready-made layout chosen last, or `null` for the starting layout (the
+   * panels Classic shows on a first visit). Hiding or showing a panel keeps
+   * it, and Reset goes back to its sizes.
+   */
+  layoutId: LayoutId | null
 }
 
 export const NEW_LOOK_LAYOUT_KEY = 'ol-studio-new-look-layout'
@@ -63,12 +77,80 @@ export const DEFAULT_PANELS: Readonly<Panels> = {
   multiviewer: true, pgm: true, controller: true, audio: true, pip: false, fx: false, clip: false, guests: false,
 }
 
+export interface ReadyLayout {
+  id: LayoutId
+  label: string
+  panels: Readonly<Panels>
+  sizes: Readonly<Sizes>
+}
+
+const ALL_PANELS: Readonly<Panels> = {
+  multiviewer: true, pgm: true, controller: true, fx: true, clip: true, guests: true, pip: true, audio: true,
+}
+const NO_PANELS: Readonly<Panels> = {
+  multiviewer: false, pgm: false, controller: false, fx: false, clip: false, guests: false, pip: false, audio: false,
+}
+
+/**
+ * The ready-made layouts (#311, requirement 4), in the order they are offered.
+ * Sizes follow the mockup; every split's minimum widths fit in a 1440 px wide
+ * window, so Solo operator, Vision and Audio never scroll sideways there. PiP
+ * is only shown when the production has PiPs, whatever the layout says.
+ */
+export const READY_LAYOUTS: readonly ReadyLayout[] = [
+  {
+    id: 'solo',
+    label: 'Solo operator',
+    panels: { ...NO_PANELS, multiviewer: true, controller: true, clip: true, guests: true, audio: true },
+    sizes: { ...DEFAULT_SIZES, videoRow: 620, bottomRow: 380, controller: 700, clip: 300, guests: 300, audio: 560 },
+  },
+  {
+    id: 'vision',
+    label: 'Vision',
+    panels: { ...NO_PANELS, multiviewer: true, pgm: true, controller: true, clip: true, pip: true },
+    sizes: { ...DEFAULT_SIZES, videoRow: 620, bottomRow: 380, controller: 900, clip: 300, pip: 480 },
+  },
+  {
+    id: 'audio',
+    label: 'Audio',
+    panels: { ...NO_PANELS, multiviewer: true, pgm: true, controller: true, audio: true },
+    sizes: { ...DEFAULT_SIZES, videoRow: 480, bottomRow: 520, controller: 500, audio: 1300 },
+  },
+  {
+    id: 'all',
+    label: 'All panels',
+    panels: ALL_PANELS,
+    sizes: { ...DEFAULT_SIZES, videoRow: 600, bottomRow: 400, controller: 620, fx: 220, clip: 250, guests: 250, pip: 400, audio: 400 },
+  },
+]
+
+export function readyLayout(id: LayoutId): ReadyLayout {
+  const found = READY_LAYOUTS.find((l) => l.id === id)
+  if (!found) throw new Error(`Unknown layout: ${id}`)
+  return found
+}
+
+function isLayoutId(value: unknown): value is LayoutId {
+  return READY_LAYOUTS.some((l) => l.id === value)
+}
+
+/** The sizes Reset goes back to: the chosen layout's, or the starting sizes. */
+export function layoutSizes(id: LayoutId | null): Sizes {
+  return { ...(id === null ? DEFAULT_SIZES : readyLayout(id).sizes) }
+}
+
+/** Switch to a ready-made layout: its panels and sizes. The lock stays as it is. */
+export function applyReadyLayout(layout: NewLookLayout, id: LayoutId): NewLookLayout {
+  const ready = readyLayout(id)
+  return { ...layout, layoutId: id, panels: { ...ready.panels }, sizes: { ...ready.sizes } }
+}
+
 /** Weights are clamped to this range so a corrupt saved value cannot hide or blow up a panel. */
 const MAX_WEIGHT = 100_000
 const MIN_WEIGHT = 1
 
 export function defaultLayout(): NewLookLayout {
-  return { panels: { ...DEFAULT_PANELS }, sizes: { ...DEFAULT_SIZES }, locked: false }
+  return { panels: { ...DEFAULT_PANELS }, sizes: { ...DEFAULT_SIZES }, locked: false, layoutId: null }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -102,6 +184,7 @@ export function parseLayout(raw: string | null): NewLookLayout {
     for (const key of AREA_KEYS) layout.sizes[key] = cleanWeight(s[key], DEFAULT_SIZES[key])
   }
   if (typeof parsed.locked === 'boolean') layout.locked = parsed.locked
+  if (isLayoutId(parsed.layoutId)) layout.layoutId = parsed.layoutId
   return layout
 }
 
