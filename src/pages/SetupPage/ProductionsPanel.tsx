@@ -643,8 +643,12 @@ export function ProductionOptionsModal({ production, onClose }: OptionsModalProp
   // Valid sources in pad order, compacted onto the lowest free pads (skipping
   // orphan pads). Non-contiguous gaps arise when remove+shift backend writes
   // partially fail.
+  // A running mixer keeps the inputs it was built with, so while the production
+  // is active or activating every source stays on, and is shown at, its stored pad.
   const validSources = slotSources.filter((s) => !orphanPads.has(s.mixerInput)).sort(byPad)
-  const validTargets = compactTargets(validSources, orphanPads)
+  const validTargets = isActive || production.status === 'activating'
+    ? validSources.map((s) => s.mixerInput)
+    : compactTargets(validSources, orphanPads)
 
   const [assignments, setAssignments] = useState<Record<string, string>>(() => ({
     ...assignmentsByPad(slotSources.filter((s) => orphanPads.has(s.mixerInput))),
