@@ -25,7 +25,8 @@ import { NlMultiviewerPanel, NlPgmPanel } from './new-look/MonitorPanels'
 import { ByLook } from '@/components/look/ByLook'
 import { useLook } from '@/store/look.store'
 import { ProductionWorkspace } from './new-look/ProductionWorkspace'
-import { LayoutControls } from './new-look/LayoutControls'
+import { LayoutControls, LayoutPicker } from './new-look/LayoutControls'
+import { NlTopBar, type PanelButton } from './new-look/NlTopBar'
 import { useNewLookLayout } from './new-look/useNewLookLayout'
 import type { SplitArea } from './new-look/SplitGroup'
 import { Modal } from '@/components/ui/Modal'
@@ -883,6 +884,18 @@ export function ControllerPage() {
     { key: 'audio',       Icon: AudioIcon        },
     { key: 'fx',          Icon: LooksIcon        },
   ] as const
+  // New-look top bar (OL-108b, #326): the same panels, with names. PiP is only
+  // offered when the production has PiPs, as in Classic.
+  const NL_PANEL_BUTTONS: PanelButton[] = [
+    { key: 'multiviewer', label: 'Multiviewer' },
+    { key: 'pgm',         label: 'PGM' },
+    { key: 'controller',  label: 'Controller' },
+    ...(numPips > 0 ? [{ key: 'pip', label: 'PiP' } as const] : []),
+    { key: 'clip',        label: 'Clips' },
+    { key: 'guests',      label: 'Guests' },
+    { key: 'audio',       label: 'Audio' },
+    { key: 'fx',          label: 'Looks' },
+  ]
 
   const showBottomRow = panels.controller || panels.audio || (panels.pip && numPips > 0) || panels.fx || panels.clip || panels.guests
 
@@ -1163,6 +1176,27 @@ export function ControllerPage() {
   return (
     <>
     <div className="flex flex-col flex-1 min-h-0" style={{ background: '#000000' }}>
+      {isNewLook ? (
+        <NlTopBar
+          productionName={activeProduction?.name ?? 'Studio'}
+          panelButtons={isPhone ? [] : NL_PANEL_BUTTONS}
+          panels={panels}
+          onTogglePanel={togglePanel}
+          isOnAir={isOnAir}
+          layoutControls={isPhone ? undefined : (
+            <>
+              <LayoutPicker layoutId={newLookLayout.layout.layoutId} onChoose={newLookLayout.chooseLayout} />
+              {resizable && (
+                <LayoutControls
+                  locked={newLookLayout.layout.locked}
+                  onLockedChange={newLookLayout.setLocked}
+                  onReset={newLookLayout.resetSizes}
+                />
+              )}
+            </>
+          )}
+        />
+      ) : (
       <PageHeader
         title={
           <div className="flex items-center gap-3 min-w-0">
@@ -1181,13 +1215,6 @@ export function ControllerPage() {
                 <Icon />
               </button>
             ))}
-            {resizable && (
-              <LayoutControls
-                locked={newLookLayout.layout.locked}
-                onLockedChange={newLookLayout.setLocked}
-                onReset={newLookLayout.resetSizes}
-              />
-            )}
           </div>
         }
         actions={
@@ -1211,6 +1238,7 @@ export function ControllerPage() {
           </div>
         }
       />
+      )}
 
       {/* Pre-deactivation idle-timeout warning, surfaced where the operator
           actually works (#130). Not rendered on the phone tier, which shows the

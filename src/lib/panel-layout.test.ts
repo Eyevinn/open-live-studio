@@ -4,11 +4,15 @@ import {
   DEFAULT_SIZES,
   MIN_SIZES,
   NEW_LOOK_LAYOUT_KEY,
+  READY_LAYOUTS,
+  applyReadyLayout,
   clampDelta,
   defaultLayout,
+  layoutSizes,
   loadLayout,
   moveDivider,
   parseLayout,
+  readyLayout,
   resetPair,
   saveLayout,
 } from './panel-layout'
@@ -89,5 +93,50 @@ describe('new-look panel layout (OL-108a, #325)', () => {
     expect(next.multiviewer).toBe(900)
     expect(next.pgm).toBe(900)
     expect(next.controller).toBe(123)
+  })
+})
+
+describe('ready-made layouts (OL-108b, #326)', () => {
+  const on = (id: Parameters<typeof readyLayout>[0]) =>
+    Object.entries(readyLayout(id).panels).filter(([, v]) => v).map(([k]) => k).sort()
+
+  it('offers Solo operator, Vision, Audio and All panels under stable ids', () => {
+    expect(READY_LAYOUTS.map((l) => [l.id, l.label])).toEqual([
+      ['solo', 'Solo operator'], ['vision', 'Vision'], ['audio', 'Audio'], ['all', 'All panels'],
+    ])
+  })
+
+  it('shows the panels listed in #311', () => {
+    expect(on('solo')).toEqual(['audio', 'clip', 'controller', 'guests', 'multiviewer'])
+    expect(on('vision')).toEqual(['clip', 'controller', 'multiviewer', 'pgm', 'pip'])
+    expect(on('audio')).toEqual(['audio', 'controller', 'multiviewer', 'pgm'])
+    expect(on('all')).toEqual(['audio', 'clip', 'controller', 'fx', 'guests', 'multiviewer', 'pgm', 'pip'])
+  })
+
+  it('Solo operator, Vision and Audio fit a 1440 px window without sideways scrolling', () => {
+    // 60 px nav bar, 12 px padding each side of the bottom row, 8 px per divider.
+    const available = 1440 - 60 - 24
+    for (const id of ['solo', 'vision', 'audio'] as const) {
+      const shown = (['controller', 'fx', 'clip', 'guests', 'pip', 'audio'] as const).filter((k) => readyLayout(id).panels[k])
+      const needed = shown.reduce((sum, k) => sum + MIN_SIZES[k], 0) + 8 * (shown.length - 1)
+      expect(needed, id).toBeLessThanOrEqual(available)
+    }
+  })
+
+  it('choosing a layout sets its panels and sizes and keeps the lock', () => {
+    const next = applyReadyLayout({ ...defaultLayout(), locked: true }, 'vision')
+    expect(next).toEqual({ panels: readyLayout('vision').panels, sizes: readyLayout('vision').sizes, locked: true, layoutId: 'vision' })
+  })
+
+  it('Reset sizes are the chosen layout\'s, or the starting sizes before one is chosen', () => {
+    expect(layoutSizes(null)).toEqual(DEFAULT_SIZES)
+    expect(layoutSizes('audio')).toEqual(readyLayout('audio').sizes)
+  })
+
+  it('saves the chosen layout, and ignores an unknown one', () => {
+    expect(defaultLayout().layoutId).toBeNull()
+    expect(parseLayout(JSON.stringify({ layoutId: 'audio' })).layoutId).toBe('audio')
+    expect(parseLayout(JSON.stringify({ layoutId: 'broadcast' })).layoutId).toBeNull()
+    expect(parseLayout(JSON.stringify({ layoutId: 7 })).layoutId).toBeNull()
   })
 })
