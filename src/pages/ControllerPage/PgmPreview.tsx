@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useImperativeHandle, forwardRef } from 'react'
+import { useEffect, useRef, useState, useImperativeHandle, forwardRef, type ReactNode } from 'react'
 
 const MAX_RETRIES = 5
 import { WhepClient } from '@/lib/webrtc'
@@ -6,6 +6,8 @@ import { getApiToken } from '@/lib/sat'
 import { Badge } from '@/components/ui/Badge'
 import type { ViewerConnectionState } from '@/store/viewer.store'
 import { BASE as API_BASE } from '@/lib/base'
+import { cn } from '@/lib/cn'
+import type { MonitorStatusInfo } from './ProgramPreview'
 
 interface PgmChannel { label: string; url: string }
 
@@ -18,6 +20,10 @@ interface PgmPreviewProps {
   audioTrack: number
   onAudioTrackChange: (i: number) => void
   onAudioTrackCount?: (n: number) => void
+  /** Extra classes for the frame (new look, OL-110). Classic passes none. */
+  className?: string
+  /** Replaces the Classic LIVE / CONNECTING / RETRYING badges (new look, OL-110). */
+  renderStatus?: (status: MonitorStatusInfo) => ReactNode
 }
 
 export interface PgmPreviewHandle {
@@ -29,7 +35,7 @@ export interface PgmPreviewHandle {
  * independently of the multiviewer — does NOT use the shared viewer store,
  * so the two streams can coexist in the same page without conflicting.
  */
-export const PgmPreview = forwardRef<PgmPreviewHandle, PgmPreviewProps>(function PgmPreview({ channels, selectedUrl, onSelectUrl: _onSelectUrl, audioOn, onAudioOnChange: _onAudioOnChange, audioTrack, onAudioTrackChange: _onAudioTrackChange, onAudioTrackCount }: PgmPreviewProps, ref) {
+export const PgmPreview = forwardRef<PgmPreviewHandle, PgmPreviewProps>(function PgmPreview({ channels, selectedUrl, onSelectUrl: _onSelectUrl, audioOn, onAudioOnChange: _onAudioOnChange, audioTrack, onAudioTrackChange: _onAudioTrackChange, onAudioTrackCount, className, renderStatus }: PgmPreviewProps, ref) {
   const videoRef = useRef<HTMLVideoElement>(null)
 
   useImperativeHandle(ref, () => ({
@@ -245,7 +251,7 @@ export const PgmPreview = forwardRef<PgmPreviewHandle, PgmPreviewProps>(function
   const videoMuted = !audioOn || audioTrackCount > 1
 
   return (
-    <div className="relative h-full aspect-video max-w-full border border-zinc-800 flex flex-col" style={{ background: '#000' }}>
+    <div className={cn('relative h-full aspect-video max-w-full border border-zinc-800 flex flex-col', className)} style={{ background: '#000' }}>
       <div className="flex-1 min-h-0 relative">
         <video
           ref={videoRef}
@@ -260,6 +266,7 @@ export const PgmPreview = forwardRef<PgmPreviewHandle, PgmPreviewProps>(function
             <span className="text-zinc-500 text-xs font-mono uppercase tracking-widest">NO SIGNAL</span>
           </div>
         )}
+        {renderStatus ? renderStatus({ connectionState, retryCountdown, hasVideo }) : (
         <div className="absolute bottom-2 right-2 pointer-events-none" style={{ zIndex: 2 }}>
           {connectionState === 'connected' && hasVideo && <Badge variant="live" label="LIVE" />}
           {(connectionState === 'connecting' || (connectionState === 'connected' && !hasVideo)) && (
@@ -270,6 +277,7 @@ export const PgmPreview = forwardRef<PgmPreviewHandle, PgmPreviewProps>(function
           )}
           {connectionState === 'failed' && <Badge variant="disconnected" label="SIGNAL LOST" />}
         </div>
+        )}
       </div>
     </div>
   )
