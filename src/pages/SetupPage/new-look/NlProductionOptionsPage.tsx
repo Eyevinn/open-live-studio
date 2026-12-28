@@ -14,6 +14,8 @@ import {
 import { NlPropertyFields } from './NlPropertyFields'
 import { OPTIONS_SECTIONS, SECTION_PROPERTIES, type OptionsSectionId } from './productionOptionsSections'
 import { UnsavedChangesDialog, useUnsavedChangesGuard } from './UnsavedChanges'
+import { NlReadyCheck } from './NlReadyCheck'
+import { useReadyCheck } from './useReadyCheck'
 
 /**
  * Production options in the new look (OL-116a, #327): a page with sections
@@ -158,6 +160,7 @@ export function NlProductionOptionsPage({ production, onClose, initialSection = 
   }
 
   const ro = o.isActive
+  const readyItems = useReadyCheck(production)
   const slotAssignments = production.sources.filter((s) => !isGuestSlotAssignment(s))
 
   function body() {
@@ -278,6 +281,7 @@ export function NlProductionOptionsPage({ production, onClose, initialSection = 
         primary={<NlButton variant="primary" onClick={() => void handleDone()}>Done</NlButton>}
         banner={(
           <>
+            {readyItems && <NlReadyCheck items={readyItems} onGo={setSection} />}
             {ro && <p role="note" className="m-0 px-3 py-2 rounded-[var(--nl-radius-control)] text-xs bg-[var(--nl-warning)] text-[var(--nl-warning-ink)]">{LIVE_OPTIONS_FOOTER}</p>}
             {saveError && <p role="alert" className="m-0 text-xs text-[var(--nl-warning)]">{saveError}</p>}
           </>
