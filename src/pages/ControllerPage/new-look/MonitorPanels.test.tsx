@@ -35,6 +35,9 @@ const h = vi.hoisted(() => {
   class FakeWhepClient {
     static instances: FakeWhepClient[] = []
     static audioTracks = 4
+    /** When set, connect() waits until `finishConnect()` is called (a slow first connect). */
+    static deferConnect = false
+    finishConnect: (() => void) | null = null
     closeCalls = 0
     disconnectCalls = 0
     connectCalls = 0
@@ -45,6 +48,7 @@ const h = vi.hoisted(() => {
     }
     async connect(): Promise<boolean> {
       this.connectCalls++
+      if (FakeWhepClient.deferConnect) await new Promise<void>((resolve) => { this.finishConnect = resolve })
       const n = FakeWhepClient.instances.length
       this.stream = new FakeMediaStream([
         new FakeTrack(`v${n}`, 'video'),
@@ -89,7 +93,7 @@ const h = vi.hoisted(() => {
     resume(): Promise<void> { return Promise.resolve() }
     close(): Promise<void> { return Promise.resolve() }
   }
-  return { FakeMediaStream, FakeWhepClient, FakeAudioContext, routes }
+  return { FakeTrack, FakeMediaStream, FakeWhepClient, FakeAudioContext, routes }
 })
 
 vi.mock('@/lib/webrtc', async (importOriginal) => ({
@@ -155,6 +159,7 @@ function choose(name: RegExp, label: string) {
 beforeEach(() => {
   h.FakeWhepClient.instances = []
   h.FakeWhepClient.audioTracks = 4
+  h.FakeWhepClient.deferConnect = false
   h.FakeAudioContext.created = 0
   h.routes.length = 0
   vi.stubGlobal('MediaStream', h.FakeMediaStream)
@@ -231,6 +236,30 @@ describe.each([
     expect(h.FakeAudioContext.created).toBe(0)
     choose(listenName, 'Off')
     expect(videoOf(container).muted).toBe(true)
+  })
+})
+
+describe('multiviewer: sound chosen before every track has arrived', () => {
+  it('mutes the element again when more tracks arrive, so only the chosen track plays', async () => {
+    // The stream first reports one audio track; the rest arrive through onaddtrack
+    // (useWebRTC updates audioTrackCount from there, without a new stream).
+    h.FakeWhepClient.audioTracks = 1
+    const { container } = render(<Mv />)
+    await waitFor(() => expect(useViewerStore.getState().audioTrackCount).toBe(1))
+    choose(/listen to, multiviewer/i, 'Program')
+    expect(videoOf(container).muted).toBe(false)
+
+    const stream = h.FakeWhepClient.instances[0]!.stream!
+    act(() => {
+      for (const id of ['a1-1', 'a1-2', 'a1-3']) {
+        const track = new h.FakeTrack(id, 'audio')
+        stream.tracks.push(track)
+        stream.onaddtrack?.({ track })
+      }
+    })
+    expect(useViewerStore.getState().audioTrackCount).toBe(4)
+    expect(videoOf(container).muted).toBe(true)
+    expect(heard()).toEqual(['a1-0'])
   })
 })
 
@@ -334,6 +363,31 @@ describe('when the picture is lost', () => {
     expect(h.FakeWhepClient.instances).toHaveLength(2)
     decodeFrames(container)
     expect(screen.queryByTestId('monitor-status')).toBeNull()
+  })
+
+  it.each([
+    ['multiviewer', () => <Mv />],
+    ['program', () => <Pgm />],
+  ] as const)('the %s panel reads "Connecting", not "Connection lost", while the first connect is slow', async (_name, ui) => {
+    h.FakeWhepClient.deferConnect = true
+    const { container } = render(ui())
+    await waitFor(() => expect(h.FakeWhepClient.instances[0]?.finishConnect).toBeTruthy())
+    const status = screen.getByTestId('monitor-status').textContent
+    expect(status).toContain('Connecting')
+    expect(status).not.toContain('Connection lost')
+
+    await act(async () => { h.FakeWhepClient.instances[0]!.finishConnect!() })
+    decodeFrames(container)
+    expect(screen.queryByTestId('monitor-status')).toBeNull()
+  })
+
+  it('a first connect that fails says it cannot connect, not that the connection was lost', () => {
+    render(<Mv />)
+    act(() => { useViewerStore.setState({ connectionState: 'error', retryCountdown: 4 }) })
+    const status = screen.getByTestId('monitor-status').textContent
+    expect(status).toContain('Cannot connect')
+    expect(status).toContain('Trying again in 4 s')
+    expect(status).not.toContain('Connection lost')
   })
 
   it('a panel with no stream says there is no picture', () => {

@@ -31,7 +31,7 @@ interface ProgramPreviewProps {
 
 export const ProgramPreview = forwardRef<ProgramPreviewHandle, ProgramPreviewProps>(
   function ProgramPreview({ noSignal = false, audioOn, onAudioOnChange: _onAudioOnChange, audioTrack, onAudioTrackChange: _onAudioTrackChange, className, renderStatus }, ref) {
-    const { programStream, connectionState, retryCountdown } = useViewerStore()
+    const { programStream, connectionState, retryCountdown, audioTrackCount } = useViewerStore()
     const tileRef = useRef<VideoTileHandle>(null)
 
     // hasVideoReady: true only when the video element is actually decoding frames.
@@ -77,7 +77,9 @@ export const ProgramPreview = forwardRef<ProgramPreviewHandle, ProgramPreviewPro
       })
 
       return () => { nodes.forEach(({ src, gain }) => { gain.disconnect(); src.disconnect() }) }
-    }, [audioOn, programStream, audioTrack])
+    // audioTrackCount: tracks can arrive after the stream (onaddtrack in useWebRTC);
+    // re-route then, as PgmPreview does, so a late track is not left unplayed.
+    }, [audioOn, programStream, audioTrack, audioTrackCount])
 
     useEffect(() => () => { void audioCtxRef.current?.close() }, [])
 

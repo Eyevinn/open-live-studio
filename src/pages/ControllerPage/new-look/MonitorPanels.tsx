@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { NlButton, NlPanel } from '@/components/new-look'
 import { listenAudio, listenVideoMuted, type ListenChoice } from '@/lib/listen'
 import { useViewerStore } from '@/store/viewer.store'
@@ -104,6 +104,7 @@ export function NlMultiviewerPanel({ panelRef, multiviewerUrl, channels, selecte
     if (ovlTimerRef.current) clearTimeout(ovlTimerRef.current)
     ovlTimerRef.current = setTimeout(() => onSetOvl(value), OVL_SEND_DELAY_MS)
   }, [setLabels, onSetOvl])
+  useEffect(() => () => { if (ovlTimerRef.current) clearTimeout(ovlTimerRef.current) }, [])
   // As in Classic, the picker shows when the production has more than one
   // output with a picture. "Multiviewer" leads it so the grid can be chosen back.
   const pickerChannels = channels.length > 1
@@ -115,6 +116,16 @@ export function NlMultiviewerPanel({ panelRef, multiviewerUrl, channels, selecte
     // Inside the user gesture: browsers reject unmuting from an effect.
     previewRef.current?.setVideoMuted(listenVideoMuted(choice, trackCount))
   }
+
+  // The track count is 0 until the stream connects, so a choice made before then
+  // unmutes the element for what looks like a single-track stream. When more
+  // than one track arrives, the preview plays the chosen one through an
+  // AudioContext, so mute the element again or every track plays at once.
+  // (PgmPreview drives its element's mute from the track count itself.)
+  // Muting is allowed outside a user gesture; unmuting is not, so only mute here.
+  useEffect(() => {
+    if (listenVideoMuted(listen, trackCount)) previewRef.current?.setVideoMuted(true)
+  }, [listen, trackCount])
 
   return panelShell(panelRef,
     <NlPanel
@@ -136,7 +147,7 @@ export function NlMultiviewerPanel({ panelRef, multiviewerUrl, channels, selecte
           audioTrack={audioTrack}
           onAudioTrackChange={() => {}}
           className={frameClasses}
-          renderStatus={(s) => <MonitorStatus {...s} hasSource={hasSource} />}
+          renderStatus={(s) => <MonitorStatus {...s} hasSource={hasSource} sourceKey={activeUrl} />}
         />
       </div>
     </NlPanel>,
@@ -149,6 +160,7 @@ export function NlPgmPanel({ panelRef, channels, selectedUrl, onSelectUrl, isFul
   const [listen, setListen] = useState<ListenChoice>('off')
   const { audioOn, audioTrack } = listenAudio(listen)
   const hasSource = channels.length > 0
+  const activeUrl = selectedUrl ?? channels[0]?.url
 
   const handleListen = (choice: ListenChoice) => {
     setListen(choice)
@@ -161,7 +173,7 @@ export function NlPgmPanel({ panelRef, channels, selectedUrl, onSelectUrl, isFul
       className="flex-1"
       actions={
         <PanelActions panelName="program" isFullscreen={isFullscreen} onFullscreen={onFullscreen} onPopOut={onPopOut} onHide={onHide}>
-          {channels.length > 1 && <OutputPicker channels={channels} activeUrl={selectedUrl ?? channels[0]?.url} onSelectUrl={onSelectUrl} panelName="program panel" />}
+          {channels.length > 1 && <OutputPicker channels={channels} activeUrl={activeUrl} onSelectUrl={onSelectUrl} panelName="program panel" />}
           <ListenTo value={listen} trackCount={trackCount} onChange={handleListen} panelName="program" />
         </PanelActions>
       }
@@ -178,7 +190,7 @@ export function NlPgmPanel({ panelRef, channels, selectedUrl, onSelectUrl, isFul
           onAudioTrackChange={() => {}}
           onAudioTrackCount={setTrackCount}
           className={frameClasses}
-          renderStatus={(s) => <MonitorStatus {...s} hasSource={hasSource} />}
+          renderStatus={(s) => <MonitorStatus {...s} hasSource={hasSource} sourceKey={activeUrl} />}
         />
       </div>
     </NlPanel>,
