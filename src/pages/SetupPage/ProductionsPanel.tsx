@@ -37,6 +37,8 @@ import { editLink, missingSecretsMessage, productionMissingSecrets, secretLabel 
 import { usePendingSecretsStore } from '@/store/pendingSecrets.store'
 import { useStorageStore } from '@/store/storage.store'
 import { useIntercomConnectionStore } from '@/store/intercomConnection.store'
+import { ByLook } from '@/components/look/ByLook'
+import { NlNewProductionPage, NlProductionOptionsPage } from './new-look/NlProductionOptionsPage'
 import { assignmentsByPad, compactSources, compactTargets, shiftAssignments, sourceMoveErrorMessage, syncRemoveShift, type SourceMoveOps } from '@/lib/source-moves'
 
 // ---------------------------------------------------------------------------
@@ -56,9 +58,9 @@ const STREAM_TYPE_LABELS = {
 // Shared select style
 // ---------------------------------------------------------------------------
 
-const MAX_INPUTS = 16
-const MAX_OUTPUTS = 8
-const MIN_INPUTS = 2
+export const MAX_INPUTS = 16
+export const MAX_OUTPUTS = 8
+export const MIN_INPUTS = 2
 /** Why an input's ✕ is disabled at MIN_INPUTS rows (OL-98, studio#292). The
  * mixer always has at least two inputs (Strom's minimum), so a row can only be
  * emptied, not removed. */
@@ -68,7 +70,7 @@ export const MIN_INPUTS_NOTE = 'A production needs at least two inputs. To empty
 // (`num_pips`) rather than exposing the full MAX_INPUTS range.
 const MAX_GUEST_SLOTS = 4
 
-function mixerInput(index: number) { return `video_in_${index}` }
+export function mixerInput(index: number) { return `video_in_${index}` }
 
 /**
  * Guest slots are allocated from the TOP of the mixer-input range downward
@@ -82,7 +84,7 @@ function guestSlotMixerInput(slotIndex: number) { return mixerInput(MAX_INPUTS -
 
 /** How many guest slots the mixer-input space has room for given the current
  * (non-guest) source count. */
-function guestSlotsAvailable(sourceSlotCount: number) {
+export function guestSlotsAvailable(sourceSlotCount: number) {
   return Math.max(0, Math.min(MAX_GUEST_SLOTS, MAX_INPUTS - sourceSlotCount))
 }
 
@@ -90,7 +92,7 @@ function guestSlotsAvailable(sourceSlotCount: number) {
  * carries `returnFeed` — the same test the backend uses. Kept out of the
  * regular Sources section (which manages contiguous 0-based mixer inputs) so
  * the two do not fight over pad indices. */
-function isGuestSlotAssignment(s: { returnFeed?: unknown }): boolean { return !!s.returnFeed }
+export function isGuestSlotAssignment(s: { returnFeed?: unknown }): boolean { return !!s.returnFeed }
 
 /** Default guest-slot source: the guest publishes camera and mic from the
  * browser over WHIP. */
@@ -128,7 +130,7 @@ interface SlotRowProps {
   children?: ReactNode
 }
 
-function SlotRow({ index, currentSourceId, excludeIds = [], canRemove, removeDisabledReasonId, onChange, onRemove, children }: SlotRowProps) {
+export function SlotRow({ index, currentSourceId, excludeIds = [], canRemove, removeDisabledReasonId, onChange, onRemove, children }: SlotRowProps) {
   const sources = useSourcesStore((s) => s.sources)
   // The assigned source no longer exists (studio#260): show its id as the
   // flagged current value instead of a blank select, so it can be removed.
@@ -191,7 +193,7 @@ function SlotRow({ index, currentSourceId, excludeIds = [], canRemove, removeDis
 
 /** Visible (not hover-only) reason the inputs' ✕ buttons are disabled; shown
  * under the input list in both production modals while at MIN_INPUTS rows. */
-function MinInputsNote({ id, slotCount }: { id: string; slotCount: number }) {
+export function MinInputsNote({ id, slotCount }: { id: string; slotCount: number }) {
   if (slotCount > MIN_INPUTS) return null
   return <p id={id} className="text-xs text-[--color-text-muted]">{MIN_INPUTS_NOTE}</p>
 }
@@ -200,19 +202,21 @@ function MinInputsNote({ id, slotCount }: { id: string; slotCount: number }) {
 // DSK graphic slot row
 // ---------------------------------------------------------------------------
 
-const DSK_SLOTS = ['dsk_in_0', 'dsk_in_1'] as const
+export const DSK_SLOTS = ['dsk_in_0', 'dsk_in_1'] as const
 
 interface GfxSlotRowProps {
   dskInput: string
   currentGraphicId: string
   onChange: (graphicId: string) => void
+  /** Accessible name of the select (the new look labels each layer, OL-116a). */
+  label?: string
 }
 
-function GfxSlotRow({ dskInput: _dskInput, currentGraphicId, onChange }: GfxSlotRowProps) {
+export function GfxSlotRow({ dskInput: _dskInput, currentGraphicId, onChange, label }: GfxSlotRowProps) {
   const graphics = useGraphicsStore((s) => s.graphics)
   return (
     <div className="flex items-center gap-2">
-      <select value={currentGraphicId} onChange={(e) => onChange(e.target.value)} className={`${selectCls} flex-1`}>
+      <select value={currentGraphicId} onChange={(e) => onChange(e.target.value)} className={`${selectCls} flex-1`} aria-label={label}>
         <option value="">— none —</option>
         {[...graphics].sort((a, b) => a.name.localeCompare(b.name)).map((g) => (
           <option key={g.id} value={g.id}>{g.name}</option>
@@ -238,20 +242,25 @@ interface GuestSlotsFieldProps {
   onSourceChange: (slotIndex: number, sourceId: string) => void
   /** Rendered under each slot, e.g. the Record toggle (studio#233). */
   renderSlotExtra?: (slotIndex: number) => ReactNode
+  /** Classic's "Guest Slots" heading; the new look has its own (OL-116a). */
+  showHeading?: boolean
 }
 
-function GuestSlotsField({ slots, maxAvailable, usedSourceIds, onCountChange, onSourceChange, renderSlotExtra }: GuestSlotsFieldProps) {
+export function GuestSlotsField({ slots, maxAvailable, usedSourceIds, onCountChange, onSourceChange, renderSlotExtra, showHeading = true }: GuestSlotsFieldProps) {
   const sources = useSourcesStore((s) => s.sources)
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-1">
-        <span className="text-xs uppercase tracking-wider text-orange-500">Guest Slots</span>
-        <InfoTip text="Reserved return-feed mixer inputs for guest calling. Invite a guest into a slot from the Guests panel once the production is active. A WHIP slot takes the guest's camera and mic from the browser. An SRT/EFP slot takes them from that encoder (a phone on cellular, say); the invite then plays the return only. Either way the guest hears a mix-minus (or full program) return." />
-      </div>
+      {showHeading && (
+        <div className="flex items-center gap-1">
+          <span className="text-xs uppercase tracking-wider text-orange-500">Guest Slots</span>
+          <InfoTip text="Reserved return-feed mixer inputs for guest calling. Invite a guest into a slot from the Guests panel once the production is active. A WHIP slot takes the guest's camera and mic from the browser. An SRT/EFP slot takes them from that encoder (a phone on cellular, say); the invite then plays the return only. Either way the guest hears a mix-minus (or full program) return." />
+        </div>
+      )}
       <select
         value={Math.min(slots.length, maxAvailable)}
         onChange={(e) => onCountChange(parseInt(e.target.value, 10))}
         className={selectCls}
+        aria-label="Guest slots"
       >
         {Array.from({ length: maxAvailable + 1 }, (_, n) => n).map((n) => (
           <option key={n} value={n}>{n === 0 ? 'None' : n}</option>
@@ -301,7 +310,7 @@ function GuestSlotsField({ slots, maxAvailable, usedSourceIds, onCountChange, on
 // Output slot row
 // ---------------------------------------------------------------------------
 
-const VIRTUAL_OUTPUT_ID = '__whep__'
+export const VIRTUAL_OUTPUT_ID = '__whep__'
 
 
 const OUTPUT_TYPE_LABELS: Record<string, string> = {
@@ -320,7 +329,7 @@ function outputSlotConflict(slotIds: string[], slotIndex: number, candidateId: s
 }
 
 /** "Recording" tag on a production output slot (studio#219). */
-function RecordingTag() {
+export function RecordingTag() {
   return (
     <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 shrink-0">Recording</span>
   )
@@ -337,7 +346,7 @@ interface OutputSlotRowProps {
   onRemove: () => void
 }
 
-function OutputSlotRow({ value, slotIndex, usedIds, canRemove, onChange, onRemove }: OutputSlotRowProps) {
+export function OutputSlotRow({ value, slotIndex, usedIds, canRemove, onChange, onRemove }: OutputSlotRowProps) {
   const outputs = useOutputsStore((s) => s.outputs)
   const [refused, setRefused] = useState<string | null>(null)
   const selected = outputs.find((o) => o.id === value)
@@ -417,7 +426,7 @@ function OutputSlotRow({ value, slotIndex, usedIds, canRemove, onChange, onRemov
 }
 
 /** "TAMS" tag on a production output slot (OL-83). */
-function TamsTag() {
+export function TamsTag() {
   return (
     <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 shrink-0">TAMS</span>
   )
@@ -440,7 +449,14 @@ interface OptionsModalProps {
   onClose: () => void
 }
 
-export function ProductionOptionsModal({ production, onClose }: OptionsModalProps) {
+/**
+ * State and saving for Production Options on an existing production (shared by
+ * Classic's modal and the new look's page, OL-116a #327), so both looks write
+ * the same production the same way. Sources, graphics, outputs, guest slots,
+ * air time and record choices are saved as they change; the name on blur; the
+ * configuration values only on `saveValues` (Classic's "Done").
+ */
+export function useProductionOptions(production: Production) {
   const { assignSource, unassignSource, setSourceRecord, setOutputFeeds, fetchAll, assignGraphic, unassignGraphic, updateValues, updateName, assignOutput, unassignOutput } = useProductionsStore()
   const minInputsNoteId = useId()
   const sources = useSourcesStore((s) => s.sources)
@@ -805,6 +821,37 @@ export function ProductionOptionsModal({ production, onClose }: OptionsModalProp
   const tProps = PRODUCTION_PROPERTIES
   const cfgOnChange = isActive ? undefined : handleValueChange
 
+  /** Saves the configuration values when they were changed (Classic's "Done"). */
+  async function saveValues() {
+    if (valuesDirty) await updateValues(production.id, configValues)
+  }
+
+  return {
+    isActive, minInputsNoteId, graphics, catalogueOutputs,
+    prodName, setProdName, handleNameBlur, airTimeLocal, handleAirTimeChange,
+    sourceMoveError, hasRecordTargets, programRecordRow, recordToggle,
+    slotCount, setSlotCount, assignments, handleChange, handleRemove,
+    gfxAssignments, handleGfxChange,
+    guestSlotSources, guestSlotCount, guestSlotsMax, guestSlotPad, handleGuestSlotChange, handleGuestSlotSourceChange,
+    outputList, setOutputList, handleOutputChange, handleOutputRemove,
+    configValues, valuesDirty, handleValueChange, cfgOnChange, savedConfigs, selectedConfigId, handleConfigLoad, tProps,
+    saveValues,
+  }
+}
+
+export function ProductionOptionsModal({ production, onClose }: OptionsModalProps) {
+  const {
+    isActive, minInputsNoteId, graphics, catalogueOutputs,
+    prodName, setProdName, handleNameBlur, airTimeLocal, handleAirTimeChange,
+    sourceMoveError, hasRecordTargets, programRecordRow, recordToggle,
+    slotCount, setSlotCount, assignments, handleChange, handleRemove,
+    gfxAssignments, handleGfxChange,
+    guestSlotSources, guestSlotCount, guestSlotsMax, guestSlotPad, handleGuestSlotChange, handleGuestSlotSourceChange,
+    outputList, setOutputList, handleOutputChange, handleOutputRemove,
+    cfgOnChange, savedConfigs, selectedConfigId, handleConfigLoad, tProps, configValues,
+    saveValues,
+  } = useProductionOptions(production)
+
   return (
     <Modal
       open
@@ -814,7 +861,7 @@ export function ProductionOptionsModal({ production, onClose }: OptionsModalProp
       footer={
         <div className="flex items-center justify-between">
           {isActive && <span className="text-xs text-[--color-text-muted] italic">{LIVE_OPTIONS_FOOTER}</span>}
-          <Button variant="active" onClick={() => { if (valuesDirty) void updateValues(production.id, configValues); onClose() }} className="ml-auto">Done</Button>
+          <Button variant="active" onClick={() => { void saveValues(); onClose() }} className="ml-auto">Done</Button>
         </div>
       }
     >
@@ -1040,7 +1087,12 @@ function defaultConfigValues(properties: TemplateProperty[]): Record<string, str
   return Object.fromEntries(properties.map((p) => [p.id, p.default]))
 }
 
-function CreateProductionModal({ onClose, onCreated }: CreateModalProps) {
+/**
+ * State and creating for a new production (shared by Classic's "New
+ * Production" modal and the new look's page, OL-116a #327). Nothing is written
+ * until `create`, which writes the production in the same order in both looks.
+ */
+export function useNewProduction() {
   const { fetchAll } = useProductionsStore()
   const minInputsNoteId = useId()
   const sources = useSourcesStore((s) => s.sources)
@@ -1084,8 +1136,58 @@ function CreateProductionModal({ onClose, onCreated }: CreateModalProps) {
     setSelectedConfigId('') // deselect saved config when user edits manually
   }
 
-  async function handleCreate() {
-    if (!name.trim()) return
+  function setAssignment(index: number, sourceId: string) {
+    setAssignments((prev) => ({ ...prev, [mixerInput(index)]: sourceId }))
+  }
+
+  /** Removes input row `index`; the rows below move up one. */
+  function removeSlot(index: number) {
+    setAssignments((prev) => {
+      const n = { ...prev }
+      for (let j = index; j < slotCount - 1; j++) {
+        const next = mixerInput(j + 1)
+        const curr = mixerInput(j)
+        if (n[next]) { n[curr] = n[next] } else { delete n[curr] }
+      }
+      delete n[mixerInput(slotCount - 1)]
+      return n
+    })
+    setSlotCount((c) => c - 1)
+  }
+
+  function setGraphic(dskInput: string, graphicId: string) {
+    setGfxAssignments((prev) => ({ ...prev, [dskInput]: graphicId }))
+  }
+
+  function setGuestSlotCount(n: number) {
+    setGuestSlotSources((cur) => n > cur.length ? [...cur, ...Array<string>(n - cur.length).fill(GUEST_SLOT_WHIP)] : cur.slice(0, n))
+  }
+
+  function setGuestSlotSource(index: number, sourceId: string) {
+    setGuestSlotSources((cur) => cur.map((id, j) => j === index ? sourceId : id))
+  }
+
+  function setOutput(index: number, outputId: string) {
+    setOutputList((prev) => prev.map((v, j) => j === index ? outputId : v))
+  }
+
+  function removeOutput(index: number) {
+    setOutputList((prev) => prev.filter((_, j) => j !== index))
+  }
+
+  function addOutput() {
+    setOutputList((prev) => [...prev, ''])
+  }
+
+  /** Whether anything was entered that `create` would save. */
+  const dirty = name.trim() !== '' || airTimeLocal !== '' || slotCount !== MIN_INPUTS
+    || Object.values(assignments).some(Boolean) || Object.values(gfxAssignments).some(Boolean)
+    || outputList.length > 0 || guestSlotSources.length > 0 || saveAsConfig
+    || JSON.stringify(configValues) !== JSON.stringify(defaultConfigValues(PRODUCTION_PROPERTIES))
+
+  /** Creates the production. Resolves `false` when there is no name; rejects when a write fails. */
+  async function create(): Promise<boolean> {
+    if (!name.trim()) return false
     setSaving(true)
     try {
       if (saveAsConfig && configName.trim() && hasProperties) {
@@ -1118,13 +1220,39 @@ function CreateProductionModal({ onClose, onCreated }: CreateModalProps) {
         })
       }
       await fetchAll()
-      onCreated()
+      return true
     } finally {
       setSaving(false)
     }
   }
 
-  const tProps = PRODUCTION_PROPERTIES
+  return {
+    minInputsNoteId, sources, name, setName, airTimeLocal, setAirTimeLocal,
+    slotCount, setSlotCount, assignments, setAssignment, removeSlot,
+    gfxAssignments, setGraphic,
+    guestSlotSources, guestSlotCount, setGuestSlotCount, setGuestSlotSource,
+    outputList, setOutput, removeOutput, addOutput,
+    configValues, handlePropertyChange, savedConfigs, selectedConfigId, handleConfigSelect,
+    saveAsConfig, setSaveAsConfig, configName, setConfigName, hasProperties, tProps: PRODUCTION_PROPERTIES,
+    saving, dirty, create,
+  }
+}
+
+function CreateProductionModal({ onClose, onCreated }: CreateModalProps) {
+  const {
+    minInputsNoteId, sources, name, setName, airTimeLocal, setAirTimeLocal,
+    slotCount, setSlotCount, assignments, setAssignment, removeSlot,
+    gfxAssignments, setGraphic,
+    guestSlotSources, guestSlotCount, setGuestSlotCount, setGuestSlotSource,
+    outputList, setOutput, removeOutput, addOutput,
+    configValues, handlePropertyChange, savedConfigs, selectedConfigId, handleConfigSelect,
+    saveAsConfig, setSaveAsConfig, configName, setConfigName, hasProperties, tProps,
+    saving, create,
+  } = useNewProduction()
+
+  async function handleCreate() {
+    if (await create()) onCreated()
+  }
 
   return (
     <Modal
@@ -1185,20 +1313,8 @@ function CreateProductionModal({ onClose, onCreated }: CreateModalProps) {
                   <div className="flex flex-col gap-2">
                     {Array.from({ length: slotCount }, (_, i) => (
                       <SlotRow key={i} index={i} currentSourceId={assignments[mixerInput(i)] ?? ''} excludeIds={guestSlotSources} canRemove={slotCount > MIN_INPUTS} removeDisabledReasonId={minInputsNoteId}
-                        onChange={(sourceId) => setAssignments((prev) => ({ ...prev, [mixerInput(i)]: sourceId }))}
-                        onRemove={() => {
-                          setAssignments((prev) => {
-                            const n = { ...prev }
-                            for (let j = i; j < slotCount - 1; j++) {
-                              const next = mixerInput(j + 1)
-                              const curr = mixerInput(j)
-                              if (n[next]) { n[curr] = n[next] } else { delete n[curr] }
-                            }
-                            delete n[mixerInput(slotCount - 1)]
-                            return n
-                          })
-                          setSlotCount((c) => c - 1)
-                        }}
+                        onChange={(sourceId) => setAssignment(i, sourceId)}
+                        onRemove={() => removeSlot(i)}
                       />
                     ))}
                   </div>
@@ -1217,7 +1333,7 @@ function CreateProductionModal({ onClose, onCreated }: CreateModalProps) {
               </div>
               <div className="flex flex-col gap-2">
                 {DSK_SLOTS.map((dskInput) => (
-                  <GfxSlotRow key={dskInput} dskInput={dskInput} currentGraphicId={gfxAssignments[dskInput] ?? ''} onChange={(graphicId) => setGfxAssignments((prev) => ({ ...prev, [dskInput]: graphicId }))} />
+                  <GfxSlotRow key={dskInput} dskInput={dskInput} currentGraphicId={gfxAssignments[dskInput] ?? ''} onChange={(graphicId) => setGraphic(dskInput, graphicId)} />
                 ))}
               </div>
             </div>
@@ -1226,8 +1342,8 @@ function CreateProductionModal({ onClose, onCreated }: CreateModalProps) {
               slots={guestSlotSources}
               maxAvailable={guestSlotsAvailable(slotCount)}
               usedSourceIds={Object.values(assignments).filter(Boolean)}
-              onCountChange={(n) => setGuestSlotSources((cur) => n > cur.length ? [...cur, ...Array<string>(n - cur.length).fill(GUEST_SLOT_WHIP)] : cur.slice(0, n))}
-              onSourceChange={(i, sourceId) => setGuestSlotSources((cur) => cur.map((id, j) => j === i ? sourceId : id))}
+              onCountChange={setGuestSlotCount}
+              onSourceChange={setGuestSlotSource}
             />
 
             <div className="flex flex-col gap-2">
@@ -1237,9 +1353,9 @@ function CreateProductionModal({ onClose, onCreated }: CreateModalProps) {
               </div>
               <div className="flex flex-col gap-2">
                 {outputList.map((id, i) => (
-                  <OutputSlotRow key={i} value={id} slotIndex={i} usedIds={outputList} canRemove={true} onChange={(newId) => setOutputList((prev) => prev.map((v, j) => j === i ? newId : v))} onRemove={() => setOutputList((prev) => prev.filter((_, j) => j !== i))} />
+                  <OutputSlotRow key={i} value={id} slotIndex={i} usedIds={outputList} canRemove={true} onChange={(newId) => setOutput(i, newId)} onRemove={() => removeOutput(i)} />
                 ))}
-                <button type="button" onClick={() => setOutputList((prev) => [...prev, ''])} className="text-xs text-[--color-accent] hover:opacity-80 text-left transition-opacity">+ New Output</button>
+                <button type="button" onClick={addOutput} className="text-xs text-[--color-accent] hover:opacity-80 text-left transition-opacity">+ New Output</button>
               </div>
             </div>
 
@@ -1374,7 +1490,15 @@ export function ProductionsPanel() {
   const deleteTarget = deleteTargetId ? productions.find((p) => p.id === deleteTargetId) : null
   const saveFileProd = saveFileId ? productions.find((p) => p.id === saveFileId) : null
 
-  return (
+  // New look (OL-116a, #327): Production options and New production are a
+  // page with sections in place of the list, not a modal. Classic is unchanged.
+  const newLookPage = optionsProd
+    ? <NlProductionOptionsPage key={optionsProd.id} production={optionsProd} onClose={() => setOptionsId(null)} />
+    : addOpen
+      ? <NlNewProductionPage onClose={() => setAddOpen(false)} onCreated={() => { setAddOpen(false); void fetchAll() }} />
+      : undefined
+
+  const panel = (
     <div className="flex flex-col gap-3">
       {/* Header */}
       <div className="flex items-center justify-between">
@@ -1764,6 +1888,8 @@ export function ProductionsPanel() {
       )}
     </div>
   )
+
+  return <ByLook classic={panel} newLook={newLookPage} />
 }
 
 // ---------------------------------------------------------------------------
@@ -1782,7 +1908,7 @@ function missingSourceLabel(sourceId: string): string {
 }
 
 
-function GuestSlotBadge({ slotIndex, sourceId }: { slotIndex: number; sourceId: string }) {
+export function GuestSlotBadge({ slotIndex, sourceId }: { slotIndex: number; sourceId: string }) {
   const sources = useSourcesStore((s) => s.sources)
   const name = sources.find((src) => src.id === sourceId)?.name ?? VIRTUAL_SOURCE_NAMES[sourceId] ?? sourceId
   return (
@@ -1794,7 +1920,7 @@ function GuestSlotBadge({ slotIndex, sourceId }: { slotIndex: number; sourceId: 
   )
 }
 
-function SourceAssignmentBadge({ assignment }: { assignment: { sourceId: string; mixerInput: string } }) {
+export function SourceAssignmentBadge({ assignment }: { assignment: { sourceId: string; mixerInput: string } }) {
   const source = useSourcesStore((s) => s.sources.find((src) => src.id === assignment.sourceId))
   const virtualName = VIRTUAL_SOURCE_NAMES[assignment.sourceId]
   if (!source && !virtualName) {
