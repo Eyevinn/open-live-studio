@@ -29,7 +29,7 @@ commands are shared by both looks; only what is shown differs.
 |---|---|---|---|
 | 1 | Help ("i") text on each production-screen panel (Multiviewer, PGM, Controller, Looks, Clips, Guests, PiP, Audio) | `SectionLabel tooltip=…` in `ControllerPage/index.tsx`, text in `ControllerPage/panelHelp.ts` (`PANEL_HELP`) | **present** since [#382](https://github.com/Eyevinn/open-live-studio/issues/382): `NlPanel help=…` shows an "i" button (hover, focus or tap; Escape closes) on all eight panels, text in `NEW_LOOK_PANEL_HELP` (Classic's text where it still fits) |
 | 2 | Help text on each production setting (`mix_latency`, `clock`, `pgm_*`, `bitrate`, `multiview_*`, `num_aux_buses`, `num_groups`, `ebu_main`, `num_pips`) | `PROP_TOOLTIPS` in `components/ui/ProductionConfigFields.tsx` | `NlPropertyFields` only reads `NEW_LOOK_PROPERTY_HINTS`, which has `multiview_layout` only; affects Production options, New production and Saved settings |
-| 3 | Shorter audio faders on tablet | `faderHeight={isTablet ? 160 : undefined}` on `AudioPanel` | `NlAudioPanel` has no tablet fader height; to be checked on a tablet (layout only, no command is lost) |
+| 3 | Shorter audio faders on tablet | `faderHeight={isTablet ? 160 : undefined}` on `AudioPanel` | **present** since [#384](https://github.com/Eyevinn/open-live-studio/issues/384): `NlAudioPanel faderHeight={isTablet ? 160 : undefined}` gives every strip (channels, Main, MON, groups, AUX and its sends) a 160 px meter and fader on tablet; to be checked on a real tablet after merge |
 
 ## App frame and routes
 
