@@ -151,6 +151,8 @@ export interface ApiSource {
    * never present here — the API masks it to `header.valueSet`.
    */
   auth?: HtmlSourceAuth
+  /** The last on-demand source check (open-live#738), read-only; absent = not checked since it was last live. */
+  lastCheck?: SourceCheckSummary
 }
 
 export interface ProductionSourceAssignment {
@@ -636,16 +638,110 @@ export interface AudioStreamInfo {
   language?: string
 }
 
+/**
+ * The audio streams a source sent when it was last live (open-live#736, PR
+ * #741), or that a `sending` source check read (#738). Re-saved only when the
+ * list changes, so it may be stale if the feed changed since. Removed when the
+ * source's address or stream type changes.
+ */
+export interface SavedAudioStreams {
+  streams: AudioStreamInfo[]
+  /** ISO-8601 time the list was read. */
+  readAt: string
+}
+
 /** Response of `GET /api/v1/sources/:id/audio-streams` (open-live ADR-006 Decision 3). */
 export type AudioStreamsResponse =
   | { selectedIndex: number; discovery: 'available'; streams: AudioStreamInfo[] }
-  | { selectedIndex: number; discovery: 'unavailable'; reason?: 'no-live-flow' | 'strom-probe-unsupported'; streams: null }
+  | {
+    selectedIndex: number
+    discovery: 'unavailable'
+    reason?: 'no-live-flow' | 'strom-probe-unsupported'
+    streams: null
+    /** Present only when a list was saved from an earlier live read (open-live#736). */
+    saved?: SavedAudioStreams
+  }
+
+// --------------- Source check (open-live#738, spec docs/specs/source-check.md) ---------------
+
+/** First decoded video stream of a source check (`SourceCheckVideo`). */
+export interface SourceCheckVideo {
+  width: number
+  height: number
+  /** GStreamer fraction as in the caps (`"50/1"`, `"30000/1001"`); null when variable or not stated. */
+  framerate: string | null
+  interlaced: boolean
+}
+
+/** Why a check found the source `unreachable`. */
+export type SourceCheckUnreachableReason =
+  | 'no-connection' | 'no-media' | 'flow-failed' | 'strom-cannot-receive' | 'address-not-allowed' | 'passphrase-unreadable'
+
+/** Why a check did not run (`busy`): so that no production is disturbed. */
+export type SourceCheckBusyReason = 'live' | 'address-in-use' | 'checking' | 'check-limit' | 'production-starting'
+
+/** How Strom reached the source during the check. */
+export type SourceCheckMode = 'caller' | 'listener' | 'rendezvous' | 'relay'
+
+interface SourceCheckBase {
+  sourceId: string
+  checkedAt: string
+  durationMs: number
+}
+
+/** `200` answer of `POST /api/v1/sources/:id/check`, discriminated by `result` (`SourceCheckResult`). */
+export type SourceCheckResult =
+  | (SourceCheckBase & {
+    result: 'sending'
+    mode: SourceCheckMode
+    /** null = the feed has no video (sound only). */
+    video: SourceCheckVideo | null
+    /** Same numbering as `GET .../audio-streams`; empty = no sound. */
+    audioStreams: AudioStreamInfo[]
+    cleanup: 'done' | 'pending'
+  })
+  | (SourceCheckBase & { result: 'waiting-for-connection'; mode: SourceCheckMode; cleanup: 'done' | 'pending' })
+  | (SourceCheckBase & {
+    result: 'unreachable'
+    mode: SourceCheckMode
+    reason: SourceCheckUnreachableReason
+    /** Only for `flow-failed` and `strom-cannot-receive`. */
+    detail?: string
+    cleanup: 'done' | 'pending'
+  })
+  | (SourceCheckBase & { result: 'unsupported-type'; streamType: StreamType })
+  | (SourceCheckBase & { result: 'busy'; reason: SourceCheckBusyReason; productionId?: string; otherSourceId?: string })
+
+/**
+ * What the source keeps of its last check (`Source.lastCheck`, read-only).
+ * Written after `sending`, `waiting-for-connection` or `unreachable`; removed
+ * when the address or stream type changes and when the source has been live
+ * since. Studio lists a source under "Things to check" when it has one whose
+ * `result` is not `sending` (spec §3).
+ */
+export interface SourceCheckSummary {
+  result: 'sending' | 'waiting-for-connection' | 'unreachable'
+  /** Only for `unreachable`. */
+  reason?: SourceCheckUnreachableReason
+  /** Only for `sending`; null = the feed has no video. */
+  video?: SourceCheckVideo | null
+  checkedAt: string
+}
 
 export const sourcesApi = {
   list: () =>
     request<ApiSource[]>('/api/v1/sources'),
   audioStreams: (id: string) =>
     request<AudioStreamsResponse>(`/api/v1/sources/${encodeURIComponent(id)}/audio-streams`),
+
+  /**
+   * Check a saved source that is not live (open-live#738): opens it for a few
+   * seconds and answers within 15 s. Every outcome is a 200 with a `result`;
+   * 404 (no such source), 429 (20 checks a minute) and 503 are errors. Quiet:
+   * the Check button shows the answer, and a failure, inline.
+   */
+  check: (id: string) =>
+    request<SourceCheckResult>(`/api/v1/sources/${encodeURIComponent(id)}/check`, { method: 'POST', body: '{}', quiet: true }),
 
   create: (body: Omit<ApiSource, 'id' | 'connect'>, opts?: { quiet?: boolean }) =>
     request<ApiSource>('/api/v1/sources', {

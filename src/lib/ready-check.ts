@@ -9,6 +9,8 @@
 //   check         things that start but probably not as intended: fewer than
 //                 two sources, the program not sent anywhere, a source or an
 //                 output without an address, a recording with nothing to record.
+//                 A source that was checked and is not sending (OL-120, #323:
+//                 it has a `lastCheck` whose result is not `sending`).
 //   note          nothing will be recorded.
 //
 // Pure and store-free so the Production options page (#328) and the control
@@ -17,6 +19,7 @@
 import type { ApiOutput, ApiSource, ProductionOutputAssignment, ProductionSourceAssignment, StreamType } from '@/lib/api'
 import { isRecordingOutput, recordsProgram } from '@/lib/recordingOutput'
 import { isTamsOutput, tamsFeedsOf } from '@/lib/tamsOutput'
+import { checkedNotSending, lastCheckText } from '@/lib/source-check'
 
 export type ReadyLevel = 'cannot-start' | 'check' | 'note'
 
@@ -40,7 +43,7 @@ export interface ReadyCheckInput {
     outputAssignments: readonly ProductionOutputAssignment[]
   }
   /** The source catalogue. */
-  sources: readonly Pick<ApiSource, 'id' | 'name' | 'address' | 'streamType'>[]
+  sources: readonly Pick<ApiSource, 'id' | 'name' | 'address' | 'streamType' | 'lastCheck'>[]
   /** The output catalogue. */
   outputs: readonly Pick<ApiOutput, 'id' | 'name' | 'outputType' | 'url' | 'rtmp'>[]
   /** All productions, to find outputs another running production already uses. */
@@ -116,6 +119,15 @@ export function readyCheck({ production, sources, outputs, productions }: ReadyC
         key: `source-no-address:${source.id}`,
         level: 'check',
         message: `${source.name} has no address`,
+        target: 'sources',
+        action: 'Check sources',
+      })
+    } else if (source?.lastCheck && checkedNotSending(source)) {
+      const { title } = lastCheckText(source.lastCheck)
+      items.push({
+        key: `source-not-sending:${source.id}`,
+        level: 'check',
+        message: `${source.name} was checked and is not sending: ${title.toLowerCase()}`,
         target: 'sources',
         action: 'Check sources',
       })

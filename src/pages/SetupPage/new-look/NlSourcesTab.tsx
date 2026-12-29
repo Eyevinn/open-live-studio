@@ -4,6 +4,7 @@ import { InlineCopyButton } from '@/components/ui/InlineCopyButton'
 import { useEditFromLink } from '@/hooks/useEditFromLink'
 import { useServerInfo } from '@/hooks/useServerInfo'
 import { cn } from '@/lib/cn'
+import { canCheckSource } from '@/lib/source-check'
 import { heartbeatAge, indexGatewaysBySource } from '@/lib/gateway'
 import { dialInAddress, srtConnectWarningText, srtRowLabel } from '@/lib/srt'
 import { deleteUsedInMessage, joinNames, productionsUsingSource } from '@/lib/usedIn'
@@ -16,6 +17,7 @@ import {
   NewSourceDialog, STREAM_TYPE_HAS_ADDRESS, STREAM_TYPE_LABELS, isSrt, mixerInputBySourceOf, sourceRowState, timeSince, useSourceEditor,
 } from '../SourcesPanel'
 import { NlSourceEditPanel } from './NlSourceEditPanel'
+import { SourceCheckButton, SourceCheckStatus, useSourceChecks } from './NlSourceCheck'
 
 /**
  * The Sources tab of the new-look Inputs and outputs page (OL-117a,
@@ -43,6 +45,7 @@ export function NlSourcesTab({ isPhone, editId: linkEditId, onEditOpened }: NlSo
   const clipStates = useProductionStore((s) => s.clipStates)
   const { info } = useServerInfo()
   const editor = useSourceEditor()
+  const checks = useSourceChecks()
   const { editTarget, openEdit, closeEdit, activeSourceIds, offer } = editor
 
   useEffect(() => {
@@ -121,7 +124,7 @@ export function NlSourcesTab({ isPhone, editId: linkEditId, onEditOpened }: NlSo
               <col className="w-[11%]" />
               <col />
               <col className="w-[20%]" />
-              {!isPhone && <col className="w-[150px]" />}
+              {!isPhone && <col className="w-[170px]" />}
             </colgroup>
             <thead>
               <tr className="text-left text-[11px] font-medium text-[var(--nl-text-muted)]">
@@ -176,6 +179,7 @@ export function NlSourcesTab({ isPhone, editId: linkEditId, onEditOpened }: NlSo
                             via {gateway?.name ?? 'gateway'}
                           </span>
                         )}
+                        {canCheckSource(src.streamType) && <SourceCheckStatus source={src} state={checks.states[src.id]} />}
                       </div>
                     </td>
                     <td className="py-2 px-2">
@@ -209,6 +213,9 @@ export function NlSourcesTab({ isPhone, editId: linkEditId, onEditOpened }: NlSo
                     {!isPhone && (
                       <td className="py-1.5 px-2">
                         <div className="flex flex-wrap justify-end gap-1.5">
+                          {canCheckSource(src.streamType) && (
+                            <SourceCheckButton source={src} state={checks.states[src.id]} onCheck={() => void checks.run(src.id)} />
+                          )}
                           {row.showAudioStreams && (
                             <NlButton size="sm" variant="ghost" onClick={() => setStreamsSourceId(src.id)} title="Show the audio streams this source carries" aria-label={`Audio streams of ${src.name}`}>
                               Tracks
