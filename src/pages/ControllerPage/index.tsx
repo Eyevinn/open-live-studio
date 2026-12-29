@@ -31,6 +31,7 @@ import { NlControllerPanel, type BusTarget } from './new-look/NlControllerPanel'
 import { NlControllerSettings } from './new-look/NlControllerSettings'
 import { useControllerSettings } from './new-look/useControllerSettings'
 import { useFtbHold } from './new-look/useFtbHold'
+import { NlAudioPanel } from './new-look/NlAudioPanel'
 import { useLook } from '@/store/look.store'
 import { ProductionWorkspace } from './new-look/ProductionWorkspace'
 import { LayoutControls, LayoutPicker } from './new-look/LayoutControls'
@@ -1251,8 +1252,13 @@ export function ControllerPage() {
     </>}
     />
   )
+  const numGroups = activeProduction?.values?.num_groups !== undefined ? parseInt(String(activeProduction.values.num_groups), 10) : 2
+  const openAudioPane = activeProductionId ? () => { window.open(`/pane/audio?production=${activeProductionId}`, '_blank', 'noopener') } : undefined
+  // New-look audio (OL-111a, #337): same store and commands as Classic's AudioPanel.
   const audioContent = (
-    <>
+    <ByLook
+      newLook={<NlAudioPanel send={send} numGroups={numGroups} onHide={() => togglePanel('audio')} onOpenFadeTimes={() => setAudioOptionsOpen(true)} onPopOut={openAudioPane} />}
+      classic={<>
       <SectionLabel icon={<AudioIcon />} tooltip="Audio mixer. Drag faders or click the level to adjust channel volume. Toggle On/Off to mute a channel. Use AUX sends to route audio to commentary or recording feeds. Group channels together to control them as one. Adjust the monitor level with the master fader. Press the gear icon to set AFV ramp times." onPopOut={activeProductionId ? () => { window.open(`/pane/audio?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('audio')} actions={
         <button type="button" onClick={() => setAudioOptionsOpen(true)} title="Audio options" className="cursor-pointer hover:text-[--color-text-primary] transition-colors"><GearIcon /></button>
       }>Audio</SectionLabel>
@@ -1267,7 +1273,8 @@ export function ControllerPage() {
             .map((bus) => [bus, activeProduction.values![`aux${bus}_pre`] !== false])
         ) : undefined}
       />
-    </>
+    </>}
+    />
   )
 
   // New-look resizable layout (desktop): the same panel content, in resizable areas.

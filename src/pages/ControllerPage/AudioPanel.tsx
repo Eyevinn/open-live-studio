@@ -7,7 +7,9 @@ import { ProcSetCoalescer } from '@/lib/audio-proc-sender'
 import { isChannelElement } from '@/lib/audio-processing'
 import { groupAudioStrips, stripTrackLabel, type AudioStripGroup } from '@/lib/audio-strips'
 import { useAudioProcessingStore } from '@/store/audioProcessing.store'
+import { FADER_TICKS, faderToVolume, volumeToFader } from '@/lib/audio-fader'
 import { ProcessingPanel, useElementProcessingActive } from './ProcessingPanel'
+import { useChannelStripCommands } from './useChannelStripCommands'
 
 // ── EBU R128 Meter ────────────────────────────────────────────────────────────
 // Displays momentary LUFS bar + integrated LUFS readout + latching True Peak indicator.
@@ -209,10 +211,7 @@ function PeakReadout({ elementId }: { elementId: string }) {
 //   +20 dB = 0 px, +10 dB = 10 px, 0 dB = 20 px,
 //   −10 dB = 55 px, −20 dB = 90 px, −30 dB = 124 px.
 
-// MAX_VOL = 10.0 (+20 dB) — full Strom builtin.mixer volume_N range (0–10 linear amplitude).
-// The UI fader deliberately covers 0 → +20 dB; the Strom developer confirmed the 0–10 range.
-const MAX_VOL    = 10.0
-const UNITY_POS  = 0.875  // fader position that maps to 0 dB (1.0 amplitude)
+// Taper, MAX_VOL, UNITY_POS and the dB ticks live in `@/lib/audio-fader` (shared with the new look).
 
 // CSS `width` of the handle-a thumb (= visual height on screen after rotate(-90deg)).
 // WebKit keeps the thumb fully inside the track, so its centre travels from
@@ -228,44 +227,6 @@ const FADER_CONTAINER_H = FADER_H + THUMB_CSS_W   // 243 px
 // viewport without prop-drilling through every strip component.
 const FaderDimsCtx = createContext({ faderH: FADER_H, faderContainerH: FADER_CONTAINER_H })
 function useFaderDims() { return useContext(FaderDimsCtx) }
-
-// dB-calibrated tick marks; pixel y = (1 − pos) × FADER_H.
-// Above unity: pos = UNITY_POS + log10(vol) × (1 − UNITY_POS), so:
-//   +20 dB (vol=10): pos = 1.000, +10 dB (vol≈3.16): pos = 0.9375
-// NOTE: `db` is intentionally NOT named `label` to avoid shadowing the
-// ChannelStrip `label` prop in the map callback below.
-const FADER_TICKS: Array<{ pos: number; db: string; major?: boolean; infinity?: boolean }> = [
-  { pos: 1.0,       db: '+20', major: true },
-  { pos: 0.9375,    db: '+10' },
-  { pos: UNITY_POS, db: '0',   major: true },
-  { pos: 0.656,     db: '-10' },
-  { pos: 0.438,     db: '-20' },
-  { pos: 0.219,     db: '-30' },
-  { pos: 0,         db: '-∞',  major: true, infinity: true },
-]
-
-function faderToVolume(pos: number): number {
-  if (pos <= 0) return 0
-  if (pos >= 1.0) return MAX_VOL
-  if (pos >= UNITY_POS) {
-    // Log-in-dB taper above unity: 0 dB (1.0) → +20 dB (10.0)
-    return Math.pow(10, (pos - UNITY_POS) / (1.0 - UNITY_POS))
-  }
-  // Log taper below unity, scaled to [0, UNITY_POS]
-  const normalPos = pos / UNITY_POS
-  return Math.min(Math.pow(0.01, 1 - normalPos), 0.9999)
-}
-
-function volumeToFader(vol: number): number {
-  if (vol <= 0) return 0
-  if (vol >= MAX_VOL) return 1.0
-  if (vol >= 1.0) {
-    // Log inverse above unity: vol ∈ [1, 10] → pos ∈ [UNITY_POS, 1.0]
-    return UNITY_POS + Math.log10(vol) * (1.0 - UNITY_POS)
-  }
-  const normalPos = Math.max(0, 1 + Math.log10(vol) / 2)
-  return normalPos * UNITY_POS
-}
 
 // Stable empty fallback for store selectors that return Record types.
 // Must be defined outside components — inline `?? {}` creates a new reference
@@ -318,24 +279,17 @@ function ChannelStrip({ elementId, label, headerLabel, send, showAfv = false, sh
   onOpenProcessing?: () => void
   processingOpen?: boolean
 }) {
-  const level = useAudioStore((s) => s.levels[elementId] ?? 1.0)
-  const muted = useAudioStore((s) => s.muted[elementId] ?? false)
-  const afv   = useAudioStore((s) => s.afv[elementId] ?? false)
-  const pfl   = useAudioStore((s) => s.pfl[elementId] ?? false)
-  const afl   = useAudioStore((s) => s.afl[elementId] ?? false)
-  const setLevel        = useAudioStore((s) => s.setLevel)
-  const applyMuted      = useAudioStore((s) => s.applyMuted)
-  const toggleAfv       = useAudioStore((s) => s.toggleAfv)
-  const applyPfl        = useAudioStore((s) => s.applyPfl)
-  const applyAfl        = useAudioStore((s) => s.applyAfl)
+  // Fader, On, AFV, PFL and AFL commands are shared with the new look (OL-111a, #337).
+  const {
+    level, mode, pfl, afl,
+    changeFader: handleChange, clickOn: handleOnClick, clickAfv: handleAfvClick,
+    clickPfl: handlePflClick, clickAfl: handleAflClick,
+  } = useChannelStripCommands({ elementId, mixerInput, afvElementIds, send })
   const grpSendEnabled  = useAudioStore((s) => s.grpSendEnabled[elementId] ?? EMPTY_RECORD)
   const setGrpEnabled   = useAudioStore((s) => s.setGrpSendEnabled)
   const truePeak        = useAudioStore((s) => showEbu ? s.meters[elementId]?.true_peak : undefined)
   const tpLatch         = showEbu && (truePeak?.length ?? 0) > 0 && truePeak!.some((tp) => tp > TP_THRESHOLD)
   const handleLoudnessReset = useCallback(() => { send({ type: 'LOUDNESS_RESET' }) }, [send])
-
-  // Derived 3-state mode: afv wins if set, otherwise on/off from mute flag
-  const mode: 'off' | 'on' | 'afv' = afv ? 'afv' : muted ? 'off' : 'on'
 
   const handleFaderMouseDown = useCallback(() => {
     if (mode === 'off') return
@@ -346,104 +300,6 @@ function ChannelStrip({ elementId, label, headerLabel, send, showAfv = false, sh
     }
     window.addEventListener('mouseup', onUp)
   }, [mode])
-
-  const throttleRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  const handleChange = useCallback((faderPos: number) => {
-    const pos = faderPos >= 0.995 ? 1 : faderPos <= 0.005 ? 0 : faderPos
-    const volume = faderToVolume(pos)
-    setLevel(elementId, volume)
-    if (throttleRef.current !== null) clearTimeout(throttleRef.current)
-    throttleRef.current = setTimeout(() => {
-      throttleRef.current = null
-      send({ type: 'AUDIO_SET', elementId, property: 'volume', value: volume })
-    }, 80)
-  }, [elementId, send, setLevel])
-
-  /**
-   * ON button — toggles the channel routing mute.
-   * If in AFV mode, disables AFV and returns to ON.
-   *
-   * Muting targets to_main_vol_N (routing layer), never volume_N, so the
-   * fader position is always 100% user-owned and never moved by this button.
-   * Strom provides a 10ms anti-click ramp on mute transitions automatically.
-   */
-  // AFV acts on the whole source, so its mute side effects cover every track.
-  const afvIds = useMemo(() => (afvElementIds && afvElementIds.length > 0 ? afvElementIds : [elementId]), [afvElementIds, elementId])
-
-  const handleOnClick = useCallback(() => {
-    if (mode === 'on') {
-      applyMuted(elementId, true)
-      send({ type: 'AUDIO_SET', elementId, property: 'mute', value: true })
-    } else if (mode === 'off') {
-      applyMuted(elementId, false)
-      send({ type: 'AUDIO_SET', elementId, property: 'mute', value: false })
-    } else {
-      // AFV → ON: disable routing follow and explicitly open the routing layer.
-      // AFV_SET disable no longer touches to_main_vol_N (to avoid racing with
-      // AUDIO_SET), so we must send AUDIO_SET mute=false to open routing ourselves.
-      toggleAfv(elementId)
-      for (const id of afvIds) {
-        applyMuted(id, false)
-        send({ type: 'AUDIO_SET', elementId: id, property: 'mute', value: false })
-      }
-      if (mixerInput !== null) {
-        send({ type: 'AFV_SET', mixerInput, enabled: false })
-      }
-    }
-  }, [mode, elementId, mixerInput, afvIds, send, applyMuted, toggleAfv])
-
-  /**
-   * AFV button — enables audio-follows-video routing.
-   * Disabling AFV returns to OFF (muted) so the operator must explicitly re-enable.
-   *
-   * Like handleOnClick, never touches volume_N — fader position is always user-owned.
-   */
-  const handleAfvClick = useCallback(() => {
-    if (mode === 'afv') {
-      // AFV → OFF: mute routing and disable AFV.
-      toggleAfv(elementId)
-      for (const id of afvIds) {
-        applyMuted(id, true)
-        send({ type: 'AUDIO_SET', elementId: id, property: 'mute', value: true })
-      }
-      if (mixerInput !== null) {
-        send({ type: 'AFV_SET', mixerInput, enabled: false })
-      }
-    } else {
-      // ON or OFF → AFV: just enable AFV. The AFV_SET handler on the backend
-      // immediately applies the correct routing based on current PGM tally —
-      // sending AUDIO_SET mute=false first would cause a brief audio burst on
-      // non-PGM sources before AFV_SET closes routing again.
-      toggleAfv(elementId)
-      for (const id of afvIds) applyMuted(id, false)   // local store only — keeps mode='afv' if AFV later disabled via ON
-      if (mixerInput !== null) {
-        send({ type: 'AFV_SET', mixerInput, enabled: true })
-      }
-    }
-  }, [mode, elementId, mixerInput, afvIds, send, applyMuted, toggleAfv])
-
-  const handlePflClick = useCallback(() => {
-    const next = !pfl
-    applyPfl(elementId, next)
-    send({ type: 'PFL_SET', elementId, enabled: next, volume: level })
-    // Mutually exclusive per strip — enabling PFL cancels AFL on same channel
-    if (next && afl) {
-      applyAfl(elementId, false)
-      send({ type: 'AFL_SET', elementId, enabled: false })
-    }
-  }, [pfl, afl, elementId, level, send, applyPfl, applyAfl])
-
-  const handleAflClick = useCallback(() => {
-    const next = !afl
-    applyAfl(elementId, next)
-    send({ type: 'AFL_SET', elementId, enabled: next })
-    // Mutually exclusive per strip — enabling AFL cancels PFL on same channel
-    if (next && pfl) {
-      applyPfl(elementId, false)
-      send({ type: 'PFL_SET', elementId, enabled: false })
-    }
-  }, [afl, pfl, elementId, send, applyAfl, applyPfl])
 
   const { faderContainerH } = useFaderDims()
 
