@@ -23,7 +23,7 @@ function browserStorage(): Storage | undefined {
 export interface NewLookLayoutControls {
   layout: NewLookLayout
   togglePanel: (key: PanelKey) => void
-  /** Show or hide one panel (a pop-out hides and restores it, OL-114 #317). */
+  /** Show or hide one panel by hand (the top-bar button while it is popped out, OL-114 #317). A pop-out itself never changes the saved layout. */
   setPanelVisible: (key: PanelKey, visible: boolean) => void
   /** Apply new weights from a moved divider. Ignored while locked. */
   setSizes: (sizes: Partial<Sizes>) => void

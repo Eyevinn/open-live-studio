@@ -3,13 +3,11 @@ import type { PanelKey } from '@/lib/panel-layout'
 import {
   POP_OUT_HEARTBEAT_MS,
   applyPopOutMessage,
-  loadHiddenByPopOut,
   loadPopOutAutoHide,
   parsePopOutMessage,
   popOutChannelName,
   poppedOutPanels,
   prunePopOuts,
-  saveHiddenByPopOut,
   savePopOutAutoHide,
   type PopOutMessage,
   type PopOutPresence,
@@ -72,8 +70,6 @@ export function usePopOutAnnounce(productionId: string | null, panel: PanelKey |
 }
 
 interface PopOutPresenceCallbacks {
-  /** A pop-out of `panel` has just been opened. */
-  onOpened?: (panel: PanelKey) => void
   /** The last pop-out of `panel` has closed (or stopped answering). */
   onClosed?: (panel: PanelKey) => void
 }
@@ -88,11 +84,6 @@ export function usePopOutPresence(productionId: string | null, callbacks: PopOut
   callbacksRef.current = callbacks
   const openRef = useRef<ReadonlySet<PanelKey>>(new Set())
 
-  const update = useCallback((fn: (prev: PopOutPresence) => PopOutPresence, opened?: PanelKey) => {
-    setPresence((prev) => fn(prev))
-    if (opened) callbacksRef.current.onOpened?.(opened)
-  }, [])
-
   useEffect(() => {
     setPresence({})
     if (!productionId || !hasBroadcastChannel()) return
@@ -103,18 +94,18 @@ export function usePopOutPresence(productionId: string | null, callbacks: PopOut
       if (!active) return
       const msg = parsePopOutMessage(event.data)
       if (!msg || msg.type === 'query') return
-      update((prev) => applyPopOutMessage(prev, msg, Date.now()), msg.type === 'opened' ? msg.panel : undefined)
+      setPresence((prev) => applyPopOutMessage(prev, msg, Date.now()))
     }
     const query: PopOutMessage = { type: 'query' }
     channel.postMessage(query)
-    const prune = setInterval(() => update((prev) => prunePopOuts(prev, Date.now())), POP_OUT_HEARTBEAT_MS)
+    const prune = setInterval(() => setPresence((prev) => prunePopOuts(prev, Date.now())), POP_OUT_HEARTBEAT_MS)
     return () => {
       active = false
       channel.onmessage = null
       clearInterval(prune)
       channel.close()
     }
-  }, [productionId, update])
+  }, [productionId])
 
   const open = poppedOutPanels(presence)
   const openKey = [...open].sort().join(',')
@@ -197,36 +188,4 @@ export function useTransitionSync(enabled: boolean): void {
       channel.close()
     }
   }, [enabled])
-}
-
-function tabStorage(): Storage | undefined {
-  try {
-    return globalThis.sessionStorage
-  } catch {
-    return undefined
-  }
-}
-
-/**
- * The panels this main window hid because they were popped out (OL-114,
- * #317), kept across a reload of this tab.
- */
-export function useHiddenByPopOut(): { add: (panel: PanelKey) => void; remove: (panel: PanelKey) => boolean } {
-  const ref = useRef<Set<PanelKey> | null>(null)
-  const get = useCallback(() => {
-    ref.current ??= loadHiddenByPopOut(tabStorage())
-    return ref.current
-  }, [])
-  const add = useCallback((panel: PanelKey) => {
-    const set = get()
-    set.add(panel)
-    saveHiddenByPopOut(tabStorage(), set)
-  }, [get])
-  const remove = useCallback((panel: PanelKey) => {
-    const set = get()
-    if (!set.delete(panel)) return false
-    saveHiddenByPopOut(tabStorage(), set)
-    return true
-  }, [get])
-  return { add, remove }
 }

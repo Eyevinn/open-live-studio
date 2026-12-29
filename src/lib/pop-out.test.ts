@@ -11,6 +11,7 @@ import {
   poppedOutPanels,
   prunePopOuts,
   savePopOutAutoHide,
+  visiblePanels,
   type PopOutPresence,
 } from './pop-out'
 
@@ -70,5 +71,24 @@ describe('auto-hide setting', () => {
     expect(storage.data.get(POP_OUT_AUTO_HIDE_KEY)).toBe('false')
     expect(loadPopOutAutoHide(storage)).toBe(false)
     expect(loadPopOutAutoHide(undefined)).toBe(true)
+  })
+})
+
+describe('panels shown in the main window', () => {
+  const layout = { multiviewer: true, pgm: true, controller: true, fx: false, clip: false, guests: false, pip: true, audio: true }
+
+  it('hides a popped-out panel unless it was turned on again by hand, and never changes the layout', () => {
+    const before = { ...layout }
+    const out = visiblePanels(layout, new Set(['audio', 'controller', 'fx'] as const), new Set(['controller'] as const))
+    expect(out.audio).toBe(false)
+    expect(out.controller).toBe(true)
+    // Off in the layout stays off, popped out or not.
+    expect(out.fx).toBe(false)
+    expect(out.pgm).toBe(true)
+    expect(layout).toEqual(before)
+  })
+
+  it('is the layout when nothing is popped out (or automatic hiding is off)', () => {
+    expect(visiblePanels(layout, new Set(), new Set(['audio'] as const))).toEqual(layout)
   })
 })

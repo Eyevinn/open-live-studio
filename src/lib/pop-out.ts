@@ -34,7 +34,10 @@ export function isPopOutPanel(value: unknown): value is PanelKey {
 
 /**
  * The address of a new-look pop-out. `look=new` keeps the pop-out in the look
- * of the window it came from.
+ * of the window it came from. Note that `look=new` is also saved as the
+ * browser's look (`resolveStartupLook`); that is fine here because the window
+ * opening it is already in the new look, but Classic's pop-outs must never use
+ * this address (they keep their own `/pane/<x>?production=` URLs).
  */
 export function popOutUrl(panel: PanelKey, productionId: string): string {
   return `/pane/${panel}?production=${encodeURIComponent(productionId)}&look=new`
@@ -114,25 +117,21 @@ export function savePopOutAutoHide(storage: Pick<Storage, 'setItem'> | undefined
 // ─── Panels hidden by a pop-out ───────────────────────────────────────────────
 
 /**
- * The panels a main window hid because they were popped out, so that closing
- * the pop-out brings back only those. Kept per tab (`sessionStorage`), so a
- * reload of the main window while a pop-out is open still restores the panel.
+ * The panels the main window shows: those turned on in its saved layout,
+ * minus those open in a pop-out, unless turned on again by hand in this window.
+ * Worked out at render time and never saved, so a pop-out never changes the
+ * saved layout, and closing it brings the panel back by construction — in
+ * this tab, after a reload, or in a tab opened while the pop-out was open.
+ * Pass an empty `poppedOut` when automatic hiding is off.
  */
-export const HIDDEN_BY_POP_OUT_KEY = 'ol-studio-hidden-by-pop-out'
-
-export function loadHiddenByPopOut(storage: Pick<Storage, 'getItem'> | undefined): Set<PanelKey> {
-  try {
-    const parsed: unknown = JSON.parse(storage?.getItem(HIDDEN_BY_POP_OUT_KEY) ?? '[]')
-    return new Set(Array.isArray(parsed) ? parsed.filter(isPopOutPanel) : [])
-  } catch {
-    return new Set()
+export function visiblePanels(
+  layoutPanels: Readonly<Record<PanelKey, boolean>>,
+  poppedOut: ReadonlySet<PanelKey>,
+  shownByHand: ReadonlySet<PanelKey>,
+): Record<PanelKey, boolean> {
+  const out = { ...layoutPanels }
+  for (const panel of poppedOut) {
+    if (!shownByHand.has(panel)) out[panel] = false
   }
-}
-
-export function saveHiddenByPopOut(storage: Pick<Storage, 'setItem'> | undefined, panels: ReadonlySet<PanelKey>): void {
-  try {
-    storage?.setItem(HIDDEN_BY_POP_OUT_KEY, JSON.stringify([...panels]))
-  } catch {
-    // intentionally empty — still works until this window reloads
-  }
+  return out
 }

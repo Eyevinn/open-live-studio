@@ -19,7 +19,7 @@ import { useOutputsStore } from '@/store/outputs.store'
 import { useKeymapStore } from '@/store/keymap.store'
 import { DEFAULT_KEYMAP } from '@/lib/keymap'
 import { POP_OUT_AUTO_HIDE_KEY, POP_OUT_PANELS, popOutChannelName, type PopOutMessage } from '@/lib/pop-out'
-import type { PanelKey } from '@/lib/panel-layout'
+import { NEW_LOOK_LAYOUT_KEY, type PanelKey } from '@/lib/panel-layout'
 import { TRANSITION_CHANNEL } from './transition-sync'
 import { ControllerPage } from '../index'
 import { PanePage } from '../../PanePage'
@@ -230,6 +230,21 @@ describe('a popped-out panel in the main window', () => {
     expect(shown('pgm')).toBe(true)
   })
 
+  // Hidden by a pop-out at render time only (review W1): the saved layout still says the panel is on.
+  const savedPanel = (panel: PanelKey) =>
+    (JSON.parse(localStorage.getItem(NEW_LOOK_LAYOUT_KEY) ?? 'null') as { panels?: Partial<Record<PanelKey, boolean>> } | null)?.panels?.[panel]
+
+  it('never changes the saved layout', async () => {
+    renderMain()
+    const { bc } = channel(popOutChannelName('p1'))
+    bc.postMessage(opened('audio'))
+    await waitFor(() => expect(panelButton('Audio').getAttribute('aria-pressed')).toBe('false'))
+    expect(savedPanel('audio')).not.toBe(false)
+    bc.postMessage(closed('audio'))
+    await waitFor(() => expect(panelButton('Audio').getAttribute('aria-pressed')).toBe('true'))
+    expect(savedPanel('audio')).not.toBe(false)
+  })
+
   it('still comes back after the main window was reloaded while the pop-out was open', async () => {
     renderMain()
     const { bc } = channel(popOutChannelName('p1'))
@@ -238,11 +253,61 @@ describe('a popped-out panel in the main window', () => {
     cleanup()
 
     renderMain()
-    expect(panelButton('Audio').getAttribute('aria-pressed')).toBe('false')
+    // The reloaded window asks which pop-outs are open; the answer hides the panel again.
     bc.postMessage({ type: 'heartbeat', windowId: 'w1', panel: 'audio' } satisfies PopOutMessage)
     await waitFor(() => expect(panelButton('Audio').textContent).toContain('open in another window'))
+    expect(panelButton('Audio').getAttribute('aria-pressed')).toBe('false')
     bc.postMessage(closed('audio'))
     await waitFor(() => expect(panelButton('Audio').getAttribute('aria-pressed')).toBe('true'))
+    expect(shown('audio')).toBe(true)
+  })
+
+  it('comes back in a new main tab opened while the pop-out was open', async () => {
+    renderMain()
+    const { bc } = channel(popOutChannelName('p1'))
+    bc.postMessage(opened('audio'))
+    await waitFor(() => expect(panelButton('Audio').getAttribute('aria-pressed')).toBe('false'))
+    // The first tab closes; a new tab has its own (empty) sessionStorage and only the saved layout.
+    cleanup()
+    sessionStorage.clear()
+
+    renderMain()
+    bc.postMessage({ type: 'heartbeat', windowId: 'w1', panel: 'audio' } satisfies PopOutMessage)
+    await waitFor(() => expect(panelButton('Audio').getAttribute('aria-pressed')).toBe('false'))
+    bc.postMessage(closed('audio'))
+    await waitFor(() => expect(panelButton('Audio').getAttribute('aria-pressed')).toBe('true'))
+    expect(shown('audio')).toBe(true)
+  })
+
+  it('is shown in a new main tab opened after the pop-out closed with no main window open', async () => {
+    renderMain()
+    const { bc } = channel(popOutChannelName('p1'))
+    bc.postMessage(opened('audio'))
+    await waitFor(() => expect(panelButton('Audio').getAttribute('aria-pressed')).toBe('false'))
+    cleanup()
+    sessionStorage.clear()
+    // The pop-out closes while no main window is listening.
+    bc.postMessage(closed('audio'))
+
+    renderMain()
+    expect(panelButton('Audio').getAttribute('aria-pressed')).toBe('true')
+    expect(shown('audio')).toBe(true)
+  })
+
+  it('a panel turned on again by hand hides again on the next pop-out', async () => {
+    renderMain()
+    const { bc } = channel(popOutChannelName('p1'))
+    bc.postMessage(opened('controller'))
+    await waitFor(() => expect(panelButton('Controller').getAttribute('aria-pressed')).toBe('false'))
+    fireEvent.click(panelButton('Controller'))
+    expect(shown('controller')).toBe(true)
+    bc.postMessage(closed('controller'))
+    await waitFor(() => expect(panelButton('Controller').textContent).toBe('Controller'))
+    expect(shown('controller')).toBe(true)
+
+    bc.postMessage(opened('controller', 'w2'))
+    await waitFor(() => expect(panelButton('Controller').getAttribute('aria-pressed')).toBe('false'))
+    expect(shown('controller')).toBe(false)
   })
 
   it('a pop-out that stops answering counts as closed', async () => {

@@ -37,9 +37,9 @@ import { ProductionWorkspace } from './new-look/ProductionWorkspace'
 import { LayoutControls, LayoutPicker } from './new-look/LayoutControls'
 import { NlPopOutBar, NlTopBar, type PanelButton } from './new-look/NlTopBar'
 import { useNewLookLayout } from './new-look/useNewLookLayout'
-import { useHiddenByPopOut, usePopOutAnnounce, usePopOutAutoHide, usePopOutPresence, useTransitionSync } from './new-look/usePopOut'
+import { usePopOutAnnounce, usePopOutAutoHide, usePopOutPresence, useTransitionSync } from './new-look/usePopOut'
 import { PopOutAutoHideToggle } from './new-look/LayoutControls'
-import { POP_OUT_LABELS, popOutUrl } from '@/lib/pop-out'
+import { POP_OUT_LABELS, popOutUrl, visiblePanels } from '@/lib/pop-out'
 import type { PanelKey } from '@/lib/panel-layout'
 import type { SplitArea } from './new-look/SplitGroup'
 import { Modal } from '@/components/ui/Modal'
@@ -68,6 +68,8 @@ import { compareMixerInput } from '@/lib/mixer-input-order'
 // ─── Panel layout persistence ─────────────────────────────────────────────────
 
 const PANELS_STORAGE_KEY = 'ol-studio-panels'
+
+const NO_PANELS: ReadonlySet<PanelKey> = new Set()
 
 type Panels = { multiviewer: boolean; controller: boolean; audio: boolean; pgm: boolean; pip: boolean; fx: boolean; clip: boolean; guests: boolean }
 
@@ -588,7 +590,6 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
   const isNewLook = useLook() === 'new'
   const newLookLayout = useNewLookLayout()
   const [classicPanels, setClassicPanels] = useState<Panels>(loadPanels)
-  const panels: Panels = isNewLook ? newLookLayout.layout.panels : classicPanels
   // Resizable panels on desktop only. Tablets keep the stacked layout without
   // dividers, and phones the read-only ADR-001 view, in both looks.
   const resizable = isNewLook && !isTablet && !isPhone
@@ -619,10 +620,32 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
   const programPreviewRef = useRef<ProgramPreviewHandle>(null)
   const pgmPreviewRef = useRef<PgmPreviewHandle>(null)
 
-  // Panels this main window hid because they were popped out, so closing the
-  // pop-out brings back only those (OL-114, #317).
-  const hiddenByPopOut = useHiddenByPopOut()
+  // New-look windows (OL-114, #317): a pop-out tells the main window it is
+  // open; the main window hides the panel there (unless turned off) and marks
+  // its button. The hiding is worked out here at render time and never saved:
+  // the saved layout keeps saying what the user chose, so closing the pop-out
+  // brings the panel back by construction, in this tab or any other.
   const [popOutAutoHide, setPopOutAutoHide] = usePopOutAutoHide()
+  // Popped-out panels turned on again by hand in this window: shown in both
+  // places until that pop-out closes.
+  const [shownByHand, setShownByHand] = useState<ReadonlySet<PanelKey>>(() => new Set())
+  const setShownByHandFor = useCallback((key: PanelKey, on: boolean) => {
+    setShownByHand((prev) => {
+      if (prev.has(key) === on) return prev
+      const next = new Set(prev)
+      if (on) next.add(key)
+      else next.delete(key)
+      return next
+    })
+  }, [])
+  usePopOutAnnounce(popOutPanel ? activeProductionId : null, popOutPanel)
+  const poppedOut = usePopOutPresence(isNewLook && !popOutPanel ? activeProductionId : null, {
+    // The next pop-out of this panel hides it again.
+    onClosed: (panel) => setShownByHandFor(panel, false),
+  })
+  const panels: Panels = isNewLook
+    ? visiblePanels(newLookLayout.layout.panels, popOutAutoHide ? poppedOut : NO_PANELS, shownByHand)
+    : classicPanels
 
   const togglePanel = (key: keyof Panels) => {
     if (popOutPanel) {
@@ -631,8 +654,14 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
       return
     }
     if (isNewLook) {
-      // Turned on or off by hand: the pop-out closing leaves it as it is.
-      hiddenByPopOut.remove(key)
+      if (poppedOut.has(key)) {
+        // Turned on by hand while popped out: shown in both places. Turned off
+        // by hand: hidden in the saved layout, so closing the pop-out leaves it off.
+        const on = !panels[key]
+        setShownByHandFor(key, on)
+        newLookLayout.setPanelVisible(key, on)
+        return
+      }
       newLookLayout.togglePanel(key)
       return
     }
@@ -661,21 +690,6 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
     void navigate('/productions')
   }, [deactivatedExternally, navigate, popOutPanel])
 
-  // New-look windows (OL-114, #317): a pop-out tells the main window it is
-  // open; the main window hides the panel there (unless turned off), marks its
-  // button, and brings it back when the pop-out closes, if the pop-out hid it.
-  usePopOutAnnounce(popOutPanel ? activeProductionId : null, popOutPanel)
-  const poppedOut = usePopOutPresence(isNewLook && !popOutPanel ? activeProductionId : null, {
-    onOpened: (panel) => {
-      if (!popOutAutoHide || !newLookLayout.layout.panels[panel]) return
-      hiddenByPopOut.add(panel)
-      newLookLayout.setPanelVisible(panel, false)
-    },
-    onClosed: (panel) => {
-      if (!hiddenByPopOut.remove(panel)) return
-      newLookLayout.setPanelVisible(panel, true)
-    },
-  })
   // The same transition and duration in every new-look window in this browser.
   useTransitionSync(isNewLook)
 
