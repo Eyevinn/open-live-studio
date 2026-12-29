@@ -18,9 +18,10 @@ import {
   type AudioViewPrefs,
   type ListenMode,
 } from '@/lib/audio-view'
-import { ProcessingPanel, useElementProcessingActive } from '../ProcessingPanel'
+import { useElementProcessingActive } from '../ProcessingPanel'
 import { useChannelStripCommands } from '../useChannelStripCommands'
 import { HideButton } from './panel-parts'
+import { NlEffectsPanel, type FxChannel } from './NlEffectsPanel'
 
 /**
  * New-look audio panel (OL-111a, #337), shown with `?look=new`.
@@ -32,7 +33,7 @@ import { HideButton } from './panel-parts'
  * drive.
  *
  * Simple (the default) shows Listen, On and AFV; a click on a channel's name
- * opens its effects (Classic's ProcessingPanel, until OL-112) and its groups,
+ * opens its effects (inside the panel, beside the strips: OL-112, #315) and its groups,
  * and a yellow "Group N off/low" says when a group keeps the channel silent or
  * weak. Full shows PFL, AFL, effects, groups, On and AFV on every channel. The
  * view and what Listen does (PFL or AFL) are remembered in this browser.
@@ -192,6 +193,7 @@ function StripShell({ label, shortLabel, meterId, level, onFader, live, heard = 
       role="group"
       aria-label={label}
       data-heard={heard}
+      data-meter-id={meterId}
       className={cn(
         'flex flex-col w-[76px] shrink-0 min-h-0 border-r border-[var(--nl-line)]',
         selected ? 'bg-[var(--nl-accent-tint)]' : 'bg-[var(--nl-panel)]',
@@ -580,7 +582,7 @@ export function NlAudioPanel({ send, numGroups = 2, onHide, onOpenFadeTimes, onP
     [elements],
   )
 
-  // Effects slide-over (Classic's ProcessingPanel until OL-112), one coalescer per panel.
+  // Effects view inside the panel (OL-112), one coalescer per panel.
   const [procTarget, setProcTarget] = useState<{ elementId: string; label: string } | null>(null)
   const coalescer = useMemo(() => new ProcSetCoalescer({
     send,
@@ -592,7 +594,7 @@ export function NlAudioPanel({ send, numGroups = 2, onHide, onOpenFadeTimes, onP
   const toggleProcessing = (elementId: string, label: string) =>
     setProcTarget((t) => (t?.elementId === elementId ? null : { elementId, label }))
 
-  // Simple: the channel whose name was clicked (groups here, effects in the slide-over).
+  // Simple: the channel whose name was clicked (groups here, effects beside the strips).
   const [details, setDetails] = useState<{ elementId: string; label: string } | null>(null)
   const openDetails = (elementId: string, label: string) => {
     if (details?.elementId === elementId) {
@@ -604,6 +606,28 @@ export function NlAudioPanel({ send, numGroups = 2, onHide, onOpenFadeTimes, onP
     setProcTarget(isChannelElement(elementId) ? { elementId, label } : null)
   }
   const closeDetails = () => { setDetails(null); setProcTarget(null) }
+
+  // Every element with effects, in strip order, for the effects view's channel switch.
+  const fxChannels = useMemo<FxChannel[]>(() => [
+    ...(hasMain ? [{ elementId: MAIN_ELEMENT_ID, label: 'Main' }] : []),
+    ...inputGroups.flatMap((g) => g.strips).filter((e) => isChannelElement(e.elementId)).map((e) => ({ elementId: e.elementId, label: e.label })),
+  ], [hasMain, inputGroups])
+  const switchProcessing = (elementId: string) => {
+    const next = fxChannels.find((c) => c.elementId === elementId)
+    if (!next) return
+    setProcTarget(next)
+    if (details) setDetails(isChannelElement(elementId) ? next : null)
+  }
+  const fxOpen = procTarget !== null && fxChannels.some((c) => c.elementId === procTarget.elementId)
+
+  // Keep the channel being edited in view when the effects take part of the width.
+  const stripsRef = useRef<HTMLDivElement>(null)
+  const fxElementId = fxOpen ? procTarget?.elementId : undefined
+  useEffect(() => {
+    if (!fxElementId) return
+    const strip = Array.from(stripsRef.current?.querySelectorAll<HTMLElement>('[data-meter-id]') ?? []).find((n) => n.dataset.meterId === fxElementId)
+    strip?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [fxElementId])
   const showDetails = prefs.view === 'simple' && details !== null && elements.some((e) => e.elementId === details.elementId)
 
   return (
@@ -632,7 +656,8 @@ export function NlAudioPanel({ send, numGroups = 2, onHide, onOpenFadeTimes, onP
               onClose={closeDetails}
             />
           )}
-          <div className="flex flex-1 min-h-0 overflow-x-auto overflow-y-hidden rounded-[var(--nl-radius-control)]">
+          <div className="flex flex-1 min-h-0 gap-1.5">
+          <div ref={stripsRef} className="flex flex-1 min-w-[76px] min-h-0 overflow-x-auto overflow-y-hidden rounded-[var(--nl-radius-control)]">
             {hasMain && (
               <NlMainStrip
                 send={send}
@@ -674,16 +699,20 @@ export function NlAudioPanel({ send, numGroups = 2, onHide, onOpenFadeTimes, onP
             })}
             {groupBuses.map((bus) => <NlGroupStrip key={bus} bus={bus} send={send} />)}
           </div>
+          {fxOpen && procTarget && (
+            // At least one strip's width stays beside it, so the channel being edited is always visible.
+            <NlEffectsPanel
+              elementId={procTarget.elementId}
+              label={procTarget.label}
+              channels={fxChannels}
+              coalescer={coalescer}
+              onSwitch={switchProcessing}
+              onClose={closeProcessing}
+              className="shrink-0 w-[min(640px,calc(100%-84px))]"
+            />
+          )}
+          </div>
         </div>
-      )}
-      {procTarget && (
-        <ProcessingPanel
-          key={procTarget.elementId}
-          elementId={procTarget.elementId}
-          label={procTarget.label}
-          coalescer={coalescer}
-          onClose={closeProcessing}
-        />
       )}
     </NlPanel>
   )
