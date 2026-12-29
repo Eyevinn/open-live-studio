@@ -436,7 +436,12 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
             }
             case 'METER_DATA':
               if (typeof msg['elementId'] === 'string' && Array.isArray(msg['peak']) && Array.isArray(msg['rms'])) {
-                a.applyMeter(msg['elementId'] as string, msg['peak'] as number[], msg['rms'] as number[])
+                const decay = msg['decay']
+                a.applyMeter(
+                  msg['elementId'] as string, msg['peak'] as number[], msg['rms'] as number[],
+                  // The peak hold (open-live#752); older backends do not send it.
+                  Array.isArray(decay) && decay.every((d) => typeof d === 'number') ? decay as number[] : undefined,
+                )
               }
               break
             case 'LOUDNESS_DATA':
