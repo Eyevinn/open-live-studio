@@ -889,3 +889,64 @@ describe('NlAudioPanel — fader cap, name bars, filled On/AFV and widths (OL-12
     expect(strip('Main').style.width).toBe(`${STRIP_MIN_WIDTH}px`)
   })
 })
+
+describe('NlAudioPanel — shorter faders on tablet (#384)', () => {
+  const area = (name: string) => strip(name).querySelector<HTMLElement>('[data-fader-area]')!
+
+  it('with faderHeight, the fader area is that high on every strip type: channels, Main, MON and groups', () => {
+    renderPanel({ faderHeight: 160, numAuxBuses: 1 })
+    for (const name of ['Cam 1', 'Cam 2', 'Main', 'MON', 'Group 1', 'Group 2']) {
+      const a = area(name)
+      expect(a.style.height, name).toBe('160px')
+      expect(a.className, name).toContain('flex-none')
+      expect(a.className, name).not.toContain('flex-1')
+      expect(a.className, name).not.toContain('min-h-[96px]')
+      // Meter and fader are inside the capped area and follow its height.
+      expect(a.querySelector('[data-meter]'), name).toBeTruthy()
+      expect(a.querySelector('[data-nl-fader]'), name).toBeTruthy()
+    }
+  })
+
+  it('with faderHeight, the AUX\'s own strip and its sends are capped too', () => {
+    renderPanel({ faderHeight: 160, numAuxBuses: 1 })
+    fireEvent.click(screen.getByRole('tab', { name: 'AUX 1' }))
+    for (const name of ['AUX 1', 'Cam 1', 'Cam 2']) {
+      expect(within(strip(name)).getByRole('slider'), name).toBeTruthy()
+      expect(area(name).style.height, name).toBe('160px')
+    }
+  })
+
+  it('without faderHeight, the fader area fills the strip as before', () => {
+    renderPanel({ numAuxBuses: 1 })
+    for (const name of ['Cam 1', 'Main', 'MON', 'Group 1']) {
+      const a = area(name)
+      expect(a.style.height, name).toBe('')
+      expect(a.className, name).toContain('flex-1')
+      expect(a.className, name).toContain('min-h-[96px]')
+    }
+    fireEvent.click(screen.getByRole('tab', { name: 'AUX 1' }))
+    for (const name of ['AUX 1', 'Cam 1']) expect(area(name).style.height, name).toBe('')
+  })
+
+  it('keeps the dB marks on the cap\'s line at 160 px (they follow the area\'s height)', () => {
+    renderPanel({ faderHeight: 160 })
+    const f = area('Cam 1').querySelector<HTMLElement>('[data-nl-fader]')!
+    expect(f.className).toContain('h-full')
+    const asStyle = (top: string) => { const d = document.createElement('div'); d.style.top = top; return d.style.top }
+    const marks = Array.from(f.querySelectorAll<HTMLElement>('[data-fader-mark]'))
+    expect(marks).toHaveLength(FADER_TICKS.length)
+    marks.forEach((m, i) => expect(m.style.top).toBe(asStyle(faderMarkTop(FADER_TICKS[i]!.pos))))
+  })
+
+  it('Main\'s loudness bar sits in the 160 px area beside the meter and fader, stretched to fit', () => {
+    renderPanel({ faderHeight: 160, loudnessOn: true })
+    const a = area('Main')
+    expect(a.style.height).toBe('160px')
+    const bar = a.querySelector<HTMLElement>('[data-loudness-bar]')!
+    expect(bar).toBeTruthy()
+    // Stretched with its margins inside the area; h-full plus margins would overflow it.
+    expect(bar.className).toContain('self-stretch')
+    expect(bar.className).not.toContain('h-full')
+    expect(strip('Main').style.width).toBe(`${MAIN_LOUDNESS_WIDTH}px`)
+  })
+})

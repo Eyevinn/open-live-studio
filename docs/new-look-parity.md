@@ -29,7 +29,7 @@ commands are shared by both looks; only what is shown differs.
 |---|---|---|---|
 | 1 | Help ("i") text on each production-screen panel (Multiviewer, PGM, Controller, Looks, Clips, Guests, PiP, Audio) | `SectionLabel tooltip=…` in `ControllerPage/index.tsx`, text in `ControllerPage/panelHelp.ts` (`PANEL_HELP`) | **present** since [#382](https://github.com/Eyevinn/open-live-studio/issues/382): `NlPanel help=…` shows an "i" button (hover, focus or tap; Escape closes) on all eight panels, text in `NEW_LOOK_PANEL_HELP` (Classic's text where it still fits) |
 | 2 | Help text on each production setting (`mix_latency`, `clock`, `pgm_*`, `bitrate`, `multiview_*`, `num_aux_buses`, `num_groups`, `ebu_main`, `num_pips`) | `PROP_TOOLTIPS` in `lib/production-property-help.ts`, shown as an "i" tooltip by `components/ui/ProductionConfigFields.tsx` | **present** since [#383](https://github.com/Eyevinn/open-live-studio/issues/383): `NlPropertyFields` shows the same text as an inline hint under each setting (`NEW_LOOK_PROPERTY_HINTS` first, so `multiview_layout` keeps its own hint), in edit and read-only mode, tied to the control with `aria-describedby`; covers Production options, New production and Saved settings |
-| 3 | Shorter audio faders on tablet | `faderHeight={isTablet ? 160 : undefined}` on `AudioPanel` | `NlAudioPanel` has no tablet fader height; to be checked on a tablet (layout only, no command is lost) |
+| 3 | Shorter audio faders on tablet | `faderHeight={isTablet ? 160 : undefined}` on `AudioPanel` | **present** since [#384](https://github.com/Eyevinn/open-live-studio/issues/384): `NlAudioPanel faderHeight={isTablet ? 160 : undefined}` gives every strip (channels, Main, MON, groups, AUX and its sends) a 160 px meter and fader on tablet; to be checked on a real tablet after merge |
 
 ## App frame and routes
 
@@ -141,7 +141,7 @@ commands are shared by both looks; only what is shown differs.
 | Talkback (hold, latch, listen, devices) | `GuestTalkback.tsx` | `NlGuestPanel` talkback | present |
 | **PiP editor panel** | `PipPanel.tsx` | `new-look/NlPipPanel.tsx` (same editor hooks) | present |
 | **Audio panel**: faders, On, AFV, PFL, AFL, groups, monitor, AUX, meters, loudness | `AudioPanel.tsx` | `new-look/NlAudioPanel.tsx` (same commands) | present |
-| Shorter faders on tablet | `AudioPanel faderHeight` | none | missing → own issue (#3 above) |
+| Shorter faders on tablet | `AudioPanel faderHeight` | `NlAudioPanel faderHeight` (#384) | present |
 | Audio processing (gain, HPF, gate, compressor, EQ, limiter) | `ProcessingPanel.tsx` (slide-over) | `new-look/NlEffectsPanel.tsx` | present |
 | Audio options dialog (AFV ramp up/down) | `index.tsx` Audio Options modal | `NlAudioPanel` settings, AFV fade times | present |
 | Toasts (e.g. PiP without background on take) | `index.tsx` | Same | present |

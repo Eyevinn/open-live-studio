@@ -1339,7 +1339,7 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
   // Starts in Full in the Audio layout.
   const audioContent = (
     <ByLook
-      newLook={<NlAudioPanel send={send} numGroups={numGroups} numAuxBuses={numAuxBuses} auxBusPre={auxBusPre} loudnessOn={loudnessOn} audioLayout={newLookLayout.layout.layoutId === 'audio'} onHide={() => togglePanel('audio')} onPopOut={openAudioPane} />}
+      newLook={<NlAudioPanel send={send} numGroups={numGroups} numAuxBuses={numAuxBuses} auxBusPre={auxBusPre} loudnessOn={loudnessOn} audioLayout={newLookLayout.layout.layoutId === 'audio'} onHide={() => togglePanel('audio')} onPopOut={openAudioPane} faderHeight={isTablet ? 160 : undefined} />}
       classic={<>
       <SectionLabel icon={<AudioIcon />} tooltip={PANEL_HELP.audio} onPopOut={activeProductionId ? () => { window.open(`/pane/audio?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('audio')} actions={
         <button type="button" onClick={() => setAudioOptionsOpen(true)} title="Audio options" className="cursor-pointer hover:text-[--color-text-primary] transition-colors"><GearIcon /></button>
