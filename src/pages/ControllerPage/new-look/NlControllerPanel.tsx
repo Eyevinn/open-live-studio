@@ -1,0 +1,555 @@
+import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
+import { NlButton, NlPanel, NlStatus } from '@/components/new-look'
+import { cn } from '@/lib/cn'
+import { pipShowsBlackBehind } from '@/lib/pip'
+import { placeSourceButtons, type ButtonGrid } from '@/lib/controller-grid'
+import { formatChord, previewSelectActionId, type ActionId, type BusSlot, type Keymap } from '@/lib/keymap'
+import { MutedMicIcon } from '@/components/ui/MutedMicIcon'
+import { GuestDroppedBadge } from '@/components/ui/GuestDroppedBadge'
+import { RecordingIndicator } from '@/components/ui/RecordingIndicator'
+import { useProductionStore, type TransitionType } from '@/store/production.store'
+import { useProductionsStore } from '@/store/productions.store'
+import { useGraphicsStore } from '@/store/graphics.store'
+import { useGuestsStore } from '@/store/guests.store'
+import { AudioStreamWarningBadge, GuestHealthStrip, NoBgBadge } from '../TransitionPanel'
+import { useMixerInputs } from '../useMixerInputs'
+import {
+  CUSTOM_DURATION_MAX_MS,
+  CUSTOM_DURATION_MIN_MS,
+  DURATION_PRESETS_MS,
+  TRANSITION_GROUPS,
+  TRANSITION_NAMES,
+  formatDuration,
+  parseCustomDuration,
+  transitionLabel,
+  type ControllerSettings,
+} from './controller-settings'
+import { FTB_HOLD_MS, useShiftHeld, type FtbHold } from './useFtbHold'
+import { HideButton } from './panel-parts'
+
+/**
+ * New-look controller (OL-109a, #334), shown with `?look=new`.
+ *
+ * One set of source buttons, PiPs included: a click puts a source next
+ * (green), Take or the transition button puts it on air (red). Shift+click, or
+ * a click in the optional PGM row, cuts straight to air with the same command
+ * as Shift and the source's number. Fade to black is a half-second hold. The
+ * same store and the same commands as Classic, so Companion and other clients
+ * show here as they do there.
+ */
+
+/** A source button: a mixer input, or a PiP. Numbered sources first, then PiPs, as the number keys. */
+export type BusTarget = { kind: 'input'; mixerInput: string } | { kind: 'pip'; pip: number }
+
+/** The first key bound to `action`, for display ("Space", "Shift + 1"), or undefined. */
+export function keyFor(keymap: Keymap, action: ActionId): string | undefined {
+  const chord = Object.keys(keymap).find((c) => keymap[c] === action)
+  return chord === undefined ? undefined : formatChord(chord)
+}
+
+interface SourceButtonModel {
+  id: string
+  target: BusTarget
+  name: string
+  onAir: boolean
+  next: boolean
+  keyLabel?: string
+  title?: string
+  marks: ReactNode
+}
+
+interface NlControllerPanelProps {
+  settings: ControllerSettings
+  keymap: Keymap
+  onSelect: (target: BusTarget) => void
+  onCutToAir: (target: BusTarget) => void
+  onTake: () => void
+  onTransition: () => void
+  ftb: FtbHold
+  black: boolean
+  onDskToggle: (layer: number, visible: boolean) => void
+  onOpenSettings: () => void
+  onOpenShortcuts: () => void
+  onOpenHelp: () => void
+  onPopOut?: () => void
+  onHide: () => void
+  /** Rows and columns reported for the multiviewer (OL-121, wired in by OL-109b). */
+  reportedGrid?: ButtonGrid | null
+  mutedMixerInputs?: Set<string>
+  droppedMixerInputs?: Set<string>
+  droppedPipIdxs?: Set<number>
+}
+
+export function NlControllerPanel(props: NlControllerPanelProps) {
+  const { settings, keymap, onSelect, onCutToAir, onTake, onTransition, ftb, black, onDskToggle, reportedGrid, mutedMixerInputs, droppedMixerInputs, droppedPipIdxs } = props
+  const pgmInput = useProductionStore((s) => s.pgmInput)
+  const pvwInput = useProductionStore((s) => s.pvwInput)
+  const pgmPip = useProductionStore((s) => s.pgmPip)
+  const pvwPip = useProductionStore((s) => s.pvwPip)
+  const pips = useProductionStore((s) => s.pips)
+  const guestHealth = useGuestsStore((s) => s.health)
+  const { slots, recordedInputs, tileWarning } = useMixerInputs()
+  const shiftHeld = useShiftHeld()
+
+  const buttons: SourceButtonModel[] = [
+    ...slots.map((slot, i): SourceButtonModel => {
+      const onAir = pgmPip === null && pgmInput === slot.mixerInput
+      const next = pvwPip === null && pvwInput === slot.mixerInput
+      const lit = onAir || next
+      const warning = tileWarning(slot.mixerInput)
+      const failure = guestHealth[slot.mixerInput]
+      return {
+        id: slot.mixerInput,
+        target: { kind: 'input', mixerInput: slot.mixerInput },
+        name: slot.name,
+        onAir,
+        next,
+        keyLabel: i < 9 ? keyFor(keymap, previewSelectActionId((i + 1) as BusSlot)) : undefined,
+        title: warning.title,
+        marks: (
+          <>
+            {mutedMixerInputs?.has(slot.mixerInput) && <MutedMicIcon emphasized={lit} className="absolute top-1 right-1" size={9} />}
+            {droppedMixerInputs?.has(slot.mixerInput) && <GuestDroppedBadge emphasized={lit} className="absolute top-1 left-1" size={9} />}
+            {warning.badgeLabel && <AudioStreamWarningBadge emphasized={lit} label={warning.badgeLabel} />}
+            {recordedInputs.has(slot.mixerInput) && <RecordingIndicator emphasized={lit} />}
+            {failure && <GuestHealthStrip failure={failure} />}
+          </>
+        ),
+      }
+    }),
+    ...pips.map((pip, pipIdx): SourceButtonModel => {
+      const onAir = pgmPip === pipIdx
+      const next = pvwPip === pipIdx
+      const lit = onAir || next
+      const noBg = pipShowsBlackBehind(pip)
+      const n = slots.length + pipIdx
+      return {
+        id: `pip-${pipIdx}`,
+        target: { kind: 'pip', pip: pipIdx },
+        name: `PiP ${pipIdx + 1}`,
+        onAir,
+        next,
+        keyLabel: n < 9 ? keyFor(keymap, previewSelectActionId((n + 1) as BusSlot)) : undefined,
+        title: noBg ? 'No background — program shows black behind this PiP' : undefined,
+        marks: (
+          <>
+            {noBg && <NoBgBadge emphasized={lit} />}
+            {droppedPipIdxs?.has(pipIdx) && <GuestDroppedBadge emphasized={lit} className="absolute top-1 left-1" size={9} />}
+          </>
+        ),
+      }
+    }),
+  ]
+
+  // One placement for both rows, so a source sits in the same place in each.
+  const grid = placeSourceButtons(buttons.length, reportedGrid)
+  const gridStyle: CSSProperties = { gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${grid.rows}, minmax(0, 1fr))` }
+
+  return (
+    <NlPanel
+      title="Controller"
+      className="flex-1 @container"
+      data-testid="nl-controller"
+      actions={
+        <>
+          <NlButton size="sm" variant="ghost" onClick={props.onOpenHelp} title="Shortcuts cheat sheet (press ?)" aria-label="Shortcuts cheat sheet">?</NlButton>
+          <NlButton size="sm" variant="ghost" onClick={props.onOpenShortcuts} title="Change the keyboard shortcuts">Keys</NlButton>
+          <NlButton size="sm" variant="ghost" onClick={props.onOpenSettings} title="PGM row, favourite transitions, Fade to black hold, and video and audio delay per source">Settings</NlButton>
+          {props.onPopOut && <NlButton size="sm" variant="ghost" onClick={props.onPopOut} title="Open the controller in its own window">Pop out</NlButton>}
+          <HideButton panelName="Controller" onHide={props.onHide} />
+        </>
+      }
+    >
+      <div className="flex flex-col flex-1 min-h-0 gap-2 overflow-y-auto">
+        {buttons.length === 0 ? (
+          <p className="m-0 text-xs text-[var(--nl-text-muted)]">No sources in this production.</p>
+        ) : (
+          <>
+            {settings.showPgmRow && (
+              <div className="flex flex-col gap-1 shrink-0">
+                <RowLabel id="nl-pgm-row-label">PGM: a click cuts to air</RowLabel>
+                <div role="group" aria-labelledby="nl-pgm-row-label" data-testid="nl-pgm-row" className="grid gap-1.5" style={gridStyle}>
+                  {buttons.map((b) => (
+                    <PgmButton key={b.id} model={b} onCut={() => onCutToAir(b.target)} />
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="flex flex-col gap-1 flex-1 min-h-[3.5rem]">
+              {settings.showPgmRow && <RowLabel id="nl-source-row-label">Sources: a click chooses next, Shift+click cuts to air</RowLabel>}
+              <div
+                role="group"
+                aria-label={settings.showPgmRow ? undefined : 'Sources'}
+                aria-labelledby={settings.showPgmRow ? 'nl-source-row-label' : undefined}
+                data-testid="nl-source-buttons"
+                data-rows={grid.rows}
+                data-cols={grid.cols}
+                className="grid gap-1.5 flex-1"
+                style={gridStyle}
+              >
+                {buttons.map((b) => (
+                  <SourceButton
+                    key={b.id}
+                    model={b}
+                    cutTarget={shiftHeld && !b.onAir}
+                    onClick={(e) => (e.shiftKey ? onCutToAir(b.target) : onSelect(b.target))}
+                  />
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+
+        <div className="flex flex-wrap @[600px]:flex-nowrap items-stretch gap-2 shrink-0">
+          <ActionButton
+            onClick={onTake}
+            className="bg-[var(--nl-text)] hover:bg-white text-[var(--nl-page)]"
+            label="Take"
+            hint={`Cut${hintKey(keyFor(keymap, 'transition.cut'))}`}
+          />
+          <ActionButton
+            onClick={onTransition}
+            className="bg-[var(--nl-accent-fill)] hover:bg-[var(--nl-accent-fill-hover)] text-[var(--nl-text-on-fill)]"
+            label={<TransitionButtonLabel />}
+            hint={keyFor(keymap, 'transition.auto') ?? ''}
+            testId="nl-transition-button"
+          />
+          <TransitionChooser favourites={settings.favourites} />
+          <FtbButton ftb={ftb} black={black} holdEnabled={settings.ftbHold} keyLabel={keyFor(keymap, 'transition.ftb')} />
+        </div>
+
+        <NlDskRow onToggle={onDskToggle} keyLabel={keyFor(keymap, 'dsk.toggleLayer0')} />
+      </div>
+    </NlPanel>
+  )
+}
+
+const hintKey = (key: string | undefined) => (key ? ` · ${key}` : '')
+
+function RowLabel({ id, children }: { id: string; children: string }) {
+  return <span id={id} className="text-[11px] font-medium text-[var(--nl-text-muted)]">{children}</span>
+}
+
+function stateText(onAir: boolean, next: boolean): string | undefined {
+  if (onAir && next) return 'On air · Next'
+  if (onAir) return 'On air'
+  if (next) return 'Next'
+  return undefined
+}
+
+function SourceButton({ model, cutTarget, onClick }: { model: SourceButtonModel; cutTarget: boolean; onClick: (e: MouseEvent<HTMLButtonElement>) => void }) {
+  const { name, onAir, next, keyLabel, title, marks } = model
+  const state = stateText(onAir, next)
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={onAir}
+      title={title}
+      data-state={onAir && next ? 'onAir next' : onAir ? 'onAir' : next ? 'next' : 'idle'}
+      data-cut-target={cutTarget || undefined}
+      className={cn(
+        'relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-11 px-1.5 py-1 rounded-[var(--nl-radius-control)] border-0',
+        'font-[family-name:var(--nl-font-sans)] normal-case tracking-normal text-[13px] font-semibold transition-colors',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nl-accent)]',
+        onAir
+          ? 'bg-[var(--nl-on-air)] text-[var(--nl-text-on-fill)] cursor-default'
+          : next
+            ? 'bg-[var(--nl-next-fill)] hover:bg-[var(--nl-next-fill-hover)] text-[var(--nl-text-on-fill)] cursor-pointer'
+            : 'bg-[var(--nl-button)] hover:bg-[var(--nl-button-hover)] text-[var(--nl-text)] cursor-pointer',
+        // On air and in preview at once (another client can do that): red, with a green frame.
+        onAir && next && 'shadow-[inset_0_0_0_3px_var(--nl-next)]',
+        // While Shift is held, a click on this button cuts it to air.
+        cutTarget && 'shadow-[inset_0_0_0_2px_var(--nl-on-air)]',
+      )}
+    >
+      <span className="max-w-full truncate leading-tight" title={name}>{name}</span>
+      {(state || keyLabel) && ' '}
+      {(state || keyLabel) && (
+        <span className="flex items-center gap-1.5 text-[11px] font-medium leading-none opacity-90">
+          {keyLabel && <span className="nl-mono" title={`Key ${keyLabel}`}>{keyLabel}</span>}
+          {keyLabel && state && ' '}
+          {state && <span>{state}</span>}
+        </span>
+      )}
+      {marks}
+    </button>
+  )
+}
+
+function PgmButton({ model, onCut }: { model: SourceButtonModel; onCut: () => void }) {
+  const { name, onAir } = model
+  return (
+    <button
+      type="button"
+      onClick={onAir ? undefined : onCut}
+      disabled={onAir}
+      title={onAir ? `${name} is on air` : `Cut ${name} to air`}
+      data-state={onAir ? 'onAir' : 'idle'}
+      className={cn(
+        'relative flex items-center justify-center gap-1.5 min-w-0 h-8 px-1.5 rounded-[var(--nl-radius-control)] border-0',
+        'font-[family-name:var(--nl-font-sans)] normal-case tracking-normal text-xs font-semibold transition-colors',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nl-accent)]',
+        onAir
+          ? 'bg-[var(--nl-on-air)] text-[var(--nl-text-on-fill)] cursor-default'
+          : 'bg-transparent text-[var(--nl-text)] shadow-[inset_0_0_0_1px_var(--nl-on-air)] hover:bg-[var(--nl-button)] cursor-pointer',
+      )}
+    >
+      <span className="truncate">{name}</span>
+      {onAir && ' '}
+      {onAir && <span className="text-[11px] font-medium shrink-0">On air</span>}
+    </button>
+  )
+}
+
+function ActionButton({ onClick, className, label, hint, testId }: { onClick: () => void; className: string; label: ReactNode; hint: string; testId?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-testid={testId}
+      className={cn(
+        'flex flex-col items-center justify-center gap-0.5 flex-1 min-w-[6.5rem] min-h-12 px-2 rounded-[var(--nl-radius-control)] border-0 cursor-pointer transition-colors',
+        'font-[family-name:var(--nl-font-sans)] normal-case tracking-normal text-[15px] font-semibold',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nl-accent)]',
+        className,
+      )}
+    >
+      <span className="leading-tight">{label}</span>
+      {hint && <span className="text-[11px] font-medium leading-none opacity-80">{hint}</span>}
+    </button>
+  )
+}
+
+/** "Fade 1 s": always the type and duration that the button uses. */
+function TransitionButtonLabel() {
+  const type = useProductionStore((s) => s.transitionType)
+  const ms = useProductionStore((s) => s.transitionDurationMs)
+  return <>{transitionLabel(type, ms)}</>
+}
+
+function FtbButton({ ftb, black, holdEnabled, keyLabel }: { ftb: FtbHold; black: boolean; holdEnabled: boolean; keyLabel?: string }) {
+  const hint = black ? 'Click to bring back' : holdEnabled ? `Hold${hintKey(keyLabel)}` : `Click${hintKey(keyLabel)}`
+  return (
+    <button
+      type="button"
+      aria-pressed={black}
+      data-testid="nl-ftb"
+      data-holding={ftb.holding || undefined}
+      onPointerDown={(e) => { if (e.button === 0) ftb.press() }}
+      onPointerUp={ftb.release}
+      onPointerLeave={ftb.release}
+      onPointerCancel={ftb.release}
+      // A click without a pointer (keyboard, assistive technology) only acts where no hold is needed.
+      onClick={(e) => { if (e.detail === 0 && (black || !holdEnabled)) ftb.press() }}
+      onContextMenu={(e) => e.preventDefault()}
+      title={black ? 'The program is black. Click to bring the picture back.' : holdEnabled ? `Hold for ${FTB_HOLD_MS / 1000} s to fade the program to black` : 'Fade the program to black'}
+      className={cn(
+        'relative overflow-hidden flex flex-col items-center justify-center gap-0.5 flex-1 min-w-[6.5rem] min-h-12 px-2 rounded-[var(--nl-radius-control)] border-0 cursor-pointer select-none touch-none',
+        'font-[family-name:var(--nl-font-sans)] normal-case tracking-normal text-[15px] font-semibold',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nl-accent)]',
+        // Apart from the other buttons, so it is not hit by mistake.
+        '@[600px]:ml-4',
+        black
+          ? 'bg-white text-[var(--nl-on-air)] shadow-[inset_0_0_0_4px_var(--nl-on-air)]'
+          : 'bg-transparent text-[var(--nl-text)] shadow-[inset_0_0_0_1px_var(--nl-text-muted)] hover:bg-[var(--nl-button)]',
+      )}
+    >
+      {!black && (
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 origin-left bg-[var(--nl-on-air)]"
+          style={{ transform: `scaleX(${ftb.holding ? 1 : 0})`, transition: ftb.holding ? `transform ${FTB_HOLD_MS}ms linear` : 'none' }}
+        />
+      )}
+      <span className="relative leading-tight">{black ? 'Black on air' : 'Fade to black'}</span>
+      <span className="relative text-[11px] font-medium leading-none opacity-80">{hint}</span>
+    </button>
+  )
+}
+
+/** Three favourite types, More with every type, and the durations. */
+function TransitionChooser({ favourites }: { favourites: readonly TransitionType[] }) {
+  const transitionType = useProductionStore((s) => s.transitionType)
+  const setTransitionType = useProductionStore((s) => s.setTransitionType)
+  return (
+    // Below Take, the transition button and Fade to black in a narrow panel; between them in a wide one.
+    <div className="flex flex-col gap-1.5 basis-full @[600px]:basis-auto @[600px]:flex-[2] min-w-0 order-last @[600px]:order-none">
+      <div role="group" aria-label="Transition type" className="flex gap-1.5">
+        {favourites.map((t) => (
+          <NlButton key={t} size="sm" className="flex-1 min-w-0 px-1.5" selected={transitionType === t} onClick={() => setTransitionType(t)}>
+            <span className="truncate">{TRANSITION_NAMES[t]}</span>
+          </NlButton>
+        ))}
+        <MoreTransitions current={transitionType} isFavourite={favourites.includes(transitionType)} onChoose={setTransitionType} />
+      </div>
+      <DurationChooser />
+    </div>
+  )
+}
+
+function MoreTransitions({ current, isFavourite, onChoose }: { current: TransitionType; isFavourite: boolean; onChoose: (t: TransitionType) => void }) {
+  const [pos, setPos] = useState<CSSProperties | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const popoverId = useId()
+  const open = pos !== null
+
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.target instanceof Node && rootRef.current?.contains(e.target)) return
+      setPos(null)
+    }
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') setPos(null) }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open])
+
+  const toggle = () => {
+    if (open) { setPos(null); return }
+    // Fixed, above the button: the panel clips anything that leaves it.
+    const r = rootRef.current?.getBoundingClientRect()
+    const width = 320
+    const left = Math.max(8, Math.min((r?.right ?? width) - width, window.innerWidth - width - 8))
+    const bottom = window.innerHeight - (r?.top ?? window.innerHeight) + 4
+    setPos({ position: 'fixed', left, bottom, width, maxHeight: Math.max(160, (r?.top ?? 400) - 16) })
+  }
+
+  return (
+    <div ref={rootRef} className="flex-1 min-w-0 flex">
+      <NlButton
+        size="sm"
+        className="flex-1 min-w-0 px-1.5"
+        selected={!isFavourite}
+        aria-expanded={open}
+        aria-controls={open ? popoverId : undefined}
+        title={isFavourite ? 'Every transition type' : `${TRANSITION_NAMES[current]}, chosen under More`}
+        onClick={toggle}
+      >
+        <span className="truncate">{isFavourite ? 'More' : `More: ${TRANSITION_NAMES[current]}`}</span>
+      </NlButton>
+      {open && (
+        <div
+          id={popoverId}
+          role="group"
+          aria-label="All transitions"
+          className="overflow-y-auto p-3 flex flex-col gap-3 rounded-[var(--nl-radius-panel)] bg-[var(--nl-popover)] shadow-[0_8px_24px_#000a] text-[var(--nl-text)]"
+          style={{ ...pos, zIndex: 40 }}
+        >
+          {TRANSITION_GROUPS.map((group) => (
+            <div key={group.label} className="flex flex-col gap-1.5">
+              <span className="text-xs font-semibold">
+                {group.label}
+                {group.gpu && <span className="ml-1.5 text-[11px] font-medium text-[var(--nl-text-muted)]">needs a GPU</span>}
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {group.types.map((t) => (
+                  <NlButton key={t} size="sm" selected={current === t} onClick={() => { onChoose(t); setPos(null) }}>
+                    {TRANSITION_NAMES[t]}
+                  </NlButton>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function DurationChooser() {
+  const ms = useProductionStore((s) => s.transitionDurationMs)
+  const setDuration = useProductionStore((s) => s.setTransitionDuration)
+  const isCustom = !DURATION_PRESETS_MS.includes(ms)
+  const [text, setText] = useState(() => (isCustom ? String(ms) : ''))
+  const [focused, setFocused] = useState(false)
+  const [invalid, setInvalid] = useState(false)
+
+  // Follow a duration chosen elsewhere, but never overwrite what is being typed.
+  useEffect(() => {
+    if (!focused) setText(isCustom ? String(ms) : '')
+  }, [ms, isCustom, focused])
+
+  const commit = () => {
+    setFocused(false)
+    if (text.trim() === '') { setInvalid(false); return }
+    const parsed = parseCustomDuration(text)
+    setInvalid(parsed === null)
+    if (parsed !== null) setDuration(parsed)
+  }
+
+  return (
+    <div role="group" aria-label="Duration" className="flex gap-1.5">
+      {DURATION_PRESETS_MS.map((preset) => (
+        <NlButton key={preset} size="sm" className="flex-1 min-w-0 px-1.5" selected={ms === preset} onClick={() => { setDuration(preset); setInvalid(false) }}>
+          {formatDuration(preset)}
+        </NlButton>
+      ))}
+      <label
+        className={cn(
+          'flex-1 min-w-0 flex items-center gap-1 h-7 px-1.5 rounded-[var(--nl-radius-control)] bg-[var(--nl-field)] text-xs',
+          isCustom && 'bg-[var(--nl-accent-tint)] shadow-[inset_0_-3px_0_var(--nl-accent)]',
+          invalid && 'shadow-[inset_0_0_0_1px_var(--nl-warning)]',
+        )}
+        title={`Your own duration, ${CUSTOM_DURATION_MIN_MS} to ${CUSTOM_DURATION_MAX_MS.toLocaleString('en')} ms`}
+      >
+        <input
+          type="text"
+          inputMode="numeric"
+          value={text}
+          placeholder="Own"
+          aria-label={`Own duration in ms, ${CUSTOM_DURATION_MIN_MS} to ${CUSTOM_DURATION_MAX_MS.toLocaleString('en')}`}
+          aria-invalid={invalid || undefined}
+          onFocus={() => setFocused(true)}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+          className="nl-mono w-full min-w-0 bg-transparent border-0 text-right text-[var(--nl-text)] placeholder:text-[var(--nl-text-muted)] focus:outline-none"
+        />
+        <span className="text-[11px] text-[var(--nl-text-muted)] shrink-0">ms</span>
+      </label>
+    </div>
+  )
+}
+
+/** DSK buttons with the graphic's name. Same command as Classic's DSK panel. */
+function NlDskRow({ onToggle, keyLabel }: { onToggle: (layer: number, visible: boolean) => void; keyLabel?: string }) {
+  const dskState = useProductionStore((s) => s.dskState)
+  const activeProductionId = useProductionStore((s) => s.activeProductionId)
+  const assignments = useProductionsStore((s) => s.productions.find((p) => p.id === activeProductionId)?.graphicAssignments) ?? []
+  const graphics = useGraphicsStore((s) => s.graphics)
+
+  const layers = assignments.flatMap((a) => {
+    const m = /dsk_in_(\d+)$/.exec(a.dskInput)
+    if (!m) return []
+    const layer = parseInt(m[1] ?? '0', 10)
+    return [{ key: a.dskInput, layer, name: graphics.find((g) => g.id === a.graphicId)?.name ?? `DSK ${layer + 1}` }]
+  })
+  if (layers.length === 0) return null
+
+  return (
+    <div role="group" aria-label="DSK" className="flex items-center gap-1.5 shrink-0">
+      <span className="text-[11px] font-medium text-[var(--nl-text-muted)] shrink-0" title="Downstream keyer: graphics over the program">DSK</span>
+      {layers.map(({ key, layer, name }) => {
+        const on = dskState[layer] ?? false
+        return (
+          <NlButton
+            key={key}
+            size="sm"
+            className="flex-1 min-w-0"
+            selected={on}
+            title={`DSK ${layer + 1}: ${name}${layer === 0 && keyLabel ? ` (key ${keyLabel})` : ''}`}
+            onClick={() => onToggle(layer, !on)}
+          >
+            <span className="truncate">{name}</span>
+            <NlStatus state={on ? 'on' : 'off'} />
+          </NlButton>
+        )
+      })}
+    </div>
+  )
+}
