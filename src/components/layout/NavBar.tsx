@@ -1,8 +1,10 @@
 import { NavLink } from 'react-router'
 import { cn } from '@/lib/cn'
-import { ConnectionStatus } from '@/components/ui/ConnectionStatus'
+import { ConnectionStatus, NlConnectionStatus } from '@/components/ui/ConnectionStatus'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { useLook } from '@/store/look.store'
+import { ByLook } from '@/components/look/ByLook'
+import { TO_CONTROL_ROOM_LIST } from '@/lib/controlRoomList'
 
 function OpenLiveLogo() {
   // Orange in Classic (unchanged), purple in the new look (#310).
@@ -49,17 +51,8 @@ const NAV_ITEMS = [
   { to: '/productions', label: 'Productions', description: 'Browse and manage your productions',                    Icon: ProductionsIcon },
 ]
 
-export function NavBar() {
-  // The new look calls the I/O page "Inputs and outputs" (OL-117a, studio#346)
-  // and Productions "Control room" (OL-115, studio#318).
-  const isNewLook = useLook() === 'new'
-  const items = isNewLook
-    ? NAV_ITEMS.map((item) => (
-      item.to === '/setup' ? { ...item, label: 'Inputs and outputs', description: 'Sources, outputs and the rest shared by all productions' }
-      // "Control room", as on the Open Live site (OL-115, studio#318).
-      : item.to === '/productions' ? { ...item, label: 'Control room', description: 'What is running, and every production' }
-      : item))
-    : NAV_ITEMS
+/** Classic menu: icons only, names in tooltips. Unchanged by the new look (#368). */
+function ClassicNavBar() {
   return (
     <nav className="flex flex-col items-stretch w-[60px] shrink-0 bg-[--color-surface-2] border-r border-[--color-border]">
       {/* Logo — h-14 matches PageHeader height so the border-b lines up */}
@@ -69,7 +62,7 @@ export function NavBar() {
 
       {/* Nav items */}
       <div className="flex-1 flex flex-col gap-1 p-1.5 pt-3">
-        {items.map(({ to, label, description, Icon }) => (
+        {NAV_ITEMS.map(({ to, label, description, Icon }) => (
           <NavLink
             key={to}
             to={to}
@@ -96,4 +89,77 @@ export function NavBar() {
       </div>
     </nav>
   )
+}
+
+function NlControlRoomIcon() {
+  // A screen, as in docs/design/new-look/control-room.html.
+  return (
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="4" width="18" height="12" rx="1.5" />
+      <path d="M8 20h8M12 16v4" />
+    </svg>
+  )
+}
+
+function NlInputsOutputsIcon() {
+  return (
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 8h16M17 5l3 3-3 3M20 16H4M7 13l-3 3 3 3" />
+    </svg>
+  )
+}
+
+/**
+ * New-look left menu (OL-124a, #368), after docs/design/new-look/control-room.html:
+ * the purple mark, then each page with its icon and name, and the connection
+ * status at the bottom. The current page has a tint and an accent bar (not
+ * colour alone) and `aria-current="page"`. Control room always opens the list
+ * of productions, also from Production options or New production.
+ */
+function NlNavBar() {
+  const items = [
+    { to: '/productions', label: 'Control room', Icon: NlControlRoomIcon, state: TO_CONTROL_ROOM_LIST },
+    { to: '/setup', label: 'Inputs and outputs', Icon: NlInputsOutputsIcon, state: undefined },
+  ]
+  return (
+    <nav
+      aria-label="Main"
+      data-look-nav="new"
+      // At most 76 px wide (#368), as in the mockup.
+      className="flex flex-col items-stretch gap-1.5 w-[76px] max-w-[76px] shrink-0 px-2 py-3.5 bg-[var(--nl-panel)] text-[var(--nl-text-muted)] font-[family-name:var(--nl-font-sans)] normal-case tracking-normal"
+    >
+      <div className="flex justify-center mb-3.5">
+        <OpenLiveLogo />
+      </div>
+
+      {items.map(({ to, label, Icon, state }) => (
+        <NavLink
+          key={to}
+          to={to}
+          state={state}
+          className={({ isActive }) =>
+            cn(
+              'flex flex-col items-center gap-[5px] px-0.5 py-2.5 rounded-md text-[11px] leading-[1.2] text-center no-underline transition-colors',
+              'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--nl-accent)]',
+              isActive
+                ? 'bg-[var(--nl-accent-tint)] text-[var(--nl-text-on-fill)] shadow-[inset_3px_0_0_var(--nl-accent)]'
+                : 'hover:bg-[var(--nl-button)] hover:text-[var(--nl-text)]',
+            )
+          }
+        >
+          <Icon />
+          {label}
+        </NavLink>
+      ))}
+
+      <div className="mt-auto">
+        <NlConnectionStatus />
+      </div>
+    </nav>
+  )
+}
+
+/** The left menu in Shell (/productions, /setup, /studio); /pane pop-outs have none. */
+export function NavBar() {
+  return <ByLook classic={<ClassicNavBar />} newLook={<NlNavBar />} />
 }
