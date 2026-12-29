@@ -23,6 +23,15 @@ import {
 } from '@/lib/loudness'
 import { monitorSource, monitorSourceText } from '@/lib/monitor-source'
 import {
+  METER_BAR_GAP_PX,
+  METER_BAR_MAX_PX,
+  METER_BAR_MIN_PX,
+  meterBars,
+  meterRatio,
+  peakValue,
+  type MeterZone,
+} from '@/lib/audio-meter'
+import {
   AUDIO_PARTS,
   loadAudioViewPrefs,
   saveAudioViewPrefs,
@@ -98,42 +107,83 @@ function browserStorage(): Storage | undefined {
 
 // ── Meter and peak ──────────────────────────────────────────────────────────
 
-const DB_MIN = -60
+const METER_GREEN = '#12b76a'
+// Same PPM zones as Classic: green to −18 dB, yellow to −6 dB, red above
+// (`meterRatio(-18)` = 70 %, `meterRatio(-6)` = 90 %).
+const METER_GRADIENT = `linear-gradient(to top, ${METER_GREEN} 0%, ${METER_GREEN} 70%, var(--nl-warning) 70%, var(--nl-warning) 90%, var(--nl-meter-over) 90%, var(--nl-meter-over) 100%)`
+// 3 px segments with a 1 px black gap, over the lit and the unlit part.
+const METER_SEGMENTS = 'repeating-linear-gradient(to top, transparent 0px, transparent 3px, #000 3px, #000 4px)'
+/** Covers the unlit part of a bar; the zone colours stay faintly visible through it. */
+const METER_UNLIT = 'rgba(0, 0, 0, 0.8)'
 
-function dbToRatio(db: number): number {
-  return Math.max(0, Math.min(1, (db - DB_MIN) / -DB_MIN))
+// The meter row is a size container (`containerType` below), so 100cqw is the
+// strip's inner width: STRIP_MIN_WIDTH less its 1 px border and 2 × 4 px padding.
+const ROW_INSET_PX = 9
+const BAR_GROWTH = (METER_BAR_MAX_PX - METER_BAR_MIN_PX) / (STRIP_MAX_WIDTH - STRIP_MIN_WIDTH)
+/** About 7 px at the strip's minimum width, growing to about 15 px at its maximum. */
+const METER_BAR_WIDTH = `clamp(${METER_BAR_MIN_PX}px, calc(${METER_BAR_MIN_PX}px + (100cqw - ${STRIP_MIN_WIDTH - ROW_INSET_PX}px) * ${BAR_GROWTH.toFixed(4)}), ${METER_BAR_MAX_PX}px)`
+
+const PEAK_TONE: Record<MeterZone, string> = {
+  green: 'text-[#12b76a]',
+  yellow: 'text-[var(--nl-warning)]',
+  red: 'text-[var(--nl-meter-over)]',
 }
 
-// Same PPM zones as Classic: green to −18 dB, amber to −6 dB, red above.
-const METER_GRADIENT = 'linear-gradient(to top, #12b76a 0%, #12b76a 70%, var(--nl-warning) 70%, var(--nl-warning) 90%, var(--nl-meter-over) 90%, var(--nl-meter-over) 100%)'
-
+/**
+ * Segmented level meter: one bar per audio channel with a white peak line at
+ * `decay[i] ?? peak[i]`, as Classic. The bars and the line move with
+ * `transform` only, so a moving meter does not lay the panel out again.
+ */
 function NlMeter({ meterId, numChannels = 2, dim }: { meterId: string; numChannels?: number; dim: boolean }) {
   const meter = useAudioStore((s) => s.meters[meterId])
-  const peaks = meter?.peak.length ? meter.peak : Array.from({ length: numChannels }, () => DB_MIN)
+  const bars = meterBars(meter, numChannels)
   return (
-    <div aria-hidden="true" className="flex gap-[3px] h-full py-2 transition-opacity" style={{ opacity: dim ? 0.28 : 1 }}>
-      {peaks.map((peak, i) => (
-        <div key={i} className="relative w-[6px] h-full rounded-[1px] overflow-hidden" style={{ background: METER_GRADIENT }}>
+    <div
+      aria-hidden="true"
+      data-meter=""
+      data-dim={dim}
+      className="flex h-full py-2 shrink-0 transition-opacity"
+      style={{ gap: METER_BAR_GAP_PX, opacity: dim ? 0.25 : 1 }}
+    >
+      {bars.map(({ level, hold }, i) => (
+        <div
+          key={i}
+          data-meter-bar=""
+          className="relative w-[7px] h-full bg-black border border-[#3a3f46] overflow-hidden"
+          style={{ width: METER_BAR_WIDTH }}
+        >
+          <div className="absolute inset-0" style={{ background: METER_GRADIENT }} />
           <div
-            className="absolute top-0 left-0 right-0 bg-[var(--nl-field)]"
-            style={{ height: `${(1 - dbToRatio(peak)) * 100}%`, transition: 'height 80ms linear' }}
+            data-meter-unlit=""
+            className="absolute inset-0 origin-top"
+            style={{ background: METER_UNLIT, transform: `scaleY(${1 - meterRatio(level)})`, transition: 'transform 80ms linear' }}
           />
+          <div className="absolute inset-0" style={{ background: METER_SEGMENTS }} />
+          {/* The line spans the bar less its own 2 px, so it stays inside at 0 and at -60 dB. */}
+          <div
+            data-meter-peak-line=""
+            className="absolute left-0 right-0 top-0 bottom-[2px]"
+            style={{ transform: `translateY(${(1 - meterRatio(hold)) * 100}%)` }}
+          >
+            <div className="h-[2px] bg-white" />
+          </div>
         </div>
       ))}
     </div>
   )
 }
 
+/** The peak value: green up to −18 dB, yellow up to −6 dB, red above; `−∞` when silent. */
 function NlPeak({ meterId }: { meterId: string }) {
   const meter = useAudioStore((s) => s.meters[meterId])
-  const peakDb = meter && meter.peak.length > 0 ? Math.max(...meter.peak) : null
-  const silent = peakDb === null || !Number.isFinite(peakDb) || peakDb < DB_MIN
+  const { text, zone } = peakValue(meter?.peak)
   return (
     <div
       title="Peak level in dB"
-      className={cn('nl-mono text-center text-[10px] leading-[13px] h-[14px] tabular-nums', !silent && peakDb > -6 ? 'text-[var(--nl-warning)]' : 'text-[var(--nl-text-muted)]')}
+      data-zone={zone ?? 'silent'}
+      className={cn('nl-mono text-center text-[11px] leading-[14px] h-[15px] tabular-nums', zone ? PEAK_TONE[zone] : 'text-[var(--nl-text-muted)]')}
     >
-      {silent ? '−∞' : peakDb.toFixed(1)}
+      {text}
     </div>
   )
 }
@@ -278,7 +328,7 @@ function StripShell({ label, shortLabel, meterId, level, onFader, live, heard = 
           <span className="min-w-0 truncate">{shown}</span>
         )}
       </div>
-      <div className="flex flex-1 justify-center gap-1 px-1 min-h-[96px]">
+      <div className="flex flex-1 justify-center gap-1 px-1 min-h-[96px]" style={{ containerType: 'inline-size' }}>
         <NlMeter meterId={meterId} numChannels={numMeterChannels} dim={!live} />
         <NlFader label={faderLabel ?? `${label} fader`} level={level} onChange={onFader} />
         {aside}

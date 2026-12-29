@@ -13,6 +13,7 @@ import { AUDIO_VIEW_STORAGE_KEY } from '@/lib/audio-view'
 import { useControllerWs } from '@/hooks/useControllerWs'
 import type { ApiAudioElement } from '@/lib/api'
 import { NlAudioPanel } from './NlAudioPanel'
+import { AudioPanel } from '../AudioPanel'
 
 vi.mock('@/lib/sat', () => ({
   getApiToken: () => Promise.resolve(undefined),
@@ -686,5 +687,96 @@ describe('NlAudioPanel — the Audio layout starts in Full (OL-111c)', () => {
     cleanup()
     renderPanel({ audioLayout: true })
     expect(pressed('Simple')).toBe('true')
+  })
+})
+
+describe('NlAudioPanel — segmented meters, peak line and peak values (OL-126b)', () => {
+  const bars = (name: string) => Array.from(strip(name).querySelectorAll<HTMLElement>('[data-meter-bar]'))
+  const meterOf = (name: string) => strip(name).querySelector<HTMLElement>('[data-meter]')!
+  const peakOf = (name: string) => within(strip(name)).getByTitle('Peak level in dB')
+  const num = (text: string, re: RegExp) => parseFloat(re.exec(text)![1]!)
+  /** Lit part and peak line of each new-look bar, as 0..1 positions on the bar. */
+  const nlPositions = (name: string) => bars(name).map((bar) => ({
+    bar: 1 - num(bar.querySelector<HTMLElement>('[data-meter-unlit]')!.style.transform, /scaleY\(([-\d.e]+)\)/),
+    hold: 1 - num(bar.querySelector<HTMLElement>('[data-meter-peak-line]')!.style.transform, /translateY\(([-\d.e]+)%\)/) / 100,
+  }))
+
+  it('bars and peak line show the same values as Classic for the same METER_DATA', () => {
+    useAudioStore.getState().applyMeter('ch1', [-12, -33], [-20, -40], [-4, -21])
+    const { unmount } = render(<AudioPanel send={vi.fn()} numGroups={2} />)
+    // Classic's VuMeter: a dark cover of (1 − bar) height, the segments, then the hold line at `bottom: hold`.
+    // Only Cam 1 has a reading, so every other meter is empty (cover 100 %).
+    const classic = Array.from(document.querySelectorAll('.vu-segment-bar'))
+      .map((seg) => seg.parentElement!.children)
+      .filter((c) => (c[0] as HTMLElement).style.height !== '100%')
+      .map((c) => ({ bar: 1 - parseFloat((c[0] as HTMLElement).style.height) / 100, hold: parseFloat((c[2] as HTMLElement).style.bottom) / 100 }))
+    unmount()
+    expect(classic).toHaveLength(2)
+
+    renderPanel()
+    const nl = nlPositions('Cam 1')
+    expect(nl).toHaveLength(2)
+    nl.forEach((p, i) => {
+      expect(p.bar).toBeCloseTo(classic[i]!.bar, 6)
+      expect(p.hold).toBeCloseTo(classic[i]!.hold, 6)
+    })
+    expect(nl[0]!.bar).toBeCloseTo(0.8, 6) // -12 dB
+    expect(nl[0]!.hold).toBeCloseTo(56 / 60, 6) // decay -4 dB
+  })
+
+  it('without decay the peak line sits at the top of the bar; without any reading the bars are empty', () => {
+    renderPanel()
+    expect(nlPositions('Cam 1')).toEqual([{ bar: 0, hold: 0 }, { bar: 0, hold: 0 }])
+    act(() => { useAudioStore.getState().applyMeter('ch1', [-12, -33], [-20, -40]) })
+    const p = nlPositions('Cam 1')
+    expect(p[0]!.hold).toBeCloseTo(p[0]!.bar, 6)
+    expect(p[1]!.hold).toBeCloseTo(p[1]!.bar, 6)
+    expect(peakOf('Cam 1').textContent).toBe('-12.0')
+  })
+
+  it('has segmented bars with a peak line on every strip type: channels, Main, MON, groups and AUX', () => {
+    renderPanel({ numAuxBuses: 1 })
+    for (const name of ['Cam 1', 'Cam 2', 'Main', 'MON', 'Group 1', 'Group 2']) {
+      expect(bars(name).length).toBeGreaterThan(0)
+      for (const bar of bars(name)) {
+        expect(bar.innerHTML).toContain('repeating-linear-gradient')
+        expect(bar.querySelector('[data-meter-peak-line]')).toBeTruthy()
+        // Unlit segments stay faintly visible: the cover is translucent, not solid.
+        expect(bar.querySelector<HTMLElement>('[data-meter-unlit]')!.style.background).toMatch(/rgba\(0, 0, 0, 0\.8\)/)
+      }
+    }
+    fireEvent.click(screen.getByRole('tab', { name: 'AUX 1' }))
+    expect(bars('AUX 1').length).toBeGreaterThan(0)
+    expect(bars('Cam 1').length).toBeGreaterThan(0)
+  })
+
+  it('colours the peak value green, yellow and red at -30, -10 and -3 dB, at least 11 px high', () => {
+    renderPanel()
+    expect(peakOf('Cam 1').textContent).toBe('−∞')
+    expect(peakOf('Cam 1').getAttribute('data-zone')).toBe('silent')
+    const cases: [number, string, string][] = [[-30, 'green', '#12b76a'], [-10, 'yellow', '--nl-warning'], [-3, 'red', '--nl-meter-over']]
+    for (const [db, zone, colour] of cases) {
+      act(() => { useAudioStore.getState().applyMeter('ch1', [db, db - 10], [db, db]) })
+      expect(peakOf('Cam 1').textContent).toBe(db.toFixed(1))
+      expect(peakOf('Cam 1').getAttribute('data-zone')).toBe(zone)
+      expect(peakOf('Cam 1').className).toContain(colour)
+      expect(peakOf('Cam 1').className).toContain('text-[11px]')
+    }
+  })
+
+  it('dims the meter, peak line included, of a channel that is off or kept out by AFV', () => {
+    renderPanel()
+    expect(meterOf('Cam 1').getAttribute('data-dim')).toBe('false')
+    expect(meterOf('Cam 1').style.opacity).toBe('1')
+
+    act(() => { useAudioStore.getState().applyMuted('ch1', true) })
+    expect(meterOf('Cam 1').getAttribute('data-dim')).toBe('true')
+    expect(Number(meterOf('Cam 1').style.opacity)).toBeLessThanOrEqual(0.3)
+    expect(meterOf('Cam 1').querySelector('[data-meter-peak-line]')).toBeTruthy()
+
+    act(() => { useAudioStore.getState().applyAfvByMixerInput('video_in_0', true) })
+    expect(meterOf('Cam 1').getAttribute('data-dim')).toBe('true')
+    act(() => { useProductionStore.setState({ pgmInput: 'video_in_0' }) })
+    expect(meterOf('Cam 1').getAttribute('data-dim')).toBe('false')
   })
 })
