@@ -174,3 +174,28 @@ describe('readyVerdict', () => {
     expect(readyVerdict([])).toEqual({ verdict: 'ready', text: 'Ready to start' })
   })
 })
+
+describe('a source that was checked and is not sending (OL-120, #323)', () => {
+  const at = '2026-12-29T10:00:00.000Z'
+  it('is listed under Things to check, with what the check found', () => {
+    const items = readyCheck(input({ sources: [{ ...CAM1, lastCheck: { result: 'waiting-for-connection', checkedAt: at } }, CAM2] }))
+    expect(byKey(items, 'source-not-sending:cam-1')).toEqual({
+      key: 'source-not-sending:cam-1', level: 'check', target: 'sources', action: 'Check sources',
+      message: 'Cam 1 was checked and is not sending: waiting for the camera',
+    })
+    expect(readyVerdict(items)).toEqual({ verdict: 'check', text: '1 thing to check' })
+    const unreachable = readyCheck(input({ sources: [CAM1, { ...CAM2, lastCheck: { result: 'unreachable', reason: 'no-connection', checkedAt: at } }] }))
+    expect(byKey(unreachable, 'source-not-sending:cam-2')?.message).toBe('Cam 2 was checked and is not sending: cannot be reached')
+  })
+
+  it('not when the check found it sending, nor when it was never checked', () => {
+    const items = readyCheck(input({ sources: [{ ...CAM1, lastCheck: { result: 'sending', video: null, checkedAt: at } }, CAM2] }))
+    expect(keys(items).some((k) => k.startsWith('source-not-sending'))).toBe(false)
+    expect(keys(readyCheck(input())).some((k) => k.startsWith('source-not-sending'))).toBe(false)
+  })
+
+  it('not for a source that is not in this production', () => {
+    const other = { id: 'cam-9', name: 'Cam 9', address: 'srt://cam9', streamType: 'srt' as const, lastCheck: { result: 'unreachable' as const, checkedAt: at } }
+    expect(keys(readyCheck(input({ sources: [CAM1, CAM2, other] }))).some((k) => k.startsWith('source-not-sending'))).toBe(false)
+  })
+})
