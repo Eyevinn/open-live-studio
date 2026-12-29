@@ -224,7 +224,7 @@ describe('Shift+click and the PGM row', () => {
     setup()
     const first = renderPage()
     expect(screen.queryByTestId('nl-pgm-row')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    fireEvent.click(within(screen.getByTestId('nl-controller')).getByRole('button', { name: 'Settings' }))
     fireEvent.click(screen.getByLabelText('Show the PGM row'))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(screen.getByTestId('nl-pgm-row')).toBeTruthy()
@@ -407,7 +407,7 @@ describe('settings: delay per source', () => {
   it('sends a changed video and audio delay, and marks a delayed source', () => {
     setup()
     renderPage()
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    fireEvent.click(within(screen.getByTestId('nl-controller')).getByRole('button', { name: 'Settings' }))
     const row = screen.getByTestId('delay-video_in_1')
     expect(within(row).queryByText('Delayed')).toBeNull()
     fireEvent.change(screen.getByLabelText('Cam 2 video delay in ms'), { target: { value: '40' } })
@@ -423,7 +423,7 @@ describe('settings: delay per source', () => {
   it('refuses a delay outside the limits', () => {
     setup()
     renderPage()
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    fireEvent.click(within(screen.getByTestId('nl-controller')).getByRole('button', { name: 'Settings' }))
     fireEvent.change(screen.getByLabelText('Cam 1 video delay in ms'), { target: { value: '-5' } })
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByRole('alert').textContent).toMatch(/0 to 60,000/)
@@ -432,7 +432,7 @@ describe('settings: delay per source', () => {
   it('does not cut on Space while the settings are open', () => {
     setup()
     renderPage()
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    fireEvent.click(within(screen.getByTestId('nl-controller')).getByRole('button', { name: 'Settings' }))
     key('Space')
     expect(send).not.toHaveBeenCalled()
   })
