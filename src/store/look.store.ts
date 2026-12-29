@@ -11,17 +11,32 @@ import { applyLook, browserLookEnvironment, DEFAULT_LOOK, writeStoredLook, type 
  */
 interface LookStore {
   look: Look
+  /**
+   * The optional "what was missing?" question is open (OL-118a, #371). Kept
+   * here, not in the button, because "Back to Classic" swaps the page header,
+   * so the button that asked is gone and the Classic one shows the question.
+   */
+  askingWhatWasMissing: boolean
   setLook: (look: Look) => void
+  /** Switch to Classic at once, then ask (never blocks the switch). */
+  backToClassic: () => void
+  closeMissingQuestion: () => void
 }
 
-export const useLookStore = create<LookStore>()((set) => ({
+export const useLookStore = create<LookStore>()((set, get) => ({
   look: DEFAULT_LOOK,
+  askingWhatWasMissing: false,
   setLook: (look) => {
     const env = browserLookEnvironment()
     writeStoredLook(env.storage, look)
     applyLook(env.root, look)
     set({ look })
   },
+  backToClassic: () => {
+    get().setLook('classic')
+    set({ askingWhatWasMissing: true })
+  },
+  closeMissingQuestion: () => set({ askingWhatWasMissing: false }),
 }))
 
 /** The active look. Screens with a new version branch on this (or use `<ByLook>`). */

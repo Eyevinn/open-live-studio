@@ -1,0 +1,163 @@
+# Classic and the new look: function by function
+
+Part of OL-118 ([#321](https://github.com/Eyevinn/open-live-studio/issues/321)), made in
+OL-118a ([#371](https://github.com/Eyevinn/open-live-studio/issues/371)).
+
+Every page, panel, dialog and pop-out in Classic, where it is in the new look, and the result.
+Built from the code on `main` at `d846ca1` (routes in `src/app.tsx`, `src/pages/*`, the
+dialogs they open, and `src/pages/PanePage`), not from memory.
+
+**Results**
+
+- **present**: the new look has it, with its own new-look version.
+- **present (Classic reused)**: the new look shows the same Classic component or dialog, so it
+  works the same way.
+- **present, restyle tracked in #365**: works in the new look, but still has the Classic style.
+- **missing → own issue**: the new look does not have it. Filed as its own issue for the PM to accept.
+- **intentionally dropped**: left out on purpose; the reason is quoted.
+
+How the switch works: `ByLook` (`src/components/look/ByLook.tsx`) shows a screen's new version
+in the new look, or the Classic version when there is none. State, API calls and WebSocket
+commands are shared by both looks; only what is shown differs.
+
+## Missing (each its own issue)
+
+| # | Function | Classic | New look |
+|---|---|---|---|
+| 1 | Help ("i") text on each production-screen panel (Multiviewer, PGM, Controller, Looks, Clips, Guests, PiP, Audio) | `SectionLabel tooltip=…` in `ControllerPage/index.tsx` | No help text in `components/new-look/NlPanel.tsx` or `ControllerPage/new-look/*`; only short `title` hints on buttons |
+| 2 | Help text on each production setting (`mix_latency`, `clock`, `pgm_*`, `bitrate`, `multiview_*`, `num_aux_buses`, `num_groups`, `ebu_main`, `num_pips`) | `PROP_TOOLTIPS` in `components/ui/ProductionConfigFields.tsx` | `NlPropertyFields` only reads `NEW_LOOK_PROPERTY_HINTS`, which has `multiview_layout` only; affects Production options, New production and Saved settings |
+| 3 | Shorter audio faders on tablet | `faderHeight={isTablet ? 160 : undefined}` on `AudioPanel` | `NlAudioPanel` has no tablet fader height; to be checked on a tablet (layout only, no command is lost) |
+
+## App frame and routes
+
+| Classic | Where in Classic | Where in the new look | Result |
+|---|---|---|---|
+| Routes `/` → `/productions`, `/productions`, `/setup/*`, `/studio`, `/pane/:pane` | `app.tsx` | Same routes; each page picks its look | present |
+| Left menu (logo, I/O, Productions, active page) | `layout/NavBar.tsx` | Same menu, purple mark, "Inputs and outputs" / "Control room" | present, restyle tracked in #365 |
+| Connection status (Open Live, Strom, database) | `ui/ConnectionStatus.tsx` in the menu | Same | present (Classic reused), restyle tracked in #365 |
+| Page header | `layout/PageHeader.tsx` | Same header on Control room; Inputs and outputs and the production screen have their own | present (control room header restyle in #365) |
+| Idle warning across pages ("Open mixer") | `layout/GlobalIdleBanner.tsx` | Same, in `Shell` | present (Classic reused) |
+| Toasts | `ui/ToastContainer.tsx` | Same | present (Classic reused) |
+| Error page | `ErrorBoundary.tsx` | Same | present (Classic reused) |
+| OSC sign-in, connection check, keep-alive | `hooks/useOscAuth`, `useConnectionCheck`, `useSessionKeepAlive` in `Shell` | Same | present |
+| Phone tier (read-only notice, tally strip) | `OperatorLiteNotice`, `PhoneTallyStrip` | Same branch in both looks | present (Classic reused) |
+
+## Control room (Classic: Productions, `/productions`)
+
+| Classic | Where in Classic | Where in the new look | Result |
+|---|---|---|---|
+| Productions tab: list, count, refreshing | `SetupPage/ProductionsPanel.tsx` | `ProductionsPage/control-room/NlControlRoom.tsx` ("Running now" / "Not running") | present |
+| Activate | `ProductionsPanel` row | `NlControlRoom` "Activate", with a ready check first | present |
+| Deactivate, and the stop dialog (people connected) | `ProductionsPanel` row and dialog | Same dialog from "Deactivate" on the running card | present, restyle tracked in #365 |
+| Activate/deactivate error | `ProductionsPanel` row | `NlControlRoom` card and row | present |
+| Open the production screen (Studio link, click on an active row) | `ProductionsPanel` | "Open production" | present |
+| Options (button, click on an inactive row) | `ProductionsPanel` | "Options" → Production options page | present |
+| Recordings shortcut | `ProductionsPanel` row | More menu → Recordings | present |
+| Save to file | `SaveProductionDialog` | More menu → same dialog | present (Classic reused) |
+| Delete, and its dialog | `ProductionsPanel` | More menu → same dialog | present (Classic reused) |
+| Restore from file | `RestoreConfigDialog` | "Restore from file" → same dialog | present (Classic reused) |
+| Copy links (WHIP in, WHEP program, SRT out, WHEP outputs) | `ProductionEndpointPills` | Same, on the running card | present (Classic reused) |
+| On Air, people connected, idle countdown, "Idle timeout" | `ProductionsPanel` badges | `NlControlRoom` card and row | present |
+| Deleted sources/outputs/graphics warnings, activation warnings, recording-without-output warning, secrets to set before going live | `ProductionsPanel` badges and tooltips | `NlControlRoom` text on card and row | present |
+| "Production deactivated" / "went idle" dialog | `ProductionsPage/index.tsx` | Same dialog | present (Classic reused), restyle tracked in #365 |
+| Configs tab: list, new, edit, delete | `SetupPage/ConfigsPanel.tsx` | "Saved settings" tab, `control-room/NlSavedSettingsTab.tsx` | present |
+
+### New production dialog → New production page
+
+| Classic | Where in Classic | Where in the new look | Result |
+|---|---|---|---|
+| Name, air time | `ProductionsPanel:CreateProductionModal` | `NlProductionOptionsPage:NlNewProductionPage`, General | present |
+| Sources (rows, + New input, at least two) | `SlotRow` | Sources section, same `SlotRow`; + new source from the page | present (Classic reused) |
+| Graphics (DSK) | `GfxSlotRow` | Graphics section, same row | present (Classic reused) |
+| Guest slots | `GuestSlotsField` | Guests section, same field | present (Classic reused) |
+| Outputs (+ New output) | `OutputSlotRow` | Outputs section, same row | present (Classic reused) |
+| Settings groups (Strom, PGM, Multiviewer, Audio, PiP, AUX send routing) | `ProductionConfigFields` | Picture quality / Audio / PiP / Advanced, `NlPropertyFields` (all 13 settings) | present; help text missing (#2 above) |
+| Load saved config / save as config | `CreateProductionModal` | "Load saved settings" / "Save these settings" | present |
+| Cancel / Create | `CreateProductionModal` | Back (asks about unsaved changes) / Create | present |
+
+### Production options dialog → Production options page
+
+| Classic | Where in Classic | Where in the new look | Result |
+|---|---|---|---|
+| Name, air time (read-only while live) | `ProductionsPanel:ProductionOptionsModal` | `NlProductionOptionsPage`, General | present |
+| Sources: assign, unassign, remove, move, missing source, live list | `SlotRow`, `SourceAssignmentBadge` | Sources section, same parts; plus source check | present (Classic reused) |
+| Recording: program and per source, S3 and TAMS | `RecordTargets` | `NlRecordingGrid` (same targets) | present |
+| Graphics (DSK) | `GfxSlotRow` | Graphics section | present (Classic reused) |
+| Guest slots with recording, read-only while live | `GuestSlotsField`, `GuestSlotBadge` | Guests section | present (Classic reused) |
+| Outputs: assign, unassign, one Recording / one TAMS | `OutputSlotRow` | Outputs section | present (Classic reused) |
+| Settings (saved on Done), load saved config | `ProductionConfigFields` | `NlPropertyFields` sections, "Load saved settings" | present; help text missing (#2 above) |
+| Live notice, Done | `ProductionOptionsModal` | Banner and section notes, Done | present |
+
+## Inputs and outputs (Classic: I/O, `/setup`)
+
+| Classic | Where in Classic | Where in the new look | Result |
+|---|---|---|---|
+| Seven tabs, `?tab=`, `?edit=`, `?focus=`, `?production=` | `SetupPage/index.tsx` | `new-look/NlInputsOutputsPage.tsx` (same query handling) | present |
+| Save configuration dialog | `SaveConfigDialog.tsx` | "Save to file" → same dialog | present (Classic reused) |
+| Restore from file dialog (secrets step, edit links) | `RestoreConfigDialog.tsx` | "Restore from file" → same dialog | present (Classic reused) |
+| **Sources**: list, type, gateway, uplink, warnings, copy address | `SourcesPanel.tsx` | `NlSourcesTab.tsx` | present |
+| New source dialog (SRT/EFP/HTML/clip) | `SourcesPanel:NewSourceDialog` | Same dialog | present (Classic reused) |
+| Edit source dialog (SRT direction, clip and bucket browser, audio tracks, HTML sign-in window and credential) | `SourcesPanel` edit dialog, `SrtDirectionFields`, `ClipReferenceFields`, `BucketBrowserModal`, `AudioTracksFields` | `NlSourceEditPanel.tsx` (same fields) | present |
+| Audio streams dialog | `AudioStreamsModal.tsx` | "Tracks" → same dialog | present (Classic reused) |
+| Delete source dialog | `SourcesPanel` | `NlDeleteDialog.tsx` (says where it is used) | present |
+| **Gateways**: health, devices, inputs | `GatewaysPanel.tsx` | `NlGatewaysTab.tsx` | present |
+| **Storage**: list, free space, new (S3 / TAMS), edit, test, delete | `StoragePanel.tsx`, `TamsStorageFields` | `NlStorageTab.tsx` (same `TamsStorageFields`) | present |
+| **Intercom**: status, URL and keys, test, save, remove | `IntercomPanel.tsx` | `NlIntercomTab.tsx` | present |
+| **Graphics**: list, new, edit, delete | `GraphicsPanel.tsx` (SetupPage) | `NlGraphicsTab.tsx` | present |
+| **Outputs**: list, copy viewer address, status | `OutputsPanel.tsx` | `NlOutputsTab.tsx` | present |
+| Output health "DOWN" | `OutputsPanel:StatusBadge` | `OutputStatusMark` | intentionally dropped: "The backend's `down` is not read as a Problem: it is also what every output of a production that is not running reads" (`lib/outputStatus.ts`) |
+| New output dialog (SRT/EFP, RTMP, recording, TAMS) | `OutputsPanel:NewOutputDialog` | Same dialog | present (Classic reused) |
+| Edit output dialog | `OutputsPanel` | `NlOutputPanel.tsx:NlOutputEditPanel` (same fields) | present |
+| Delete output dialog | `OutputsPanel` | `NlDeleteDialog` | present |
+| **Recordings**: filters, refresh, upload notices, download | `RecordingsPanel.tsx` | `NlRecordingsTab.tsx` (same hook) | present |
+| Recording player dialog | `RecordingPlayerModal.tsx` | Same dialog | present (Classic reused) |
+| Delete recording dialog | `RecordingsPanel` | `NlDeleteDialog` | present |
+
+## Production screen (`/studio`)
+
+| Classic | Where in Classic | Where in the new look | Result |
+|---|---|---|---|
+| Production name, panel show/hide buttons, LIVE | `ControllerPage/index.tsx` header | `new-look/NlTopBar.tsx` | present |
+| Timer bar (program timer, start time, clock) | `TimerBar.tsx` | Same, in `NlTopBar` | present (Classic reused) |
+| Idle warning with Keep active | `IdleWarningBanner.tsx` | Same | present (Classic reused) |
+| Flow error banner | `FlowErrorBanner.tsx` | Same | present (Classic reused) |
+| Panel help ("i") text | `SectionLabel tooltip=` | none | missing → own issue (#1 above) |
+| **Multiviewer panel**: picture, output picker, audio track, mute, full screen, pop out, hide | `ProgramPreview.tsx` and header | `new-look/MonitorPanels.tsx:NlMultiviewerPanel` (same picture), `ListenTo.tsx` | present |
+| **PGM panel**: same controls | `PgmPreview.tsx` and header | `MonitorPanels.tsx:NlPgmPanel` | present |
+| **Controller panel**: preview select, PiP select, Take, Auto, FTB, transition type and duration, tile badges | `TransitionPanel.tsx` | `new-look/NlControllerPanel.tsx` (FTB is a hold; can be turned off) | present |
+| Label (OVL) slider | `TransitionPanel` | `new-look/LabelsControl.tsx`, on the Multiviewer | present (moved) |
+| DSK | `DskPanel.tsx` | `NlControllerPanel:NlDskRow` | present |
+| Macros | `MacroBar.tsx` | none | intentionally dropped: hidden in both looks, "Macros panel is deliberately hidden (implementation preserved in code, not wired into the UI yet)" (`MACROS_ENABLED = false`) |
+| Controller options dialog (visible transitions, video and audio delay per source) | `ControllerOptionsContent` in `index.tsx` | `new-look/NlControllerSettings.tsx` (favourite transitions, delays) | present |
+| Keyboard shortcuts dialog (rebind, reset, import/export) | `KeyboardShortcutsDialog.tsx`, `keymapFile.ts` | Same dialog, "Keys" | present (Classic reused) |
+| Shortcuts cheat sheet (`?`) | `ShortcutsHelpOverlay.tsx` | Same, "?" | present (Classic reused) |
+| **Looks panel**: effect per source and master | `LooksPanel.tsx` | `new-look/NlLooksPanel.tsx` | present |
+| **Clips panel**: pick, cue, play, pause, stop, scrub | `ClipPanel.tsx` | `new-look/NlClipPanel.tsx` (same hook) | present |
+| New clip dialog | `NewClipDialog.tsx` | Same dialog | present (Classic reused) |
+| **Guests panel**: invite, copy link, revoke, remove, return mode | `GuestPanel.tsx` | `new-look/NlGuestPanel.tsx` (same hook) | present |
+| Talkback (hold, latch, listen, devices) | `GuestTalkback.tsx` | `NlGuestPanel` talkback | present |
+| **PiP editor panel** | `PipPanel.tsx` | `new-look/NlPipPanel.tsx` (same editor hooks) | present |
+| **Audio panel**: faders, On, AFV, PFL, AFL, groups, monitor, AUX, meters, loudness | `AudioPanel.tsx` | `new-look/NlAudioPanel.tsx` (same commands) | present |
+| Shorter faders on tablet | `AudioPanel faderHeight` | none | missing → own issue (#3 above) |
+| Audio processing (gain, HPF, gate, compressor, EQ, limiter) | `ProcessingPanel.tsx` (slide-over) | `new-look/NlEffectsPanel.tsx` | present |
+| Audio options dialog (AFV ramp up/down) | `index.tsx` Audio Options modal | `NlAudioPanel` settings, AFV fade times | present |
+| Toasts (e.g. PiP without background on take) | `index.tsx` | Same | present |
+
+## Pop-out windows (`/pane/:pane`)
+
+| Classic | Where in Classic | Where in the new look | Result |
+|---|---|---|---|
+| Multiviewer pop-out | `PanePage` multiviewer | `PanePage:NewLookPane` → production screen with that panel | present |
+| PGM pop-out | `PanePage` pgm | Same | present |
+| Controller pop-out (with its options dialog) | `PanePage` controller | Same, with `NlControllerSettings` and all shortcuts | present |
+| Audio pop-out (with Audio options) | `PanePage` audio | Same, with AFV fade times | present |
+| PiP pop-out | `PanePage` pip | Same | present |
+| — | — | Looks, Clips and Guests also pop out in the new look | new look only |
+
+## Differences that are not gaps
+
+- In Classic, clicking a row opens Studio, Options or Edit. In the new look, the buttons on the row do it.
+- The new look checks that a production is ready before activating it, and asks before leaving unsaved changes.
+- FTB is a hold in the new look (it can be turned off in the controller settings).
+- The new look's delay fields accept whole milliseconds from 0 to 60000, as the server does.
+- On a phone, the looks hide slightly different controls; both follow ADR-001.
