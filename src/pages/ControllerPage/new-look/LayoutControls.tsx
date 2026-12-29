@@ -46,3 +46,20 @@ export function LayoutPicker({ layoutId, onChoose }: { layoutId: LayoutId | null
     </div>
   )
 }
+
+/**
+ * Whether a panel hides here when it is popped out (OL-114, #317). On by
+ * default; the state is in the label and the pressed state, not only colour.
+ */
+export function PopOutAutoHideToggle({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <NlButton
+      size="sm"
+      selected={on}
+      onClick={() => onChange(!on)}
+      title={on ? 'A panel hides here when you pop it out. Click to keep it in both places.' : 'A popped-out panel stays here too. Click to hide it here when you pop it out.'}
+    >
+      {on ? 'Pop-outs hide here' : 'Pop-outs stay here'}
+    </NlButton>
+  )
+}

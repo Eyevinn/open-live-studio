@@ -23,6 +23,8 @@ function browserStorage(): Storage | undefined {
 export interface NewLookLayoutControls {
   layout: NewLookLayout
   togglePanel: (key: PanelKey) => void
+  /** Show or hide one panel by hand (the top-bar button while it is popped out, OL-114 #317). A pop-out itself never changes the saved layout. */
+  setPanelVisible: (key: PanelKey, visible: boolean) => void
   /** Apply new weights from a moved divider. Ignored while locked. */
   setSizes: (sizes: Partial<Sizes>) => void
   /** Double-click on a divider. Ignored while locked. */
@@ -55,6 +57,10 @@ export function useNewLookLayout(): NewLookLayoutControls {
     update((prev) => ({ ...prev, panels: { ...prev.panels, [key]: !prev.panels[key] } }))
   }, [update])
 
+  const setPanelVisible = useCallback((key: PanelKey, visible: boolean) => {
+    update((prev) => (prev.panels[key] === visible ? prev : { ...prev, panels: { ...prev.panels, [key]: visible } }))
+  }, [update])
+
   const setSizes = useCallback((sizes: Partial<Sizes>) => {
     update((prev) => (prev.locked ? prev : { ...prev, sizes: { ...prev.sizes, ...sizes } }))
   }, [update])
@@ -75,5 +81,5 @@ export function useNewLookLayout(): NewLookLayoutControls {
     update((prev) => (prev.locked === locked ? prev : { ...prev, locked }))
   }, [update])
 
-  return { layout, togglePanel, setSizes, resetPair, resetSizes, chooseLayout, setLocked }
+  return { layout, togglePanel, setPanelVisible, setSizes, resetPair, resetSizes, chooseLayout, setLocked }
 }

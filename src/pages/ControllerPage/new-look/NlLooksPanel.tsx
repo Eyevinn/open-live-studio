@@ -3,7 +3,7 @@ import { NlButton, NlPanel, NlSelectField, NlStatus } from '@/components/new-loo
 import { useProductionStore, type EffectTarget, type VideoEffect } from '@/store/production.store'
 import type { OutboundMessage } from '@/hooks/useControllerWs'
 import { EFFECT_OPTIONS, defaultEffect, effectParamSpecs, padToIndex, useEffectSlider } from '../LooksPanel'
-import { HideButton } from './panel-parts'
+import { HideButton, PopOutButton } from './panel-parts'
 
 /**
  * New-look Looks panel (OL-113, #316), shown with `?look=new`. Every effect and
@@ -119,16 +119,18 @@ interface NlLooksPanelProps {
   sources: Array<{ mixerInput: string; name: string }>
   send: (msg: OutboundMessage) => void
   onHide: () => void
+  /** Open the panel in its own window (OL-114, #317). */
+  onPopOut?: () => void
 }
 
-export function NlLooksPanel({ sources, send, onHide }: NlLooksPanelProps) {
+export function NlLooksPanel({ sources, send, onHide, onPopOut }: NlLooksPanelProps) {
   const fxAvailable = useProductionStore((s) => s.fxAvailable)
   const inputEffects = useProductionStore((s) => s.inputEffects)
   const masterEffect = useProductionStore((s) => s.masterEffect)
   const sendEffect = (target: EffectTarget, effect: VideoEffect) => send({ type: 'SET_EFFECT', target, effect })
 
   return (
-    <NlPanel title="Looks" className="flex-1 @container" actions={<HideButton panelName="Looks" onHide={onHide} />}>
+    <NlPanel title="Looks" className="flex-1 @container" actions={<>{onPopOut && <PopOutButton panelName="Looks" onPopOut={onPopOut} />}<HideButton panelName="Looks" onHide={onHide} /></>}>
       <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2">
         {!fxAvailable && (
           <p className="m-0 text-xs text-[var(--nl-text-muted)]">Shader effects need a GPU node. They apply on supported nodes only.</p>

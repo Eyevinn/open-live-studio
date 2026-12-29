@@ -4,7 +4,7 @@ import { useProductionStore, type ClipPlaybackState } from '@/store/production.s
 import type { OutboundMessage } from '@/hooks/useControllerWs'
 import { CLIP_ON_AIR_TITLE, STATE_META, ScrubBar, formatMs, useClipSlot, type ClipLibraryEntry } from '../ClipPanel'
 import { NewClipDialog } from '../NewClipDialog'
-import { HideButton, TallyTag } from './panel-parts'
+import { HideButton, PopOutButton, TallyTag } from './panel-parts'
 
 /**
  * New-look Clips panel (OL-113, #316), shown with `?look=new`. Same commands
@@ -110,9 +110,11 @@ interface NlClipPanelProps {
   library: ClipLibraryEntry[]
   send: (msg: OutboundMessage) => void
   onHide: () => void
+  /** Open the panel in its own window (OL-114, #317). */
+  onPopOut?: () => void
 }
 
-export function NlClipPanel({ clips, library, send, onHide }: NlClipPanelProps) {
+export function NlClipPanel({ clips, library, send, onHide, onPopOut }: NlClipPanelProps) {
   const [newClipOpen, setNewClipOpen] = useState(false)
 
   return (
@@ -122,6 +124,7 @@ export function NlClipPanel({ clips, library, send, onHide }: NlClipPanelProps) 
       actions={
         <>
           <NlButton size="sm" variant="primary" title="Add a clip from a URL or S3 object" onClick={() => setNewClipOpen(true)}>New clip</NlButton>
+          {onPopOut && <PopOutButton panelName="Clips" onPopOut={onPopOut} />}
           <HideButton panelName="Clips" onHide={onHide} />
         </>
       }

@@ -35,8 +35,12 @@ import { NlAudioPanel } from './new-look/NlAudioPanel'
 import { useLook } from '@/store/look.store'
 import { ProductionWorkspace } from './new-look/ProductionWorkspace'
 import { LayoutControls, LayoutPicker } from './new-look/LayoutControls'
-import { NlTopBar, type PanelButton } from './new-look/NlTopBar'
+import { NlPopOutBar, NlTopBar, type PanelButton } from './new-look/NlTopBar'
 import { useNewLookLayout } from './new-look/useNewLookLayout'
+import { usePopOutAnnounce, usePopOutAutoHide, usePopOutPresence, useTransitionSync } from './new-look/usePopOut'
+import { PopOutAutoHideToggle } from './new-look/LayoutControls'
+import { POP_OUT_LABELS, popOutUrl, visiblePanels } from '@/lib/pop-out'
+import type { PanelKey } from '@/lib/panel-layout'
 import type { SplitArea } from './new-look/SplitGroup'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
@@ -64,6 +68,8 @@ import { compareMixerInput } from '@/lib/mixer-input-order'
 // ─── Panel layout persistence ─────────────────────────────────────────────────
 
 const PANELS_STORAGE_KEY = 'ol-studio-panels'
+
+const NO_PANELS: ReadonlySet<PanelKey> = new Set()
 
 type Panels = { multiviewer: boolean; controller: boolean; audio: boolean; pgm: boolean; pip: boolean; fx: boolean; clip: boolean; guests: boolean }
 
@@ -518,7 +524,20 @@ function ControllerOptionsContent({
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
-export function ControllerPage() {
+function PopOutNote({ children }: { children: ReactNode }) {
+  return <p className="m-0 p-3 text-sm text-[var(--nl-text-muted)] font-[family-name:var(--nl-font-sans)] normal-case tracking-normal">{children}</p>
+}
+
+interface ControllerPageProps {
+  /**
+   * New look only (OL-114, #317): show just this panel, filling a pop-out
+   * window (`/pane/:pane?look=new`), with the same state, commands and
+   * keyboard shortcuts as the main window.
+   */
+  popOut?: PanelKey
+}
+
+export function ControllerPage({ popOut }: ControllerPageProps = {}) {
   const isTablet = useIsTablet()
   const isPhone = useIsPhone()
   const { cut, auto, ftb, setPvw, pvwInput, pvwPip, pgmPip, pgmInput, pips, setPvwPip, transitionType, transitionDurationMs, activeProductionId, setActiveProduction, afvRampUpMs, afvRampDownMs, dskState, deactivatedExternally, isFtb, ftbActive, applyFtbState, setPgm } = useProductionStore()
@@ -571,10 +590,13 @@ export function ControllerPage() {
   const isNewLook = useLook() === 'new'
   const newLookLayout = useNewLookLayout()
   const [classicPanels, setClassicPanels] = useState<Panels>(loadPanels)
-  const panels: Panels = isNewLook ? newLookLayout.layout.panels : classicPanels
   // Resizable panels on desktop only. Tablets keep the stacked layout without
   // dividers, and phones the read-only ADR-001 view, in both looks.
   const resizable = isNewLook && !isTablet && !isPhone
+  // A new-look pop-out window shows one panel (OL-114, #317). Classic never gets here.
+  const popOutPanel: PanelKey | null = isNewLook ? popOut ?? null : null
+  // Shortcuts work in the main window and in the controller pop-out, with the same keys.
+  const shortcutsHere = popOutPanel === null || popOutPanel === 'controller'
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isPgmFullscreen, setIsPgmFullscreen] = useState(false)
   const [controllerOptions, setControllerOptions] = useState<ControllerOptions>(loadControllerOptions)
@@ -598,8 +620,48 @@ export function ControllerPage() {
   const programPreviewRef = useRef<ProgramPreviewHandle>(null)
   const pgmPreviewRef = useRef<PgmPreviewHandle>(null)
 
+  // New-look windows (OL-114, #317): a pop-out tells the main window it is
+  // open; the main window hides the panel there (unless turned off) and marks
+  // its button. The hiding is worked out here at render time and never saved:
+  // the saved layout keeps saying what the user chose, so closing the pop-out
+  // brings the panel back by construction, in this tab or any other.
+  const [popOutAutoHide, setPopOutAutoHide] = usePopOutAutoHide()
+  // Popped-out panels turned on again by hand in this window: shown in both
+  // places until that pop-out closes.
+  const [shownByHand, setShownByHand] = useState<ReadonlySet<PanelKey>>(() => new Set())
+  const setShownByHandFor = useCallback((key: PanelKey, on: boolean) => {
+    setShownByHand((prev) => {
+      if (prev.has(key) === on) return prev
+      const next = new Set(prev)
+      if (on) next.add(key)
+      else next.delete(key)
+      return next
+    })
+  }, [])
+  usePopOutAnnounce(popOutPanel ? activeProductionId : null, popOutPanel)
+  const poppedOut = usePopOutPresence(isNewLook && !popOutPanel ? activeProductionId : null, {
+    // The next pop-out of this panel hides it again.
+    onClosed: (panel) => setShownByHandFor(panel, false),
+  })
+  const panels: Panels = isNewLook
+    ? visiblePanels(newLookLayout.layout.panels, popOutAutoHide ? poppedOut : NO_PANELS, shownByHand)
+    : classicPanels
+
   const togglePanel = (key: keyof Panels) => {
+    if (popOutPanel) {
+      // Hide in a pop-out closes the window; the main window brings the panel back.
+      window.close()
+      return
+    }
     if (isNewLook) {
+      if (poppedOut.has(key)) {
+        // Turned on by hand while popped out: shown in both places. Turned off
+        // by hand: hidden in the saved layout, so closing the pop-out leaves it off.
+        const on = !panels[key]
+        setShownByHandFor(key, on)
+        newLookLayout.setPanelVisible(key, on)
+        return
+      }
       newLookLayout.togglePanel(key)
       return
     }
@@ -623,12 +685,17 @@ export function ControllerPage() {
 
   const navigate = useNavigate()
   useEffect(() => {
-    if (!deactivatedExternally) return
+    // A pop-out stays where it is; its banner says the production stopped.
+    if (!deactivatedExternally || popOutPanel) return
     void navigate('/productions')
-  }, [deactivatedExternally, navigate])
+  }, [deactivatedExternally, navigate, popOutPanel])
+
+  // The same transition and duration in every new-look window in this browser.
+  useTransitionSync(isNewLook)
 
   // WebRTC only when multiviewer is enabled — passing null triggers clean disconnect
-  useWebRTC(panels.multiviewer ? (selectedMvUrl ?? whepEndpoint ?? null) : null)
+  const multiviewerShown = popOutPanel ? popOutPanel === 'multiviewer' : panels.multiviewer
+  useWebRTC(multiviewerShown ? (selectedMvUrl ?? whepEndpoint ?? null) : null)
 
   // WebSocket stays connected regardless of panel visibility (syncs tally + audio state)
   const send = useControllerWs(activeProductionId)
@@ -824,11 +891,12 @@ export function ControllerPage() {
 
   // Phone tier (<768px) is read-only — no state-mutating shortcuts (#105).
   // Off while the new-look controller settings are open, so Space in the dialog does not cut.
-  useKeymapDispatcher({ enabled: !isPhone && !nlSettingsOpen, keymap, handlers: keymapHandlers })
+  // New-look pop-outs other than the controller have no shortcuts, and say so (OL-114, #317).
+  useKeymapDispatcher({ enabled: !isPhone && !nlSettingsOpen && shortcutsHere, keymap, handlers: keymapHandlers })
 
   const ftbRelease = ftbHold.release
   useEffect(() => {
-    if (!isNewLook) return
+    if (!isNewLook || !shortcutsHere) return
     const ftbCodes = new Set(Object.keys(keymap).filter((chord) => keymap[chord] === 'transition.ftb').map((chord) => chord.split('+').pop()))
     const onKeyUp = (event: KeyboardEvent) => { if (ftbCodes.has(event.code)) ftbRelease() }
     window.addEventListener('keyup', onKeyUp)
@@ -837,7 +905,7 @@ export function ControllerPage() {
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', ftbRelease)
     }
-  }, [isNewLook, keymap, ftbRelease])
+  }, [isNewLook, shortcutsHere, keymap, ftbRelease])
 
   // `?` opens the read-only shortcuts cheat sheet (studio#175). It is not a
   // bindable action — it is a fixed help key — so it lives outside the keymap
@@ -852,9 +920,10 @@ export function ControllerPage() {
       event.preventDefault()
       setHelpOpen(true)
     }
+    if (!shortcutsHere) return
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [shortcutsOpen])
+  }, [shortcutsOpen, shortcutsHere])
 
   useEffect(() => {
     const onFsChange = () => {
@@ -964,6 +1033,11 @@ export function ControllerPage() {
     { key: 'fx',          label: 'Looks' },
   ]
 
+  // New-look Pop out (OL-114, #317): every panel, in the new look. Not offered inside a pop-out.
+  const nlPopOut = (panel: PanelKey) => activeProductionId && !popOutPanel
+    ? () => { window.open(popOutUrl(panel, activeProductionId), '_blank', 'noopener') }
+    : undefined
+
   const showBottomRow = panels.controller || panels.audio || (panels.pip && numPips > 0) || panels.fx || panels.clip || panels.guests
 
   // Panel content shared by both looks' layouts (Classic's fixed row and the
@@ -979,7 +1053,7 @@ export function ControllerPage() {
           onSelectUrl={setSelectedMvUrl}
           isFullscreen={isFullscreen}
           onFullscreen={handleFullscreen}
-          onPopOut={activeProductionId ? () => { window.open(`/pane/multiviewer?production=${activeProductionId}`, '_blank', 'noopener') } : undefined}
+          onPopOut={nlPopOut('multiviewer')}
           onHide={() => togglePanel('multiviewer')}
           onSetOvl={handleSetOvl}
         />
@@ -1069,7 +1143,7 @@ export function ControllerPage() {
           onSelectUrl={setSelectedPgmUrl}
           isFullscreen={isPgmFullscreen}
           onFullscreen={handlePgmFullscreen}
-          onPopOut={activeProductionId ? () => { window.open(`/pane/pgm?production=${activeProductionId}`, '_blank', 'noopener') } : undefined}
+          onPopOut={nlPopOut('pgm')}
           onHide={() => togglePanel('pgm')}
         />
       }
@@ -1152,7 +1226,7 @@ export function ControllerPage() {
       }
     />
   )
-  const openControllerPane = activeProductionId ? () => { window.open(`/pane/controller?production=${activeProductionId}`, '_blank', 'noopener') } : undefined
+  const openControllerPane = nlPopOut('controller')
   const classicControllerContent = (
     <>
       <SectionLabel icon={<ControllerIcon />} tooltip="Vision mixer controls. Click a source to set it on preview, then press Cut or Auto to take it to programme. Toggle FTB to fade to black. Use DSK to layer graphics over programme. Press the gear icon to set transition types and source timing offsets." onPopOut={activeProductionId ? () => { window.open(`/pane/controller?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('controller')} actions={
@@ -1208,7 +1282,7 @@ export function ControllerPage() {
   // same state and commands as Classic's, which renders exactly as before.
   const fxContent = (
     <ByLook
-      newLook={<NlLooksPanel sources={looksSources} send={send} onHide={() => togglePanel('fx')} />}
+      newLook={<NlLooksPanel sources={looksSources} send={send} onHide={() => togglePanel('fx')} onPopOut={nlPopOut('fx')} />}
       classic={<>
       <SectionLabel icon={<LooksIcon />} tooltip="Per-source GPU shader effects. Select a source tab, then pick an effect type and adjust its parameters. Changes apply live to the programme output. Requires a GPU node — a note is shown if unavailable." onHide={() => togglePanel('fx')}>Looks</SectionLabel>
       <div className="border border-zinc-800 overflow-y-auto flex-1 min-h-0" style={{ background: '#0d0d0d' }}>
@@ -1222,7 +1296,7 @@ export function ControllerPage() {
   )
   const clipContent = (
     <ByLook
-      newLook={<NlClipPanel clips={clipSources} library={clipLibrary} send={send} onHide={() => togglePanel('clip')} />}
+      newLook={<NlClipPanel clips={clipSources} library={clipLibrary} send={send} onHide={() => togglePanel('clip')} onPopOut={nlPopOut('clip')} />}
       classic={<>
       <SectionLabel icon={<ClipIcon />} tooltip="Clip bin. Pick a clip for each slot and Cue to preload it (preview-ready, does not go to air), then Play, Pause, Stop, or scrub. Live state and playhead come from the server. Take a cued clip to programme with the vision-mixer controls." onHide={() => togglePanel('clip')}>Clips</SectionLabel>
       <div className="border border-zinc-800 overflow-y-auto flex-1 min-h-0 p-1.5" style={{ background: '#0d0d0d' }}>
@@ -1233,7 +1307,7 @@ export function ControllerPage() {
   )
   const guestsContent = activeProduction ? (
     <ByLook
-      newLook={<NlGuestPanel production={activeProduction} send={send} onHide={() => togglePanel('guests')} />}
+      newLook={<NlGuestPanel production={activeProduction} send={send} onHide={() => togglePanel('guests')} onPopOut={nlPopOut('guests')} />}
       classic={<>
       <SectionLabel icon={<GuestsIcon />} tooltip="Guest calling. Invite a guest into a reserved slot (configured in Production Options → Guest Slots) and share the guest-page link. Joined guests appear here and in the vision-mixer tiles — take them to air with the vision-mixer controls. A muted-mic badge shows when a guest has muted, emphasized while they're on PVW/PGM. Switch a guest's return-feed mode between full program (PGM) and mix-minus (PGM-N1, program without the guest's own audio). When a guest has an intercom line, click Talkback to open operator talkback: hold Talk to speak to that guest (Latch keeps it on, one guest at a time), Listen plays their line. Pick the talkback mic above the slots." onHide={() => togglePanel('guests')}>Guests</SectionLabel>
       <div className="border border-zinc-800 overflow-y-auto flex-1 min-h-0 p-1.5" style={{ background: '#0d0d0d' }}>
@@ -1242,7 +1316,7 @@ export function ControllerPage() {
     </>}
     />
   ) : null
-  const openPipPane = activeProductionId ? () => { window.open(`/pane/pip?production=${activeProductionId}`, '_blank', 'noopener') } : undefined
+  const openPipPane = nlPopOut('pip')
   const pipContent = (
     <ByLook
       newLook={<NlPipPanel onApply={handleApplyPip} onPopOut={openPipPane} onHide={() => togglePanel('pip')} />}
@@ -1259,7 +1333,7 @@ export function ControllerPage() {
       .map((bus) => [bus, activeProduction.values![`aux${bus}_pre`] !== false])
   ) : undefined
   const loudnessOn = activeProduction?.values?.ebu_main === true
-  const openAudioPane = activeProductionId ? () => { window.open(`/pane/audio?production=${activeProductionId}`, '_blank', 'noopener') } : undefined
+  const openAudioPane = nlPopOut('audio')
   // New-look audio (OL-111a, #337; OL-111b, #338; OL-111c, #339): same store and commands as Classic's AudioPanel.
   // Starts in Full in the Audio layout.
   const audioContent = (
@@ -1281,6 +1355,20 @@ export function ControllerPage() {
     />
   )
 
+  // New-look pop-out (OL-114, #317): the one panel, the same content as in the main window.
+  const popOutContent = (panel: PanelKey): ReactNode => {
+    switch (panel) {
+      case 'multiviewer': return multiviewerPanel
+      case 'pgm': return pgmPanel
+      case 'controller': return controllerContent
+      case 'fx': return fxContent
+      case 'clip': return clipContent
+      case 'guests': return guestsContent ?? <PopOutNote>Loading the production…</PopOutNote>
+      case 'pip': return numPips > 0 ? pipContent : <PopOutNote>This production has no PiPs.</PopOutNote>
+      case 'audio': return audioContent
+    }
+  }
+
   // New-look resizable layout (desktop): the same panel content, in resizable areas.
   const nlColumn = (content: ReactNode) => <div className="flex flex-col gap-2 flex-1 min-w-0 h-full px-1">{content}</div>
   const videoAreas: SplitArea[] = [
@@ -1299,16 +1387,25 @@ export function ControllerPage() {
   return (
     <>
     <div className="flex flex-col flex-1 min-h-0" style={{ background: '#000000' }}>
-      {isNewLook ? (
+      {popOutPanel ? (
+        <NlPopOutBar
+          productionName={activeProduction?.name ?? 'Studio'}
+          panelLabel={POP_OUT_LABELS[popOutPanel]}
+          shortcutsActive={shortcutsHere}
+          isOnAir={isOnAir}
+        />
+      ) : isNewLook ? (
         <NlTopBar
           productionName={activeProduction?.name ?? 'Studio'}
           panelButtons={isPhone ? [] : NL_PANEL_BUTTONS}
           panels={panels}
           onTogglePanel={togglePanel}
           isOnAir={isOnAir}
+          poppedOut={poppedOut}
           layoutControls={isPhone ? undefined : (
             <>
               <LayoutPicker layoutId={newLookLayout.layout.layoutId} onChoose={newLookLayout.chooseLayout} />
+              <PopOutAutoHideToggle on={popOutAutoHide} onChange={setPopOutAutoHide} />
               {resizable && (
                 <LayoutControls
                   locked={newLookLayout.layout.locked}
@@ -1366,7 +1463,7 @@ export function ControllerPage() {
       {/* Pre-deactivation idle-timeout warning, surfaced where the operator
           actually works (#130). Not rendered on the phone tier, which shows the
           operator-lite notice instead of the mixer. */}
-      {!isPhone && <IdleWarningBanner send={send} />}
+      {(!isPhone || popOutPanel) && <IdleWarningBanner send={send} />}
 
       {/* The media pipeline stopped on an error (studio#294): persistent until
           the production is active again. Shown on every tier, phone included. */}
@@ -1377,7 +1474,14 @@ export function ControllerPage() {
           status, shown by PhoneTallyStrip, with the operator-lite notice where
           the mixer would be. See docs/decisions/ADR-001-phone-tier-responsive-mode.md
           (#105, #155). */}
-      {isPhone ? (
+      {popOutPanel ? (
+        // The panel fills the pop-out and follows its size; it scrolls rather than being cut off.
+        <div data-testid="nl-pop-out" data-panel={popOutPanel} className="nl-surface flex-1 min-h-0 min-w-0 flex flex-col p-2 overflow-auto">
+          <div className="flex flex-col flex-1 min-h-0 min-w-0 gap-2">
+            {popOutContent(popOutPanel)}
+          </div>
+        </div>
+      ) : isPhone ? (
         <div className="flex flex-1 min-h-0 flex-col overflow-y-auto">
           <OperatorLiteNotice />
           <PhoneTallyStrip />

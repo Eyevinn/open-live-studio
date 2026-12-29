@@ -21,6 +21,10 @@ import { FlowErrorBanner } from '@/pages/ControllerPage/FlowErrorBanner'
 import type { PipConfig } from '@/store/production.store'
 import { useKeymapStore } from '@/store/keymap.store'
 import { useKeymapDispatcher, type ActionHandlers } from '@/lib/keymap'
+import { useLook } from '@/store/look.store'
+import { isPopOutPanel } from '@/lib/pop-out'
+import type { PanelKey } from '@/lib/panel-layout'
+import { ControllerPage } from '@/pages/ControllerPage'
 
 // ─── Icons ────────────────────────────────────────────────────────────────────
 
@@ -225,7 +229,41 @@ function AudioPaneFullscreen({ send, numAuxBuses, numGroups, showEbuMain, auxBus
   )
 }
 
+/**
+ * `/pane/:pane?production=…` — one panel in its own window. A pop-out uses
+ * the look of the window it came from (OL-114, #317): the new look renders
+ * the production screen with just that panel; Classic's pop-outs are unchanged.
+ */
 export function PanePage() {
+  const { pane } = useParams<{ pane: string }>()
+  const look = useLook()
+  if (look === 'new' && isPopOutPanel(pane)) return <NewLookPane panel={pane} />
+  return <ClassicPanePage />
+}
+
+/** A new-look pop-out window (OL-114, #317): no Shell, so it loads its own data. */
+function NewLookPane({ panel }: { panel: PanelKey }) {
+  const [searchParams] = useSearchParams()
+  const rawProductionId = searchParams.get('production')
+  const validProductionId = rawProductionId === null || PRODUCTION_ID_RE.test(rawProductionId)
+
+  const fetchSources     = useSourcesStore((s) => s.fetchAll)
+  const fetchProductions = useProductionsStore((s) => s.fetchAll)
+  useEffect(() => {
+    // The production screen loads everything once; keep sources and productions fresh, as Classic's pop-outs do.
+    const id = setInterval(() => { void fetchSources(); void fetchProductions() }, 5000)
+    return () => clearInterval(id)
+  }, [fetchSources, fetchProductions])
+
+  if (!validProductionId) return <Navigate to="/" replace />
+  return (
+    <div data-look-pop-out={panel} className="h-screen w-screen overflow-hidden flex flex-col bg-black">
+      <ControllerPage popOut={panel} />
+    </div>
+  )
+}
+
+function ClassicPanePage() {
   const { pane: rawPane } = useParams<{ pane: string }>()
   const [searchParams] = useSearchParams()
   const pane: Pane | null = VALID_PANES.includes(rawPane as Pane) ? (rawPane as Pane) : null

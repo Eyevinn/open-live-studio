@@ -61,6 +61,9 @@ beforeEach(() => {
   localStorage.clear()
   send.mockClear()
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: /min-width/.test(query), media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+  // No real network: TimerBar's server-time ping (and anything else that reaches fetch) answers at once, so no request
+  // is still pending when the file's jsdom environment is torn down (the CI "window is not defined" errors).
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(null, { status: 204 }))))
   const noop = () => Promise.resolve()
   useProductionsStore.setState({ fetchAll: noop, refreshOne: noop } as never)
   useSourcesStore.setState({ fetchAll: noop })
@@ -580,6 +583,10 @@ describe('Classic', () => {
   })
 
   it('does not change with a reported multiviewer grid', () => {
+    // Both renders include TimerBar's wall clock (to the second); pin Date so the two snapshots
+    // cannot straddle a second boundary. Only Date is faked: timers and promises stay real.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-01-01T12:00:00Z'))
     setup(3)
     const before = renderPage('classic').container.innerHTML
     cleanup()
