@@ -8,6 +8,12 @@ import { GROUP_LOW_LEVEL, isHeardInProgram, programPath, type ProgramPathAudioSt
 /** A strip shares the free width up to this, and never goes under the minimum (the panel scrolls then). */
 export const STRIP_MIN_WIDTH = 76
 export const STRIP_MAX_WIDTH = 180
+/**
+ * Main with loudness on also has the loudness bar beside its fader, so it is
+ * wider than the other strips (OL-126c, #378: at most 112 px). Checked in
+ * audio-strip-layout.test.ts against the meter, fader and bar widths.
+ */
+export const MAIN_LOUDNESS_WIDTH = 84
 
 /** A strip's horizontal box as measured on screen. */
 export interface StripBox {

@@ -12,6 +12,8 @@ import { useProductionsStore, type Production } from '@/store/productions.store'
 import { AUDIO_VIEW_STORAGE_KEY } from '@/lib/audio-view'
 import { useControllerWs } from '@/hooks/useControllerWs'
 import type { ApiAudioElement } from '@/lib/api'
+import { FADER_CAP_WIDTH_PX, FADER_TICKS, FADER_WIDTH_PX, faderMarkTop } from '@/lib/audio-fader'
+import { MAIN_LOUDNESS_WIDTH, STRIP_MIN_WIDTH } from '@/lib/audio-strip-layout'
 import { NlAudioPanel } from './NlAudioPanel'
 import { AudioPanel } from '../AudioPanel'
 
@@ -778,5 +780,112 @@ describe('NlAudioPanel — segmented meters, peak line and peak values (OL-126b)
     expect(meterOf('Cam 1').getAttribute('data-dim')).toBe('true')
     act(() => { useProductionStore.setState({ pgmInput: 'video_in_0' }) })
     expect(meterOf('Cam 1').getAttribute('data-dim')).toBe('false')
+  })
+})
+
+// ── OL-126c (#378): fader cap in a slot, coloured name bars, filled On/AFV, strip widths ──
+
+describe('NlAudioPanel — fader cap, name bars, filled On/AFV and widths (OL-126c)', () => {
+  const fader = (name: string) => strip(name).querySelector<HTMLElement>('[data-nl-fader]')!
+  const nameBar = (name: string) => strip(name).querySelector<HTMLElement>('[data-name-bar]')!
+  const button = (stripName: string, name: string) => within(strip(stripName)).getByRole('button', { name })
+  const filled = (b: HTMLElement) => b.hasAttribute('data-fill') && b.className.includes('--nl-accent-fill')
+
+  it('keeps the native range input, drawn as a cap: same scale, dB read out, and it still moves the level', () => {
+    renderPanel()
+    const input = within(strip('Cam 1')).getByRole('slider', { name: 'Cam 1 fader' }) as HTMLInputElement
+    expect(input.type).toBe('range')
+    expect([input.min, input.max, input.step]).toEqual(['0', '1', '0.005'])
+    expect(input.getAttribute('aria-valuetext')).toBe('0.0 dB')
+    expect(input.classList.contains('nl-fader')).toBe(true)
+    // New-look classes only: none of Classic's fader rules.
+    expect(input.className).not.toMatch(/fader-rotated|fader-handle/)
+    expect(input.style.width).toBe(`${FADER_CAP_WIDTH_PX}px`)
+    fireEvent.change(input, { target: { value: '0' } })
+    expect(input.getAttribute('aria-valuetext')).toBe('-∞ dB')
+    expect(useAudioStore.getState().levels['ch1']).toBe(0)
+  })
+
+  it('puts every dB mark where the cap\'s white line is at that level, across a dark slot, with 0 dB brighter', () => {
+    renderPanel()
+    const f = fader('Cam 1')
+    expect(f.style.width).toBe(`${FADER_WIDTH_PX}px`)
+    expect(f.querySelector('[data-fader-slot]')).toBeTruthy()
+    const marks = Array.from(f.querySelectorAll<HTMLElement>('[data-fader-mark]'))
+    expect(marks.map((m) => m.dataset.faderMark)).toEqual(FADER_TICKS.map((t) => t.db))
+    // As the browser reads `faderMarkTop` (jsdom normalises calc()).
+    const asStyle = (top: string) => { const d = document.createElement('div'); d.style.top = top; return d.style.top }
+    marks.forEach((m, i) => expect(m.style.top).toBe(asStyle(faderMarkTop(FADER_TICKS[i]!.pos))))
+    const zero = marks.find((m) => m.dataset.faderMark === '0')!
+    expect(zero.className).toContain('bg-[var(--nl-text)]')
+    for (const m of marks.filter((x) => x !== zero)) expect(m.className).not.toContain('bg-[var(--nl-text)]')
+    // The values stay beside the cap.
+    for (const t of FADER_TICKS) expect(within(f).getByText(t.db)).toBeTruthy()
+  })
+
+  it('colours the name bars: sources blue, groups teal, Main purple, MON grey', () => {
+    renderPanel()
+    const cases: [string, string, string][] = [
+      ['Cam 1', 'source', '--nl-strip-source'],
+      ['Cam 2', 'source', '--nl-strip-source'],
+      ['Main', 'main', '--nl-strip-main'],
+      ['MON', 'bus', '--nl-strip-bus'],
+      ['Group 1', 'group', '--nl-strip-group'],
+      ['Group 2', 'group', '--nl-strip-group'],
+    ]
+    for (const [name, kind, token] of cases) {
+      expect(strip(name).getAttribute('data-kind'), name).toBe(kind)
+      expect(nameBar(name).style.boxShadow, name).toContain(`var(${token})`)
+    }
+  })
+
+  it('in an AUX tab the AUX\'s own strip is grey and the sends are blue', () => {
+    renderPanel({ numAuxBuses: 1 })
+    fireEvent.click(screen.getByRole('tab', { name: 'AUX 1' }))
+    expect(nameBar('AUX 1').style.boxShadow).toContain('var(--nl-strip-bus)')
+    expect(nameBar('Cam 1').style.boxShadow).toContain('var(--nl-strip-source)')
+  })
+
+  it('fills On and AFV purple when active, and only the active one', () => {
+    renderPanel()
+    const on = () => button('Cam 1', 'On')
+    const afv = () => button('Cam 1', 'AFV')
+    expect(on().getAttribute('aria-pressed')).toBe('true')
+    expect(filled(on())).toBe(true)
+    expect(afv().getAttribute('aria-pressed')).toBe('false')
+    expect(filled(afv())).toBe(false)
+
+    act(() => { useAudioStore.getState().applyAfvByMixerInput('video_in_0', true) })
+    expect(afv().getAttribute('aria-pressed')).toBe('true')
+    expect(filled(afv())).toBe(true)
+    expect(filled(on())).toBe(false)
+
+    act(() => { useAudioStore.getState().applyAfvByMixerInput('video_in_0', false) })
+    act(() => { useAudioStore.getState().applyMuted('ch1', true) })
+    expect(on().getAttribute('aria-pressed')).toBe('false')
+    expect(filled(on())).toBe(false)
+  })
+
+  it('fills On on Main, MON, the groups and an AUX, and not other pressed buttons (PFL)', () => {
+    renderPanel({ numAuxBuses: 1 })
+    for (const name of ['Main', 'MON', 'Group 1']) expect(filled(button(name, 'On')), name).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Full' }))
+    act(() => { useAudioStore.getState().applyPfl('ch1', true) })
+    const pfl = button('Cam 1', 'PFL')
+    expect(pfl.getAttribute('aria-pressed')).toBe('true')
+    expect(filled(pfl)).toBe(false)
+    fireEvent.click(screen.getByRole('tab', { name: 'AUX 1' }))
+    expect(filled(button('AUX 1', 'AUX 1 on'))).toBe(true)
+  })
+
+  it('Main is wider with loudness on (at most 112 px), the other strips keep the minimum', () => {
+    renderPanel({ loudnessOn: true })
+    expect(strip('Main').style.width).toBe(`${MAIN_LOUDNESS_WIDTH}px`)
+    expect(MAIN_LOUDNESS_WIDTH).toBeLessThanOrEqual(112)
+    expect(strip('Main').querySelector('[data-loudness-bar]')).toBeTruthy()
+    expect(strip('Cam 1').style.minWidth).toBe(`${STRIP_MIN_WIDTH}px`)
+    cleanup()
+    renderPanel({ loudnessOn: false })
+    expect(strip('Main').style.width).toBe(`${STRIP_MIN_WIDTH}px`)
   })
 })
