@@ -12,7 +12,12 @@ import { RecordingsPanel } from './RecordingsPanel'
 import { SaveIoConfigDialog } from './SaveConfigDialog'
 import { RestoreConfigDialog } from './RestoreConfigDialog'
 import { NlInputsOutputsPage } from './new-look/NlInputsOutputsPage'
+import { NlGatewaysTab } from './new-look/NlGatewaysTab'
+import { NlGraphicsTab } from './new-look/NlGraphicsTab'
+import { NlIntercomTab } from './new-look/NlIntercomTab'
 import { NlOutputsTab } from './new-look/NlOutputsTab'
+import { NlRecordingsTab } from './new-look/NlRecordingsTab'
+import { NlStorageTab } from './new-look/NlStorageTab'
 import { NlSourcesTab } from './new-look/NlSourcesTab'
 import { Button } from '@/components/ui/Button'
 import { useIsPhone } from '@/hooks/usePhoneLayout'
@@ -73,7 +78,7 @@ export function SetupPage() {
     }, { replace: true })
   }
 
-  /** The Classic content of each tab; the new look shows it inside its own layout for the tabs it has not built yet (OL-117a). */
+  /** The Classic content of each tab. */
   function classicTab(tab: Tab) {
     switch (tab) {
       case 'sources': return <SourcesPanel editId={tabParam === 'sources' ? editId : null} onEditOpened={clearEdit} />
@@ -83,6 +88,19 @@ export function SetupPage() {
       case 'graphics': return <GraphicsPanel />
       case 'outputs': return <OutputsPanel onOpenStorage={() => setActiveTab('storage')} editId={tabParam === 'outputs' ? editId : null} onEditOpened={clearEdit} focusId={tabParam === 'outputs' ? effectiveParams.get('focus') : null} />
       case 'recordings': return <RecordingsPanel initialProductionId={recordingsProductionId} />
+    }
+  }
+
+  /** The new-look content of each tab (OL-117a/b/c). */
+  function newLookTab(tab: Tab) {
+    switch (tab) {
+      case 'sources': return <NlSourcesTab isPhone={isPhone} editId={tabParam === 'sources' ? editId : null} onEditOpened={clearEdit} />
+      case 'gateways': return <NlGatewaysTab />
+      case 'storage': return <NlStorageTab isPhone={isPhone} editId={tabParam === 'storage' ? editId : null} onEditOpened={clearEdit} />
+      case 'intercom': return <NlIntercomTab isPhone={isPhone} />
+      case 'graphics': return <NlGraphicsTab isPhone={isPhone} />
+      case 'outputs': return <NlOutputsTab isPhone={isPhone} onOpenStorage={() => setActiveTab('storage')} editId={tabParam === 'outputs' ? editId : null} onEditOpened={clearEdit} focusId={tabParam === 'outputs' ? effectiveParams.get('focus') : null} />
+      case 'recordings': return <NlRecordingsTab isPhone={isPhone} initialProductionId={recordingsProductionId} />
     }
   }
 
@@ -143,11 +161,7 @@ export function SetupPage() {
         onSave={() => setSaveOpen(true)}
         onRestore={() => setRestoreOpen(true)}
       >
-        {activeTab === 'sources'
-          ? <NlSourcesTab isPhone={isPhone} editId={tabParam === 'sources' ? editId : null} onEditOpened={clearEdit} />
-          : activeTab === 'outputs'
-            ? <NlOutputsTab isPhone={isPhone} onOpenStorage={() => setActiveTab('storage')} editId={tabParam === 'outputs' ? editId : null} onEditOpened={clearEdit} focusId={tabParam === 'outputs' ? effectiveParams.get('focus') : null} />
-            : classicTab(activeTab)}
+        {newLookTab(activeTab)}
       </NlInputsOutputsPage>
       {dialogs}
     </>

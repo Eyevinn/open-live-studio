@@ -49,7 +49,7 @@ interface Props {
  * name and guest label) and can be filtered by kind and by input. A list
  * without input recordings renders exactly as before.
  */
-export function RecordingsPanel({ initialProductionId = null }: Props) {
+export function useRecordingsList(initialProductionId: string | null = null) {
   const {
     recordings, productionFilter, isLoading, loadError, loaded, kindFilter, inputFilter,
     setProductionFilter, setKindFilter, setInputFilter, fetchList, fetchFresh, deleteRecording,
@@ -190,6 +190,28 @@ export function RecordingsPanel({ initialProductionId = null }: Props) {
   const groups = useMemo(() => (grouped ? groupRecordingRows(rows) : []), [grouped, rows])
   const showInputFilters = inputOptions.size > 0 || kindFilter !== null || inputFilter !== null
   const sortedInputOptions = [...inputOptions.entries()]
+
+  return {
+    recordings, productionFilter, isLoading, loadError, kindFilter, inputFilter,
+    setProductionFilter, setKindFilter, setInputFilter, fetchList,
+    rows, selectedProduction, banner, uploading, sortedProductions, inputOptions, sortedInputOptions,
+    rowErrors, setRowError, downloadingId, confirmDelete, setConfirmDelete, deletingIds,
+    playing, setPlaying, handleDownload, handleDelete, showEmpty, grouped, groups, showInputFilters,
+  }
+}
+
+/** The Recordings tab's state and actions, shared by Classic and the new look (OL-117c). */
+export type RecordingsList = ReturnType<typeof useRecordingsList>
+
+/** Setup → Recordings: Classic's layout; the state and requests are in `useRecordingsList`. */
+export function RecordingsPanel({ initialProductionId = null }: Props) {
+  const {
+    productionFilter, isLoading, loadError, kindFilter, inputFilter,
+    setProductionFilter, setKindFilter, setInputFilter, fetchList,
+    rows, selectedProduction, banner, uploading, sortedProductions, inputOptions, sortedInputOptions,
+    rowErrors, setRowError, downloadingId, confirmDelete, setConfirmDelete, deletingIds,
+    playing, setPlaying, handleDownload, handleDelete, showEmpty, grouped, groups, showInputFilters,
+  } = useRecordingsList(initialProductionId)
 
   function renderRow(row: RecordingRow) {
     const r = row.recording

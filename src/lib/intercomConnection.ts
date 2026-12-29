@@ -207,3 +207,40 @@ export function intercomErrorMessage(err: unknown, fallback: string): string {
   }
   return err.message
 }
+
+// ─── New look (OL-117c, studio#348) ──────────────────────────────────────────
+
+/** What the new-look form says about the key while the mode for the address is not known yet. */
+export const INTERCOM_KEY_UNKNOWN_TEXT =
+  'Press Test connection to find out whether this manager needs a key.'
+
+/** What the new-look form says when the manager needs no key (`osc` mode), instead of only hiding the field. */
+export const INTERCOM_NO_KEY_TEXT =
+  'No key needed. Open Live signs in to this manager with its own access token.'
+
+/** What Test connection checks, and what it does not. */
+export const INTERCOM_TEST_SCOPE_TEXT =
+  'Test connection checks that Open Live can reach the manager and sign in with these values. It does not check that sound gets through.'
+
+/**
+ * The headline of a test result in plain words (new look): it says what
+ * worked or what to check, so a working address, a wrong address and a wrong
+ * key read differently. The backend's own message is shown under it.
+ */
+export function intercomTestHeadline(r: IntercomConnectionTestResult): string {
+  switch (r.status) {
+    case 'ok': return r.ok ? 'The connection works' : 'The manager answered with a problem'
+    case 'unreachable': return 'Cannot reach the manager. Check the address.'
+    case 'auth-failed':
+      return r.mode === 'osc'
+        ? 'The manager refused Open Live\'s access token'
+        : 'The manager refused the key. Check the API key.'
+    case 'sat-exchange-failed': return 'Open Live could not get a sign-in token for this manager'
+    case 'missing-credential':
+      return r.mode === 'osc'
+        ? 'Open Live has no access token for this manager'
+        : 'This manager needs a key. Enter the API key and test again.'
+    case 'unexpected-response': return 'Something answered at this address, but not an intercom manager. Check the address.'
+    case 'not-configured': return 'Nothing to test yet. Enter the manager address.'
+  }
+}

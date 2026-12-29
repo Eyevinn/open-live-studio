@@ -1,10 +1,14 @@
-import { useEffect, useId } from 'react'
+import { useEffect, useId, type ReactNode } from 'react'
 import { NlButton } from '@/components/new-look'
 
 interface NlDeleteDialogProps {
   name: string
   /** What it says about the productions that use the item (`deleteUsedInMessage`); empty when none do. */
   message: string
+  /** What is being deleted, when the name alone does not say it (a recording, OL-117c). */
+  details?: ReactNode
+  /** The last line; a recording says that the file is removed from storage. */
+  warning?: string
   /** Why the last delete failed, if it did. */
   error?: string | null
   onCancel: () => void
@@ -12,10 +16,10 @@ interface NlDeleteDialogProps {
 }
 
 /**
- * The delete question of the new-look Inputs and outputs tables (OL-117a/b):
+ * The delete question of the new-look Inputs and outputs tables (OL-117a/b/c):
  * it names the productions that use the source or output. "Cancel" has focus.
  */
-export function NlDeleteDialog({ name, message, error, onCancel, onDelete }: NlDeleteDialogProps) {
+export function NlDeleteDialog({ name, message, details, warning = 'This cannot be undone.', error, onCancel, onDelete }: NlDeleteDialogProps) {
   const titleId = useId()
   const descId = useId()
   useEffect(() => {
@@ -34,8 +38,9 @@ export function NlDeleteDialog({ name, message, error, onCancel, onDelete }: NlD
       >
         <h2 id={titleId} className="m-0 text-[15px] font-semibold normal-case tracking-normal">Delete {name}?</h2>
         <div id={descId} className="flex flex-col gap-2 text-[13px] text-[var(--nl-text-muted)]">
+          {details}
           {message && <p className="m-0 text-[var(--nl-text)]">{message}</p>}
-          <p className="m-0">This cannot be undone.</p>
+          <p className="m-0">{warning}</p>
         </div>
         {error && <p role="alert" className="m-0 text-xs text-[var(--nl-warning)]">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">

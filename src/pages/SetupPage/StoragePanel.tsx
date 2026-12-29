@@ -47,7 +47,7 @@ export const STORAGE_KIND_LABELS: Record<StorageConnectionKind, string> = {
   tams: 'TAMS gateway',
 }
 
-const ROLES: StorageConnectionRole[] = ['clip', 'recording', 'both']
+export const STORAGE_ROLES: StorageConnectionRole[] = ['clip', 'recording', 'both']
 
 function timeSince(ts: number): string {
   const secs = Math.floor((Date.now() - ts) / 1000)
@@ -183,7 +183,7 @@ function S3StorageFields({ form, editing, onChange }: {
       <div>
         <label className={labelCls}>Role</label>
         <div className="grid grid-cols-3 gap-2">
-          {ROLES.map((r) => (
+          {STORAGE_ROLES.map((r) => (
             <button
               key={r}
               type="button"
@@ -211,11 +211,7 @@ function S3StorageFields({ form, editing, onChange }: {
  * dropped as soon as the dialog closes or saves. Backend errors are shown
  * inline once (the API calls are `quiet`, so no toast duplicates them).
  */
-export function StoragePanel({ editId, onEditOpened }: {
-  /** Open this connection's edit dialog once it is loaded (`?edit=<id>`, studio#266). */
-  editId?: string | null
-  onEditOpened?: () => void
-} = {}) {
+export function useStorageEditor({ editId, onEditOpened }: StoragePanelProps = {}) {
   const { connections, isLoading, loadError, lastFetchedAt, fetchAll, addConnection, updateConnection, removeConnection } =
     useStorageStore()
 
@@ -398,6 +394,33 @@ export function StoragePanel({ editId, onEditOpened }: {
     }
   }
 
+  return {
+    connections, isLoading, loadError, lastFetchedAt, refresh, capacity,
+    formState, choosingKind, setChoosingKind, formError, untrusted, saving,
+    openAdd, startAdd, openEdit, closeForm, patchForm, patchTamsForm, handleSave,
+    testState, setTestState, openTest, runTest,
+    deleteTarget, setDeleteTarget, deleteError, setDeleteError, deleting, handleDelete,
+  }
+}
+
+/** The Storage tab's state and actions, shared by Classic and the new look (OL-117c). */
+export type StorageEditor = ReturnType<typeof useStorageEditor>
+
+interface StoragePanelProps {
+  /** Open this connection's edit dialog once it is loaded (`?edit=<id>`, studio#266). */
+  editId?: string | null
+  onEditOpened?: () => void
+}
+
+/** Setup → Storage: Classic's layout; the state and requests are in `useStorageEditor`. */
+export function StoragePanel(props: StoragePanelProps = {}) {
+  const {
+    connections, isLoading, loadError, lastFetchedAt, refresh, capacity,
+    formState, choosingKind, setChoosingKind, formError, untrusted, saving,
+    openAdd, startAdd, openEdit, closeForm, patchForm, patchTamsForm, handleSave,
+    testState, setTestState, openTest, runTest,
+    deleteTarget, setDeleteTarget, deleteError, setDeleteError, deleting, handleDelete,
+  } = useStorageEditor(props)
   const editing = formState?.original ?? null
 
   return (
