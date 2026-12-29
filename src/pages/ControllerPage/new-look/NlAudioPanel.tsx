@@ -342,6 +342,8 @@ interface StripShellProps {
   fixedWidth?: number
   /** The colour of the line over the name (OL-126c): sources blue, groups teal, Main purple, MON and the AUX's own strip grey. */
   kind: StripKind
+  /** Fixed height of the meter and fader in px (tablet, #384). Unset: they fill the strip. */
+  faderHeight?: number
   children: ReactNode
 }
 
@@ -357,8 +359,9 @@ const NAME_BAR_STYLE: Record<StripKind, { boxShadow: string }> = {
 
 const FLUID_STRIP_STYLE = { flex: `1 0 ${STRIP_MIN_WIDTH}px`, minWidth: STRIP_MIN_WIDTH, maxWidth: STRIP_MAX_WIDTH }
 const FIXED_STRIP_STYLE = { width: STRIP_MIN_WIDTH, flex: 'none' }
+const FADER_AREA_STYLE = { containerType: 'inline-size' } as const
 
-function StripShell({ label, shortLabel, meterId, level, onFader, live, heard = false, onName, nameExpanded, nameTitle, selected = false, numMeterChannels, aside, faderLabel, width = 'fluid', fixedWidth, kind, children }: StripShellProps) {
+function StripShell({ label, shortLabel, meterId, level, onFader, live, heard = false, onName, nameExpanded, nameTitle, selected = false, numMeterChannels, aside, faderLabel, width = 'fluid', fixedWidth, kind, faderHeight, children }: StripShellProps) {
   const shown = shortLabel ?? label
   const style = width === 'fluid' ? FLUID_STRIP_STYLE : fixedWidth === undefined ? FIXED_STRIP_STYLE : { width: fixedWidth, flex: 'none' }
   return (
@@ -398,7 +401,11 @@ function StripShell({ label, shortLabel, meterId, level, onFader, live, heard = 
           <span className="min-w-0 truncate">{shown}</span>
         )}
       </div>
-      <div className="flex flex-1 justify-center gap-1 px-1 min-h-[96px]" style={{ containerType: 'inline-size' }}>
+      <div
+        data-fader-area=""
+        className={cn('flex justify-center gap-1 px-1', faderHeight === undefined ? 'flex-1 min-h-[96px]' : 'flex-none')}
+        style={faderHeight === undefined ? FADER_AREA_STYLE : { ...FADER_AREA_STYLE, height: faderHeight }}
+      >
         <NlMeter meterId={meterId} numChannels={numMeterChannels} dim={!live} />
         <NlFader label={faderLabel ?? `${label} fader`} level={level} onChange={onFader} />
         {aside}
@@ -506,9 +513,10 @@ interface ChannelStripProps {
   onToggleFx?: () => void
   detailsOpen: boolean
   onOpenDetails: () => void
+  faderHeight?: number
 }
 
-function NlChannelStrip({ elementId, label, shortLabel, mixerInput, afvElementIds, send, view, listen, numGroups, fxOpen, onToggleFx, detailsOpen, onOpenDetails }: ChannelStripProps) {
+function NlChannelStrip({ elementId, label, shortLabel, mixerInput, afvElementIds, send, view, listen, numGroups, fxOpen, onToggleFx, detailsOpen, onOpenDetails, faderHeight }: ChannelStripProps) {
   const cmd = useChannelStripCommands({ elementId, mixerInput, afvElementIds, send })
   const path = useProgramPath(elementId, mixerInput, numGroups)
   const heard = isHeardInProgram(path)
@@ -545,6 +553,7 @@ function NlChannelStrip({ elementId, label, shortLabel, mixerInput, afvElementId
       onName={view === 'simple' ? onOpenDetails : undefined}
       nameExpanded={detailsOpen}
       selected={detailsOpen || fxOpen}
+      faderHeight={faderHeight}
     >
       {view === 'simple' ? (
         <>
@@ -614,8 +623,9 @@ function LoudnessBar({ momentary, orientation }: { momentary: number | undefined
   const target = lufsToRatio(LUFS_TARGET)
   const title = `Loudness right now: ${formatLoudness(momentary)} LUFS. The white line is the target, ${LUFS_TARGET} LUFS`
   if (orientation === 'vertical') {
+    // Stretched, not h-full: with h-full the 8 px margins pushed it out of a fixed-height fader area (tablet, #384).
     return (
-      <div role="img" aria-label={title} title={title} className="relative w-[6px] h-full my-2 rounded-[1px] bg-[var(--nl-field)] overflow-hidden shrink-0" data-loudness-bar="">
+      <div role="img" aria-label={title} title={title} className="relative w-[6px] self-stretch my-2 rounded-[1px] bg-[var(--nl-field)] overflow-hidden shrink-0" data-loudness-bar="">
         <div className="absolute left-0 right-0 bottom-0 bg-[#dfe3e8]" style={{ height: `${ratio * 100}%`, transition: 'height 80ms linear' }} />
         <div className="absolute left-0 right-0 h-[2px] bg-white" style={{ bottom: `${target * 100}%` }} />
       </div>
@@ -685,8 +695,8 @@ function LoudnessDetails({ send, onClose }: { send: SendFn; onClose: () => void 
   )
 }
 
-function NlMainStrip({ send, view, pinned, fxOpen, onToggleFx, loudnessOn, loudnessOpen, onToggleLoudness }: {
-  send: SendFn; view: AudioView; fxOpen: boolean; onToggleFx: () => void
+function NlMainStrip({ send, view, pinned, fxOpen, onToggleFx, loudnessOn, loudnessOpen, onToggleLoudness, faderHeight }: {
+  send: SendFn; view: AudioView; fxOpen: boolean; onToggleFx: () => void; faderHeight?: number
   /** Stays in place while the row scrolls (not while effects take the width). */
   pinned: boolean
   /** Loudness is on for the production: show the average, the bar and the details. */
@@ -709,6 +719,7 @@ function NlMainStrip({ send, view, pinned, fxOpen, onToggleFx, loudnessOn, loudn
       nameTitle="Effects"
       selected={fxOpen}
       aside={loudnessOn ? <LoudnessBar momentary={momentary} orientation="vertical" /> : undefined}
+      faderHeight={faderHeight}
     >
       {loudnessOn && <div className="flex"><LoudnessButton open={loudnessOpen} onToggle={onToggleLoudness} /></div>}
       {view === 'full' && <div className="flex"><FxButton elementId={MAIN_ELEMENT_ID} label="Main" open={fxOpen} onToggle={onToggleFx} /></div>}
@@ -719,7 +730,7 @@ function NlMainStrip({ send, view, pinned, fxOpen, onToggleFx, loudnessOn, loudn
   )
 }
 
-function NlGroupStrip({ bus, send }: { bus: number; send: SendFn }) {
+function NlGroupStrip({ bus, send, faderHeight }: { bus: number; send: SendFn; faderHeight?: number }) {
   const level = useAudioStore((s) => s.grpMasterLevel[bus] ?? 1.0)
   const muted = useAudioStore((s) => s.grpMasterMuted[bus] ?? false)
   const setLevel = useAudioStore((s) => s.setGrpMasterLevel)
@@ -736,7 +747,7 @@ function NlGroupStrip({ bus, send }: { bus: number; send: SendFn }) {
     send({ type: 'GRP_MASTER_SET', grpBus: bus, volume: level, muted: next })
   }
   return (
-    <StripShell label={`Group ${bus}`} kind="group" meterId={`grp${bus}`} level={level} onFader={onFader} live={!muted}>
+    <StripShell label={`Group ${bus}`} kind="group" meterId={`grp${bus}`} level={level} onFader={onFader} live={!muted} faderHeight={faderHeight}>
       <div className="flex">
         <StripButton fill pressed={!muted} onClick={clickOn} title={muted ? 'Group off: click to turn on' : 'Group on: click to turn off'}>On</StripButton>
       </div>
@@ -744,7 +755,7 @@ function NlGroupStrip({ bus, send }: { bus: number; send: SendFn }) {
   )
 }
 
-function NlMonitorStrip({ send }: { send: SendFn }) {
+function NlMonitorStrip({ send, faderHeight }: { send: SendFn; faderHeight?: number }) {
   const level = useAudioStore((s) => s.monitorLevel)
   const muted = useAudioStore((s) => s.monitorMuted)
   const setLevel = useAudioStore((s) => s.setMonitorLevel)
@@ -763,7 +774,7 @@ function NlMonitorStrip({ send }: { send: SendFn }) {
   const source = useAudioStore((s) => monitorSourceText(monitorSource(s.elements, s.pfl, s.afl)))
   const listening = source !== '= Main'
   return (
-    <StripShell label="MON" kind="bus" meterId="monitor" level={level} onFader={onFader} live={!muted}>
+    <StripShell label="MON" kind="bus" meterId="monitor" level={level} onFader={onFader} live={!muted} faderHeight={faderHeight}>
       <div
         role="status"
         aria-label={`MON plays: ${listening ? source : 'Main'}`}
@@ -782,11 +793,11 @@ function NlMonitorStrip({ send }: { send: SendFn }) {
 // ── AUX ─────────────────────────────────────────────────────────────────────
 
 /** The AUX's own fader and On, and whether its sends are before or after the channel fader. */
-function NlAuxMasterStrip({ auxBus, pre, pinned, send }: { auxBus: number; pre: boolean | undefined; pinned: boolean; send: SendFn }) {
+function NlAuxMasterStrip({ auxBus, pre, pinned, send, faderHeight }: { auxBus: number; pre: boolean | undefined; pinned: boolean; send: SendFn; faderHeight?: number }) {
   const cmd = useAuxMasterCommands({ auxBus, send })
   const name = `AUX ${auxBus}`
   return (
-    <StripShell label={name} kind="bus" meterId={`aux${auxBus}`} width={pinned ? 'pinned' : 'fixed'} level={cmd.level} onFader={cmd.changeFader} live={!cmd.muted}>
+    <StripShell label={name} kind="bus" meterId={`aux${auxBus}`} width={pinned ? 'pinned' : 'fixed'} level={cmd.level} onFader={cmd.changeFader} live={!cmd.muted} faderHeight={faderHeight}>
       <div
         className="h-6 px-1 flex items-center justify-center text-[11px] text-[var(--nl-text-muted)] truncate"
         title="Set in Production options"
@@ -809,7 +820,7 @@ function NlAuxMasterStrip({ auxBus, pre, pinned, send }: { auxBus: number; pre: 
 }
 
 /** A channel's send to one AUX: its level and On. */
-function NlAuxSendStrip({ elementId, label, shortLabel, auxBus, send }: { elementId: string; label: string; shortLabel?: string; auxBus: number; send: SendFn }) {
+function NlAuxSendStrip({ elementId, label, shortLabel, auxBus, send, faderHeight }: { elementId: string; label: string; shortLabel?: string; auxBus: number; send: SendFn; faderHeight?: number }) {
   const cmd = useAuxSendCommands({ elementId, auxBus, send })
   return (
     <StripShell
@@ -821,6 +832,7 @@ function NlAuxSendStrip({ elementId, label, shortLabel, auxBus, send }: { elemen
       onFader={cmd.changeFader}
       faderLabel={`${label} send to AUX ${auxBus}`}
       live={cmd.enabled}
+      faderHeight={faderHeight}
     >
       <div className="flex">
         <StripButton
@@ -1209,11 +1221,16 @@ export interface NlAudioPanelProps {
   onHide: () => void
   /** Pops the audio mixer out to its own window. */
   onPopOut?: () => void
+  /**
+   * Fixed height of every strip's meter and fader in px, as Classic's `faderHeight`
+   * (tablet: 160, #384). Unset: they fill the panel's height.
+   */
+  faderHeight?: number
 }
 
 const MAIN_TAB = 'main'
 
-export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, loudnessOn = false, audioLayout = false, onHide, onPopOut }: NlAudioPanelProps) {
+export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, loudnessOn = false, audioLayout = false, onHide, onPopOut, faderHeight }: NlAudioPanelProps) {
   const elements = useAudioStore((s) => s.elements)
   const tabsId = useId()
   const auxBuses = Array.from({ length: Math.max(0, numAuxBuses) }, (_, i) => i + 1)
@@ -1345,7 +1362,7 @@ export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, 
           <div ref={stripsRef} data-audio-strips="" className="flex flex-1 min-w-0 min-h-0 overflow-x-auto overflow-y-hidden rounded-[var(--nl-radius-control)]">
             {auxBus !== null ? (
               <>
-                <NlAuxMasterStrip auxBus={auxBus} pre={auxBusPre?.[auxBus]} pinned={pinned} send={send} />
+                <NlAuxMasterStrip auxBus={auxBus} pre={auxBusPre?.[auxBus]} pinned={pinned} send={send} faderHeight={faderHeight} />
                 {inputGroups.map((group) => {
                   const strips = group.strips.map((el) => (
                     <NlAuxSendStrip
@@ -1355,6 +1372,7 @@ export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, 
                       shortLabel={group.multiTrack ? stripTrackLabel(el) : undefined}
                       auxBus={auxBus}
                       send={send}
+                      faderHeight={faderHeight}
                     />
                   ))
                   return group.multiTrack ? <TrackGroup key={group.key} name={group.sourceName} count={group.strips.length}>{strips}</TrackGroup> : strips
@@ -1372,9 +1390,10 @@ export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, 
                 loudnessOn={loudnessOn}
                 loudnessOpen={loudnessOpen}
                 onToggleLoudness={() => setLoudnessOpen((o) => !o)}
+                faderHeight={faderHeight}
               />
             )}
-            {hidden.mon ? <MonFold onShow={() => showPart('mon')} /> : <NlMonitorStrip send={send} />}
+            {hidden.mon ? <MonFold onShow={() => showPart('mon')} /> : <NlMonitorStrip send={send} faderHeight={faderHeight} />}
             {hidden.channels && inputGroups.length > 0 ? <ChannelsFold numGroups={groupBuses.length} onShow={() => showPart('channels')} /> : inputGroups.map((group) => {
               const strips = group.strips.map((el) => (
                 <NlChannelStrip
@@ -1392,6 +1411,7 @@ export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, 
                   onToggleFx={isChannelElement(el.elementId) ? () => toggleProcessing(el.elementId, el.label) : undefined}
                   detailsOpen={showDetails && details?.elementId === el.elementId}
                   onOpenDetails={() => openDetails(el.elementId, el.label)}
+                  faderHeight={faderHeight}
                 />
               ))
               // All tracks of one source stay together under its name.
@@ -1399,7 +1419,7 @@ export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, 
             })}
             {hidden.groups && groupBuses.length > 0
               ? <GroupsFold numGroups={groupBuses.length} onShow={() => showPart('groups')} />
-              : groupBuses.map((bus) => <NlGroupStrip key={bus} bus={bus} send={send} />)}
+              : groupBuses.map((bus) => <NlGroupStrip key={bus} bus={bus} send={send} faderHeight={faderHeight} />)}
               </>
             )}
           </div>

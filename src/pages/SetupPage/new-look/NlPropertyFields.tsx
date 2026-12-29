@@ -1,4 +1,6 @@
+import { useId } from 'react'
 import { NlButton, NlSelectField, NlTextField } from '@/components/new-look'
+import { PROP_TOOLTIPS } from '@/lib/production-property-help'
 import type { TemplateProperty } from '@/lib/production-schema'
 import { NEW_LOOK_PROPERTY_HINTS, NEW_LOOK_PROPERTY_LABELS, type PropertyGroup } from './productionOptionsSections'
 
@@ -9,6 +11,8 @@ import { NEW_LOOK_PROPERTY_HINTS, NEW_LOOK_PROPERTY_LABELS, type PropertyGroup }
  * `onChange` (a running production) the values are shown read-only.
  * `warnings` are shown under the value they are about (for example Multiviewer
  * tiles that the running Strom could not apply, OL-116e #331).
+ * Each value shows the same help text as Classic's "i" tooltip, as an inline
+ * hint (#383).
  */
 
 type Value = string | number | boolean
@@ -46,6 +50,11 @@ function labelOf(property: TemplateProperty) {
   return NEW_LOOK_PROPERTY_LABELS[property.id] ?? property.label
 }
 
+/** A new-look hint wins over Classic's tooltip text for the same setting. */
+function hintOf(property: TemplateProperty): string | undefined {
+  return NEW_LOOK_PROPERTY_HINTS[property.id] ?? PROP_TOOLTIPS[property.id]
+}
+
 function displayValue(property: TemplateProperty, value: Value) {
   if (property.type === 'boolean') return value ? 'On' : 'Off'
   if (property.type === 'select') return property.options?.find((o) => o.value === String(value))?.label ?? String(value)
@@ -64,7 +73,8 @@ function Warnings({ messages }: { messages?: readonly string[] }) {
 function PropertyField({ property, values, onChange, warnings }: { property: TemplateProperty; values: Record<string, Value>; onChange?: (id: string, value: Value) => void; warnings?: readonly string[] }) {
   const value = values[property.id] ?? property.default
   const label = labelOf(property)
-  const hint = NEW_LOOK_PROPERTY_HINTS[property.id]
+  const hint = hintOf(property)
+  const hintId = `${useId()}-hint`
   const auxSends = property.id === 'num_aux_buses' ? <AuxSends count={Number(value)} values={values} onChange={onChange} /> : null
 
   if (!onChange) {
@@ -81,15 +91,19 @@ function PropertyField({ property, values, onChange, warnings }: { property: Tem
 
   if (property.type === 'boolean') {
     return (
-      <label className="flex items-center gap-2 cursor-pointer select-none self-end h-8">
-        <input
-          type="checkbox"
-          checked={Boolean(value)}
-          onChange={(e) => onChange(property.id, e.target.checked)}
-          className="accent-[var(--nl-accent)]"
-        />
-        <span className="text-xs">{label}</span>
-      </label>
+      <div className="flex flex-col gap-1 self-end">
+        <label className="flex items-center gap-2 cursor-pointer select-none h-8">
+          <input
+            type="checkbox"
+            checked={Boolean(value)}
+            onChange={(e) => onChange(property.id, e.target.checked)}
+            aria-describedby={hint !== undefined ? hintId : undefined}
+            className="accent-[var(--nl-accent)]"
+          />
+          <span className="text-xs">{label}</span>
+        </label>
+        {hint !== undefined && <p id={hintId} className="m-0 text-[11px] text-[var(--nl-text-muted)]">{hint}</p>}
+      </div>
     )
   }
 
@@ -112,6 +126,7 @@ function PropertyField({ property, values, onChange, warnings }: { property: Tem
   return (
     <NlTextField
       label={label}
+      hint={hint}
       type="number"
       value={value as number}
       min={property.min}
