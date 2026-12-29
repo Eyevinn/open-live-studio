@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   METER_BAR_GAP_PX,
+  METER_BAR_MAX_PX,
   METER_BAR_MIN_PX,
   METER_DB_MIN,
   meterBars,
@@ -8,7 +9,8 @@ import {
   meterZone,
   peakValue,
 } from './audio-meter'
-import { STRIP_MIN_WIDTH } from './audio-strip-layout'
+import { FADER_WIDTH_PX } from './audio-fader'
+import { MAIN_LOUDNESS_WIDTH, STRIP_MAX_WIDTH, STRIP_MIN_WIDTH } from './audio-strip-layout'
 
 describe('audio meter (OL-126b, #377)', () => {
   it('uses Classic\'s scale: -60 dB at the bottom, 0 dB at the top, zones at 70 % and 90 %', () => {
@@ -52,13 +54,29 @@ describe('audio meter (OL-126b, #377)', () => {
     for (const peak of [undefined, [], [-Infinity], [-70], [Number.NaN]]) expect(peakValue(peak)).toEqual({ text: '−∞', zone: null })
   })
 
-  it('fits Main at the minimum strip width: meter, fader and loudness bar side by side', () => {
-    // Strip inner width: less its 1 px right border and 4 px padding each side.
-    const inner = STRIP_MIN_WIDTH - 1 - 2 * 4
-    const meter = 2 * METER_BAR_MIN_PX + METER_BAR_GAP_PX
-    const FADER_PX = 38 // NlFader, w-[38px]
+  describe('fits beside the fader (OL-126c, #378: fader cap, wider Main with loudness)', () => {
+    // Strip inner width: less its 1 px right border and the meter row's 4 px padding each side.
+    const inner = (width: number) => width - 1 - 2 * 4
+    // As NlMeter's METER_BAR_WIDTH: METER_BAR_MIN_PX at the minimum strip width, growing linearly to
+    // METER_BAR_MAX_PX at the maximum.
+    const barPx = (width: number) => Math.min(METER_BAR_MAX_PX, Math.max(METER_BAR_MIN_PX,
+      METER_BAR_MIN_PX + (inner(width) - inner(STRIP_MIN_WIDTH)) * (METER_BAR_MAX_PX - METER_BAR_MIN_PX) / (STRIP_MAX_WIDTH - STRIP_MIN_WIDTH)))
+    const meterPx = (width: number) => 2 * barPx(width) + METER_BAR_GAP_PX
     const LOUDNESS_PX = 6 // LoudnessBar (vertical), w-[6px]
     const GAP_PX = 4 // gap-1 between meter, fader and loudness bar
-    expect(meter + GAP_PX + FADER_PX + GAP_PX + LOUDNESS_PX).toBeLessThanOrEqual(inner)
+
+    it('a strip at the minimum width: meter and fader side by side', () => {
+      expect(barPx(STRIP_MIN_WIDTH)).toBe(METER_BAR_MIN_PX)
+      expect(meterPx(STRIP_MIN_WIDTH) + GAP_PX + FADER_WIDTH_PX).toBeLessThanOrEqual(inner(STRIP_MIN_WIDTH))
+    })
+
+    it('Main with loudness on: meter (grown at its width), fader and loudness bar side by side', () => {
+      expect(barPx(MAIN_LOUDNESS_WIDTH)).toBeGreaterThan(METER_BAR_MIN_PX)
+      expect(meterPx(MAIN_LOUDNESS_WIDTH) + GAP_PX + FADER_WIDTH_PX + GAP_PX + LOUDNESS_PX).toBeLessThanOrEqual(inner(MAIN_LOUDNESS_WIDTH))
+    })
+
+    it('Main with loudness would not fit at the minimum width (why Main is wider)', () => {
+      expect(meterPx(STRIP_MIN_WIDTH) + GAP_PX + FADER_WIDTH_PX + GAP_PX + LOUDNESS_PX).toBeGreaterThan(inner(STRIP_MIN_WIDTH))
+    })
   })
 })
