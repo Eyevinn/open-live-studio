@@ -43,6 +43,18 @@ export type ActivationWarning =
       sourceId: string
       message: string
     }
+  /**
+   * Multiviewer tiles were set to Large but this Strom cannot build that
+   * layout, so the standard one is used (OL-121, open-live
+   * `docs/specs/multiviewer-tile-layout.md` §2.4). The production still runs.
+   */
+  | {
+      type: 'multiview-layout-not-applied'
+      requestedLayout: 'large'
+      appliedLayout: 'standard'
+      reason: 'strom-capability-missing'
+      message: string
+    }
 
 /**
  * Map each mixer input of an active production to the `input-recording-*`
@@ -98,4 +110,18 @@ export function audioStreamWarningsByInput(
     else byInput.set(w.mixerInput, [w.message])
   }
   return byInput
+}
+
+/**
+ * The `multiview-layout-not-applied` messages of an active production (OL-121
+ * §2.4): Large was chosen, but the running Strom shows standard tiles. Same
+ * rules as the other helpers: active productions only, malformed items skipped.
+ */
+export function multiviewLayoutWarnings(
+  production: { status: string; activationWarnings?: readonly ActivationWarning[] } | undefined,
+): string[] {
+  if (production?.status !== 'active') return []
+  return (production.activationWarnings ?? [])
+    .filter((w) => w?.type === 'multiview-layout-not-applied' && typeof w.message === 'string')
+    .map((w) => w.message)
 }

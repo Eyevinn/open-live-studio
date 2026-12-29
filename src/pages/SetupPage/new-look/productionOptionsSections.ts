@@ -1,7 +1,9 @@
 /**
  * Sections of the new-look Production options page (OL-116a, #327; design
  * OL-116 #319). Every configuration value Classic shows (PRODUCTION_PROPERTIES)
- * belongs to exactly one section, so nothing in Classic is left out.
+ * belongs to exactly one section, so nothing in Classic is left out. Multiviewer
+ * tiles (`multiview_layout`, OL-116e #331) is new-look only: Classic has no
+ * control for it, but keeps the saved value.
  */
 
 export type OptionsSectionId =
@@ -36,7 +38,7 @@ export interface PropertyGroup {
 export const SECTION_PROPERTIES: Partial<Record<OptionsSectionId, readonly PropertyGroup[]>> = {
   picture: [
     { heading: 'Program', ids: ['pgm_resolution', 'pgm_framerate', 'bitrate'] },
-    { heading: 'Multiviewer', ids: ['multiview_resolution', 'multiview_framerate', 'multiview_bitrate', 'swap_pvw_pgm'] },
+    { heading: 'Multiviewer', ids: ['multiview_resolution', 'multiview_framerate', 'multiview_bitrate', 'multiview_layout', 'swap_pvw_pgm'] },
   ],
   audio: [{ ids: ['num_aux_buses', 'num_groups', 'ebu_main'] }],
   pip: [{ ids: ['num_pips'] }],
@@ -51,6 +53,7 @@ export const NEW_LOOK_PROPERTY_LABELS: Record<string, string> = {
   multiview_resolution: 'Resolution',
   multiview_framerate: 'Frame rate',
   multiview_bitrate: 'Bitrate (kbps)',
+  multiview_layout: 'Tiles',
   swap_pvw_pgm: 'Swap preview and program',
   num_aux_buses: 'AUX buses',
   num_groups: 'Groups',
@@ -58,4 +61,11 @@ export const NEW_LOOK_PROPERTY_LABELS: Record<string, string> = {
   num_pips: 'PiP slots',
   mix_latency: 'Mix latency (ms)',
   clock: 'Flow clock',
+}
+
+/** Help text under a value in the new look. */
+export const NEW_LOOK_PROPERTY_HINTS: Record<string, string> = {
+  // OL-116e (#331): Strom builds the layout when the production starts, so a
+  // change applies from the next activation (open-live multiviewer-tile-layout spec §2.2).
+  multiview_layout: 'Large makes the source tiles fill the space below preview and program. Applies from the next activation.',
 }
