@@ -73,8 +73,14 @@ export function TimerBar() {
   const popoverRef  = useRef<HTMLDivElement>(null)
   const inputRef    = useRef<HTMLInputElement>(null)
 
-  // Server time sync (once on mount)
-  useEffect(() => { void fetchServerOffset().then(setServerOffset) }, [])
+  // Server time sync (once on mount). The `live` flag drops a late answer after unmount: a state set from a promise
+  // that settles after the component (or a test's jsdom environment) is gone is at best wasted, and under vitest it
+  // throws `ReferenceError: window is not defined` as an unhandled error once the environment is torn down.
+  useEffect(() => {
+    let live = true
+    void fetchServerOffset().then((offset) => { if (live) setServerOffset(offset) })
+    return () => { live = false }
+  }, [])
 
   // Tick every second
   useEffect(() => {

@@ -61,6 +61,9 @@ beforeEach(() => {
   localStorage.clear()
   send.mockClear()
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: /min-width/.test(query), media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+  // No real network: TimerBar's server-time ping (and anything else that reaches fetch) answers at once, so no request
+  // is still pending when the file's jsdom environment is torn down (the CI "window is not defined" errors).
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(null, { status: 204 }))))
   const noop = () => Promise.resolve()
   useProductionsStore.setState({ fetchAll: noop, refreshOne: noop } as never)
   useSourcesStore.setState({ fetchAll: noop })

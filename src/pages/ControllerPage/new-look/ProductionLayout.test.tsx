@@ -40,6 +40,8 @@ beforeEach(() => {
   viewportWidth = 1920
   px = { videoRow: 600, bottomRow: 400, multiviewer: 900, pgm: 900, controller: 900, audio: 900 }
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: matches(query), media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+  // No real network (TimerBar's server-time ping), so nothing is still pending when the jsdom environment is torn down.
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(null, { status: 204 }))))
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     const size = px[this.dataset.area as AreaKey] ?? 0
     return { x: 0, y: 0, top: 0, left: 0, bottom: size, right: size, width: size, height: size, toJSON: () => ({}) }
