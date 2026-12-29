@@ -10,6 +10,7 @@ import { audioApi, type GuestState, type ReturnMode } from '@/lib/api'
 import { parseGuestHealth, guestHealthProblem } from '@/lib/guest-health'
 import { guestSlotNumber } from '@/lib/guest-slots'
 import { parseRecordingStateFrame } from '@/lib/input-recording'
+import { parseMultiviewGrid } from '@/lib/controller-grid'
 import { parseOutputErrors, parseProductionDeactivated, parseProductionStatus } from '@/lib/production-ended'
 import { removeOutputErrorNotices, syncOutputErrorNotices } from '@/lib/output-errors'
 import { getApiToken, wsAuthProtocols } from '@/lib/sat'
@@ -587,6 +588,13 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
               if (frame) useProductionStore.getState().applyRecordingState(frame)
               break
             }
+            case 'MULTIVIEW_GRID':
+              // The multiviewer's tile grid (OL-121, open-live
+              // docs/controller-websocket.md): sent on activation and on
+              // connect, `grid: null` on every stop path. An unusable grid is
+              // treated as none, so the controller places its buttons itself.
+              useProductionStore.getState().applyMultiviewGrid(parseMultiviewGrid(msg['grid']))
+              break
             case 'PRODUCTION_DEACTIVATED': {
               // Attribute the deactivation correctly: an idle auto-timeout must
               // NOT be reported as "deactivated by another user" (#130), and a
@@ -599,6 +607,8 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
                   : undefined)
               }
               a.resetSourceOffsets()
+              // No grid once stopped, even if the `grid: null` frame was missed.
+              useProductionStore.getState().applyMultiviewGrid(null)
               // Strom sends no recovery for a torn-down flow.
               removeGuestHealthToasts()
               removeOutputErrorNotices()

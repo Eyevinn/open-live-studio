@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent
 import { NlButton, NlPanel, NlStatus } from '@/components/new-look'
 import { cn } from '@/lib/cn'
 import { pipShowsBlackBehind } from '@/lib/pip'
-import { placeSourceButtons, type ButtonGrid } from '@/lib/controller-grid'
+import { layoutControllerButtons } from '@/lib/controller-grid'
 import { formatChord, previewSelectActionId, type ActionId, type BusSlot, type Keymap } from '@/lib/keymap'
 import { MutedMicIcon } from '@/components/ui/MutedMicIcon'
 import { GuestDroppedBadge } from '@/components/ui/GuestDroppedBadge'
@@ -13,6 +13,7 @@ import { useGraphicsStore } from '@/store/graphics.store'
 import { useGuestsStore } from '@/store/guests.store'
 import { AudioStreamWarningBadge, GuestHealthStrip, NoBgBadge } from '../TransitionPanel'
 import { useMixerInputs } from '../useMixerInputs'
+import { useMultiviewGrid } from '../useMultiviewGrid'
 import {
   CUSTOM_DURATION_MAX_MS,
   CUSTOM_DURATION_MIN_MS,
@@ -35,7 +36,9 @@ import { HideButton } from './panel-parts'
  * a click in the optional PGM row, cuts straight to air with the same command
  * as Shift and the source's number. Fade to black is a half-second hold. The
  * same store and the same commands as Classic, so Companion and other clients
- * show here as they do there.
+ * show here as they do there. The buttons, and the PGM row, take the
+ * multiviewer's rows, columns and tile order when the production reports them
+ * (OL-109b, #335).
  */
 
 /** A source button: a mixer input, or a PiP. Numbered sources first, then PiPs, as the number keys. */
@@ -73,15 +76,13 @@ interface NlControllerPanelProps {
   onOpenHelp: () => void
   onPopOut?: () => void
   onHide: () => void
-  /** Rows and columns reported for the multiviewer (OL-121, wired in by OL-109b). */
-  reportedGrid?: ButtonGrid | null
   mutedMixerInputs?: Set<string>
   droppedMixerInputs?: Set<string>
   droppedPipIdxs?: Set<number>
 }
 
 export function NlControllerPanel(props: NlControllerPanelProps) {
-  const { settings, keymap, onSelect, onCutToAir, onTake, onTransition, ftb, black, onDskToggle, reportedGrid, mutedMixerInputs, droppedMixerInputs, droppedPipIdxs } = props
+  const { settings, keymap, onSelect, onCutToAir, onTake, onTransition, ftb, black, onDskToggle, mutedMixerInputs, droppedMixerInputs, droppedPipIdxs } = props
   const pgmInput = useProductionStore((s) => s.pgmInput)
   const pvwInput = useProductionStore((s) => s.pvwInput)
   const pgmPip = useProductionStore((s) => s.pgmPip)
@@ -90,6 +91,7 @@ export function NlControllerPanel(props: NlControllerPanelProps) {
   const guestHealth = useGuestsStore((s) => s.health)
   const { slots, recordedInputs, tileWarning } = useMixerInputs()
   const shiftHeld = useShiftHeld()
+  const multiviewGrid = useMultiviewGrid()
 
   const buttons: SourceButtonModel[] = [
     ...slots.map((slot, i): SourceButtonModel => {
@@ -141,8 +143,11 @@ export function NlControllerPanel(props: NlControllerPanelProps) {
     }),
   ]
 
-  // One placement for both rows, so a source sits in the same place in each.
-  const grid = placeSourceButtons(buttons.length, reportedGrid)
+  // One placement for both rows, so a source sits in the same place in each:
+  // the multiviewer's rows, columns and tile order when the production reports
+  // them (OL-109b, #335), otherwise OL-109a's own placement.
+  const grid = layoutControllerButtons(buttons.map((b) => b.target), multiviewGrid)
+  const cells = grid.cells.map((i) => (i === null ? null : buttons[i] ?? null))
   const gridStyle: CSSProperties = { gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${grid.rows}, minmax(0, 1fr))` }
 
   return (
@@ -168,9 +173,10 @@ export function NlControllerPanel(props: NlControllerPanelProps) {
             {settings.showPgmRow && (
               <div className="flex flex-col gap-1 shrink-0">
                 <RowLabel id="nl-pgm-row-label">PGM: a click cuts to air</RowLabel>
-                <div role="group" aria-labelledby="nl-pgm-row-label" data-testid="nl-pgm-row" className="grid gap-1.5" style={gridStyle}>
-                  {buttons.map((b) => (
-                    <PgmButton key={b.id} model={b} onCut={() => onCutToAir(b.target)} />
+                <div role="group" aria-labelledby="nl-pgm-row-label" data-testid="nl-pgm-row" data-rows={grid.rows} data-cols={grid.cols} className="grid gap-1.5" style={gridStyle}>
+                  {cells.map((b, cell) => (b === null
+                    ? <EmptyCell key={`empty-${cell}`} />
+                    : <PgmButton key={b.id} model={b} onCut={() => onCutToAir(b.target)} />
                   ))}
                 </div>
               </div>
@@ -184,16 +190,20 @@ export function NlControllerPanel(props: NlControllerPanelProps) {
                 data-testid="nl-source-buttons"
                 data-rows={grid.rows}
                 data-cols={grid.cols}
+                data-placement={grid.fromMultiview ? 'multiview' : 'own'}
                 className="grid gap-1.5 flex-1"
                 style={gridStyle}
               >
-                {buttons.map((b) => (
-                  <SourceButton
-                    key={b.id}
-                    model={b}
-                    cutTarget={shiftHeld && !b.onAir}
-                    onClick={(e) => (e.shiftKey ? onCutToAir(b.target) : onSelect(b.target))}
-                  />
+                {cells.map((b, cell) => (b === null
+                  ? <EmptyCell key={`empty-${cell}`} />
+                  : (
+                    <SourceButton
+                      key={b.id}
+                      model={b}
+                      cutTarget={shiftHeld && !b.onAir}
+                      onClick={(e) => (e.shiftKey ? onCutToAir(b.target) : onSelect(b.target))}
+                    />
+                  )
                 ))}
               </div>
             </div>
@@ -228,6 +238,11 @@ const hintKey = (key: string | undefined) => (key ? ` · ${key}` : '')
 
 function RowLabel({ id, children }: { id: string; children: string }) {
   return <span id={id} className="text-[11px] font-medium text-[var(--nl-text-muted)]">{children}</span>
+}
+
+/** A multiviewer tile with no button (an input with no source): keeps the cell empty. */
+function EmptyCell() {
+  return <span aria-hidden="true" data-empty-cell="" />
 }
 
 function stateText(onAir: boolean, next: boolean): string | undefined {
