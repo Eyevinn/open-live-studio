@@ -27,6 +27,7 @@ vi.mock('@/lib/api', () => ({
 import { productionsApi } from '@/lib/api'
 import { useProductionsStore, type Production } from './productions.store'
 import { audioStreamWarningsByInput, type ActivationWarning } from '@/lib/activation-warnings'
+import type { MultiviewGrid } from '@/lib/controller-grid'
 
 function makeProduction(overrides: Partial<Production> = {}): Production {
   return {
@@ -433,5 +434,34 @@ describe('feeds.sources pruning on source changes (open-live withSourcesPruned)'
     await useProductionsStore.getState().setOutputFeeds('p1', 'rec', { program: false })
     expect(api.setOutputFeeds).toHaveBeenCalledWith('p1', 'rec', { program: false })
     expect(useProductionsStore.getState().productions[0]!.outputAssignments[0]!.feeds).toEqual({ program: false })
+  })
+})
+
+describe('useProductionsStore multiviewGrid (OL-121, studio#335)', () => {
+  const grid: MultiviewGrid = {
+    layout: 'large', rows: 1, cols: 3, inputs: 3, pips: 0, order: 'inputs-then-pips',
+    tiles: [0, 1, 2].map((i) => ({ kind: 'input' as const, mixerInput: `video_in_${i}` })),
+  }
+  const prod = () => useProductionsStore.getState().productions.find((p) => p.id === 'p1')
+
+  it('carries the grid from REST, refreshes it, and clears it when the production stops', async () => {
+    vi.mocked(productionsApi.list).mockResolvedValue([makeApiProduction({ multiviewGrid: grid })])
+    await useProductionsStore.getState().fetchAll()
+    expect(prod()?.multiviewGrid).toEqual(grid)
+
+    vi.mocked(productionsApi.get).mockResolvedValue(makeApiProduction({ multiviewGrid: null }))
+    await useProductionsStore.getState().refreshOne('p1')
+    expect(prod()?.multiviewGrid).toBeNull()
+
+    vi.mocked(productionsApi.get).mockResolvedValue(makeApiProduction({ multiviewGrid: grid }))
+    await useProductionsStore.getState().refreshOne('p1')
+    useProductionsStore.getState().markInactive('p1')
+    expect(prod()?.multiviewGrid).toBeUndefined()
+  })
+
+  it('takes the grid from the activate response', async () => {
+    vi.mocked(productionsApi.activate).mockResolvedValue(makeApiProduction({ multiviewGrid: grid }))
+    await useProductionsStore.getState().updateStatus('p1', 'active')
+    expect(prod()?.multiviewGrid).toEqual(grid)
   })
 })

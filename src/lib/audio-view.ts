@@ -39,3 +39,25 @@ export function saveAudioViewPrefs(storage: Pick<Storage, 'setItem'> | undefined
     // best-effort: quota or privacy mode — the choice just is not remembered
   }
 }
+
+/**
+ * Effects view (OL-112, #315): whether the curve is shown. Shown at first; the
+ * operator's Hide/Show choice is remembered in this browser.
+ */
+export const FX_CURVE_STORAGE_KEY = 'ol-nl-audio-fx-curve'
+
+export function loadFxCurveShown(storage: Pick<Storage, 'getItem'> | undefined): boolean {
+  try {
+    return storage?.getItem(FX_CURVE_STORAGE_KEY) !== 'hidden'
+  } catch {
+    return true
+  }
+}
+
+export function saveFxCurveShown(storage: Pick<Storage, 'setItem'> | undefined, shown: boolean): void {
+  try {
+    storage?.setItem(FX_CURVE_STORAGE_KEY, shown ? 'shown' : 'hidden')
+  } catch {
+    // best-effort, as saveAudioViewPrefs
+  }
+}

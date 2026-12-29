@@ -1253,25 +1253,28 @@ export function ControllerPage() {
     />
   )
   const numGroups = activeProduction?.values?.num_groups !== undefined ? parseInt(String(activeProduction.values.num_groups), 10) : 2
+  const numAuxBuses = activeProduction?.values?.num_aux_buses !== undefined ? parseInt(String(activeProduction.values.num_aux_buses), 10) : 2
+  const auxBusPre = activeProduction?.values ? Object.fromEntries(
+    Array.from({ length: numAuxBuses }, (_, i) => i + 1)
+      .map((bus) => [bus, activeProduction.values![`aux${bus}_pre`] !== false])
+  ) : undefined
+  const loudnessOn = activeProduction?.values?.ebu_main === true
   const openAudioPane = activeProductionId ? () => { window.open(`/pane/audio?production=${activeProductionId}`, '_blank', 'noopener') } : undefined
-  // New-look audio (OL-111a, #337): same store and commands as Classic's AudioPanel.
+  // New-look audio (OL-111a, #337; OL-111b, #338): same store and commands as Classic's AudioPanel.
   const audioContent = (
     <ByLook
-      newLook={<NlAudioPanel send={send} numGroups={numGroups} onHide={() => togglePanel('audio')} onOpenFadeTimes={() => setAudioOptionsOpen(true)} onPopOut={openAudioPane} />}
+      newLook={<NlAudioPanel send={send} numGroups={numGroups} numAuxBuses={numAuxBuses} auxBusPre={auxBusPre} loudnessOn={loudnessOn} onHide={() => togglePanel('audio')} onPopOut={openAudioPane} />}
       classic={<>
       <SectionLabel icon={<AudioIcon />} tooltip="Audio mixer. Drag faders or click the level to adjust channel volume. Toggle On/Off to mute a channel. Use AUX sends to route audio to commentary or recording feeds. Group channels together to control them as one. Adjust the monitor level with the master fader. Press the gear icon to set AFV ramp times." onPopOut={activeProductionId ? () => { window.open(`/pane/audio?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('audio')} actions={
         <button type="button" onClick={() => setAudioOptionsOpen(true)} title="Audio options" className="cursor-pointer hover:text-[--color-text-primary] transition-colors"><GearIcon /></button>
       }>Audio</SectionLabel>
       <AudioPanel
         send={send}
-        numAuxBuses={activeProduction?.values?.num_aux_buses !== undefined ? parseInt(String(activeProduction.values.num_aux_buses), 10) : 2}
-        numGroups={activeProduction?.values?.num_groups !== undefined ? parseInt(String(activeProduction.values.num_groups), 10) : 2}
-        showEbuMain={activeProduction?.values?.ebu_main === true}
+        numAuxBuses={numAuxBuses}
+        numGroups={numGroups}
+        showEbuMain={loudnessOn}
         faderHeight={isTablet ? 160 : undefined}
-        auxBusPre={activeProduction?.values ? Object.fromEntries(
-          Array.from({ length: activeProduction.values.num_aux_buses !== undefined ? parseInt(String(activeProduction.values.num_aux_buses), 10) : 2 }, (_, i) => i + 1)
-            .map((bus) => [bus, activeProduction.values![`aux${bus}_pre`] !== false])
-        ) : undefined}
+        auxBusPre={auxBusPre}
       />
     </>}
     />
