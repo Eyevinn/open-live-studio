@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { NlButton, NlPanel, NlStatus, NlSurface } from '@/components/new-look'
-import { Modal } from '@/components/ui/Modal'
+import { NlButton, NlDialog, NlPanel, NlStatus, NlSurface } from '@/components/new-look'
 import { cn } from '@/lib/cn'
 import type { ApiOutput } from '@/lib/api'
 import { formatRunningFor, outputHealth, pickPlayingCard, type PictureState } from '@/lib/control-room'
@@ -538,26 +537,22 @@ function ActivateConfirm({ production, items, onCancel, onOpenOptions, onStart }
   onStart: () => void
 }) {
   const checks = items.filter((i) => i.level === 'check')
+  // NlDialog (OL-124c, #370), not the Classic Modal frame; Cancel has focus.
   return (
-    <Modal
-      open
+    <NlDialog
       title={`Start ${production.name}?`}
-      onClose={onCancel}
+      onCancel={onCancel}
       className="max-w-md"
-      footer={
-        <div className="flex justify-end gap-2">
-          <NlButton onClick={onCancel}>Cancel</NlButton>
-          <NlButton onClick={() => onOpenOptions(checks[0]?.target)}>Open options</NlButton>
-          <NlButton variant="primary" onClick={onStart}>Start anyway</NlButton>
-        </div>
-      }
+      actions={<>
+        <NlButton autoFocus onClick={onCancel}>Cancel</NlButton>
+        <NlButton onClick={() => onOpenOptions(checks[0]?.target)}>Open options</NlButton>
+        <NlButton variant="primary" onClick={onStart}>Start anyway</NlButton>
+      </>}
     >
-      <div className="flex flex-col gap-2 text-sm">
-        <p className="m-0">{readyVerdict(items).text}:</p>
-        <ul className="m-0 pl-5">
-          {checks.map((i) => <li key={i.key}>{i.message}</li>)}
-        </ul>
-      </div>
-    </Modal>
+      <p className="m-0 text-[var(--nl-text)]">{readyVerdict(items).text}:</p>
+      <ul className="m-0 pl-5 text-[var(--nl-text)]">
+        {checks.map((i) => <li key={i.key}>{i.message}</li>)}
+      </ul>
+    </NlDialog>
   )
 }

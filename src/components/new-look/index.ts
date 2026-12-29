@@ -1,4 +1,5 @@
 export { NlButton, type NlButtonVariant } from './NlButton'
+export { NlDialog } from './NlDialog'
 export { NlPanel } from './NlPanel'
 export { NlTextField, NlSelectField } from './NlField'
 export { NlStatus, type NlState } from './NlStatus'
