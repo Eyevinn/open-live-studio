@@ -583,6 +583,10 @@ describe('Classic', () => {
   })
 
   it('does not change with a reported multiviewer grid', () => {
+    // Both renders include TimerBar's wall clock (to the second); pin Date so the two snapshots
+    // cannot straddle a second boundary. Only Date is faked: timers and promises stay real.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-01-01T12:00:00Z'))
     setup(3)
     const before = renderPage('classic').container.innerHTML
     cleanup()
