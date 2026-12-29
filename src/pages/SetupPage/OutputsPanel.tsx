@@ -1,7 +1,7 @@
 import { useState, useEffect, type ReactNode } from 'react'
 import { useEditFromLink } from '@/hooks/useEditFromLink'
 import { useOutputsStore, type OutputType, type Output } from '@/store/outputs.store'
-import { useProductionsStore } from '@/store/productions.store'
+import { useProductionsStore, type Production } from '@/store/productions.store'
 import { refreshServerInfo, useServerInfo } from '@/hooks/useServerInfo'
 import type { OutputStatus, RtmpDestinationInput, RtmpPlatform, SrtConnect } from '@/lib/api'
 import { DEFAULT_RELAY, bareQueryKeyError, buildListenerAddress, buildRelayAddress, chosenRelay, dialInAddress, dialInUnknownReason, isCallerAddress, listenerEditAddress, listenerPort, maskedPassphraseError, offeredDirection, passphraseError, passphraseOf, relayAddressPatch, relayNameOf, rendezvousError, srtConnectWarningText, srtDirection, srtRowLabel, srtSaveErrorMessage, stripPassphrase, type SrtDirection } from '@/lib/srt'
@@ -40,7 +40,7 @@ import { TamsOutputFields, tamsStorageReady, useTamsStorageConnections } from '.
 
 const CREATABLE_OUTPUT_TYPES: OutputType[] = ['mpegtssrt', 'efpsrt', 'rtmp', 'recording', 'tams']
 
-const OUTPUT_TYPE_LABELS: Record<OutputType, string> = {
+export const OUTPUT_TYPE_LABELS: Record<OutputType, string> = {
   mpegtssrt: 'MPEG-TS/SRT',
   efpsrt: 'EFP/SRT',
   whep: 'WHEP',
@@ -53,12 +53,12 @@ const OUTPUT_TYPE_LABELS: Record<OutputType, string> = {
  * A TAMS output may be edited while a production using it is live: its
  * settings are read at activation (OL-82 §3.2). Every other type is locked.
  */
-function editLockedWhileLive(o: Pick<Output, 'outputType'>): boolean {
+export function editLockedWhileLive(o: Pick<Output, 'outputType'>): boolean {
   return o.outputType !== 'tams'
 }
 
-const LISTENER_LABEL = 'Listener'
-const CALLER_LABEL = 'Caller'
+export const LISTENER_LABEL = 'Listener'
+export const CALLER_LABEL = 'Caller'
 
 /**
  * Render the derived output health (open-live #255) as a badge. `degraded`
@@ -142,7 +142,7 @@ interface RecordingStorageFieldProps {
  * shows "No storage available" and a link to the Storage tab; the dialog then
  * disables Save (see `recordingStorageReady`).
  */
-function RecordingStorageField({ value, onChange, current, onOpenStorage }: RecordingStorageFieldProps) {
+export function RecordingStorageField({ value, onChange, current, onOpenStorage }: RecordingStorageFieldProps) {
   const connections = useStorageStore((s) => s.connections)
   const loaded = useStorageStore((s) => s.loaded)
   const loadError = useStorageStore((s) => s.loadError)
@@ -494,53 +494,48 @@ export function NewOutputDialog({ open, onClose, onCreated, onOpenStorage, intro
   )
 }
 
-interface OutputsPanelProps {
-  /** Switches Setup to the Storage tab (the "No storage available" link). */
-  onOpenStorage?: () => void
-  /** Open this output's edit dialog once it is loaded (`?edit=<id>`, studio#266). */
-  editId?: string | null
-  /** Called once the `editId` dialog has opened (or the output cannot be edited now). */
-  onEditOpened?: () => void
-}
-
-export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPanelProps = {}) {
-  const { outputs, isLoading, lastFetchedAt, updateOutput, removeOutput, fetchAll } = useOutputsStore()
-  const productions = useProductionsStore((s) => s.productions)
-  const { info } = useServerInfo()
-  const portMode = useListenerPortMode()
-  const offer = useSrtOffer()
-  const storageConnections = useStorageStore((s) => s.connections)
-  const storageLoaded = useStorageStore((s) => s.loaded)
-  const fetchStorage = useStorageStore((s) => s.fetchAll)
-
-  useEffect(() => {
-    void fetchAll()
-    const id = setInterval(() => void fetchAll(), 15000)
-    return () => clearInterval(id)
-  }, [fetchAll])
-
-  // Connection names for Recording rows and the storage selector.
-  useEffect(() => { void fetchStorage() }, [fetchStorage])
-
-  const activeOutputIds = new Set(
+/** Ids of the outputs an active or activating production uses. */
+export function activeOutputIdsOf(productions: readonly Production[]): Set<string> {
+  return new Set(
     productions
       .filter((p) => p.status === 'active' || p.status === 'activating')
       .flatMap((p) => p.outputAssignments.map((o) => o.outputId)),
   )
+}
 
-  // Error text per output from the running productions' `outputErrors`
-  // (open-live#701), for the DEGRADED badge's tooltip.
-  const outputErrorText = new Map<string, string>()
+/**
+ * Error text per output from the running productions' `outputErrors`
+ * (open-live#701), one line per failed part.
+ */
+export function outputErrorTextOf(productions: readonly Production[]): Map<string, string> {
+  const text = new Map<string, string>()
   for (const p of productions) {
     if (p.status !== 'active') continue
     for (const e of p.outputErrors ?? []) {
       if (!e.error) continue
-      const prev = outputErrorText.get(e.outputId)
-      outputErrorText.set(e.outputId, prev ? `${prev}\n${e.error}` : e.error)
+      const prev = text.get(e.outputId)
+      text.set(e.outputId, prev ? `${prev}\n${e.error}` : e.error)
     }
   }
+  return text
+}
 
-  const [addOpen, setAddOpen] = useState(false)
+/**
+ * The Edit Output state and saving, shared by Classic's Edit dialog and the
+ * new-look side panel (OL-117b, studio#347), so both looks send the same
+ * PATCH and handle passphrases and stream keys the same way.
+ */
+export function useOutputEditor() {
+  const outputs = useOutputsStore((s) => s.outputs)
+  const updateOutput = useOutputsStore((s) => s.updateOutput)
+  const productions = useProductionsStore((s) => s.productions)
+  const portMode = useListenerPortMode()
+  const offer = useSrtOffer()
+  const storageConnections = useStorageStore((s) => s.connections)
+  const storageLoaded = useStorageStore((s) => s.loaded)
+
+  const activeOutputIds = activeOutputIdsOf(productions)
+
   const [editTarget, setEditTarget] = useState<EditState | null>(null)
   const pendingSecrets = usePendingSecretsStore((s) => s.items)
   const dismissPendingSecret = usePendingSecretsStore((s) => s.dismiss)
@@ -551,8 +546,6 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
   useEffect(() => {
     if (editOpenId !== null) void refreshServerInfo()
   }, [editOpenId])
-  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
   const [editUrlError, setEditUrlError] = useState<string | null>(null)
   // Backend message of a failed create/update, shown once inside the dialog
   // (the API calls are quiet, so there is no toast as well).
@@ -598,9 +591,6 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
     setEditUrlError(null)
     setEditError(null)
   }
-
-  // Not while a production that uses it is live (a TAMS output aside): the row's Edit is off then too.
-  useEditFromLink(editId, outputs, (o) => { if (!activeOutputIds.has(o.id) || !editLockedWhileLive(o)) openEdit(o) }, onEditOpened)
 
   function closeEdit() {
     setEditTarget(null)
@@ -709,6 +699,56 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
     const saved = await submitEdit(editTarget.id, { name: editTarget.name.trim(), ...(url !== undefined ? { url } : {}) })
     if (saved && noPassphrase) dismissPendingSecret('output', editTarget.id, 'passphrase')
   }
+
+  return {
+    editTarget, setEditTarget, openEdit, closeEdit, handleEdit, editReady, editPassphrasePending,
+    editUrlError, setEditUrlError, editError, setEditError, notice, setNotice,
+    tamsDefaults, tamsStorage, activeOutputIds, offer, portMode,
+  }
+}
+
+export type OutputEditor = ReturnType<typeof useOutputEditor>
+
+interface OutputsPanelProps {
+  /** Switches Setup to the Storage tab (the "No storage available" link). */
+  onOpenStorage?: () => void
+  /** Open this output's edit dialog once it is loaded (`?edit=<id>`, studio#266). */
+  editId?: string | null
+  /** Called once the `editId` dialog has opened (or the output cannot be edited now). */
+  onEditOpened?: () => void
+}
+
+export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPanelProps = {}) {
+  const { outputs, isLoading, lastFetchedAt, removeOutput, fetchAll } = useOutputsStore()
+  const productions = useProductionsStore((s) => s.productions)
+  const { info } = useServerInfo()
+  const storageConnections = useStorageStore((s) => s.connections)
+  const storageLoaded = useStorageStore((s) => s.loaded)
+  const fetchStorage = useStorageStore((s) => s.fetchAll)
+
+  useEffect(() => {
+    void fetchAll()
+    const id = setInterval(() => void fetchAll(), 15000)
+    return () => clearInterval(id)
+  }, [fetchAll])
+
+  // Connection names for Recording rows and the storage selector.
+  useEffect(() => { void fetchStorage() }, [fetchStorage])
+
+  // Error text per output, for the DEGRADED badge's tooltip.
+  const outputErrorText = outputErrorTextOf(productions)
+
+  const [addOpen, setAddOpen] = useState(false)
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const {
+    editTarget, setEditTarget, openEdit, closeEdit, handleEdit, editReady, editPassphrasePending,
+    editUrlError, setEditUrlError, editError, setEditError, notice, setNotice,
+    tamsDefaults, tamsStorage, activeOutputIds, offer, portMode,
+  } = useOutputEditor()
+
+  // Not while a production that uses it is live (a TAMS output aside): the row's Edit is off then too.
+  useEditFromLink(editId, outputs, (o) => { if (!activeOutputIds.has(o.id) || !editLockedWhileLive(o)) openEdit(o) }, onEditOpened)
 
   async function handleDelete(id: string) {
     setDeleteError(null)

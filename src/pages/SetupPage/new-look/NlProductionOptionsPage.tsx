@@ -17,6 +17,7 @@ import { NewOutputAction, NewSourceAction, newOutputConflict, newOutputSlot, new
 import { OPTIONS_SECTIONS, SECTION_PROPERTIES, type OptionsSectionId } from './productionOptionsSections'
 import { UnsavedChangesDialog, useUnsavedChangesGuard } from './UnsavedChanges'
 import { NlReadyCheck } from './NlReadyCheck'
+import { NlSourceCheck } from './NlSourceCheck'
 import { useReadyCheck } from './useReadyCheck'
 import { multiviewLayoutWarnings } from '@/lib/activation-warnings'
 
@@ -242,7 +243,9 @@ export function NlProductionOptionsPage({ production, onClose, initialSection = 
             ) : (
               <>
                 {Array.from({ length: o.slotCount }, (_, i) => (
-                  <SlotRow key={i} index={i} currentSourceId={o.assignments[mixerInput(i)] ?? ''} excludeIds={o.guestSlotSources} canRemove={o.slotCount > MIN_INPUTS} removeDisabledReasonId={o.minInputsNoteId} onChange={(id) => void o.handleChange(i, id)} onRemove={() => void o.handleRemove(i)} />
+                  <SlotRow key={i} index={i} currentSourceId={o.assignments[mixerInput(i)] ?? ''} excludeIds={o.guestSlotSources} canRemove={o.slotCount > MIN_INPUTS} removeDisabledReasonId={o.minInputsNoteId} onChange={(id) => void o.handleChange(i, id)} onRemove={() => void o.handleRemove(i)}>
+                    <NlSourceCheck sourceId={o.assignments[mixerInput(i)] ?? ''} />
+                  </SlotRow>
                 ))}
                 <MinInputsNote id={o.minInputsNoteId} slotCount={o.slotCount} />
                 <div className="flex flex-wrap items-center gap-2">
@@ -423,7 +426,9 @@ export function NlNewProductionPage({ onClose, onCreated }: NewPageProps) {
         ) : (
           <div className="flex flex-col gap-3">
             {Array.from({ length: n.slotCount }, (_, i) => (
-              <SlotRow key={i} index={i} currentSourceId={n.assignments[mixerInput(i)] ?? ''} excludeIds={n.guestSlotSources} canRemove={n.slotCount > MIN_INPUTS} removeDisabledReasonId={n.minInputsNoteId} onChange={(id) => n.setAssignment(i, id)} onRemove={() => n.removeSlot(i)} />
+              <SlotRow key={i} index={i} currentSourceId={n.assignments[mixerInput(i)] ?? ''} excludeIds={n.guestSlotSources} canRemove={n.slotCount > MIN_INPUTS} removeDisabledReasonId={n.minInputsNoteId} onChange={(id) => n.setAssignment(i, id)} onRemove={() => n.removeSlot(i)}>
+                <NlSourceCheck sourceId={n.assignments[mixerInput(i)] ?? ''} />
+              </SlotRow>
             ))}
             <MinInputsNote id={n.minInputsNoteId} slotCount={n.slotCount} />
             <div className="flex flex-wrap items-center gap-2">
