@@ -86,6 +86,11 @@ describe('recordLimitHint', () => {
     expect(recordLimitHint('TAMS', { used: 2, max: 2 })).toMatch(/^Limit reached: at most 2 sources are recorded to TAMS/)
     expect(recordLimitHint('S3', { used: 0, max: 0 })).toBe('Recording sources to S3 is turned off on this instance.')
   })
+
+  it('points to Guests when guest places count towards the limit', () => {
+    expect(recordLimitHint('S3', { used: 1, max: 1, guestUsed: 1 })).toBe('Limit reached: at most 1 source is recorded to S3 per production (1 under Guests). Untick one here or under Guests to choose another.')
+    expect(recordLimitHint('TAMS', { used: 1, max: 2, guestUsed: 1 })).toBe('1 of 2 sources chosen (1 under Guests). At most 2 can be recorded to TAMS per production.')
+  })
 })
 
 describe('sources by recordings', () => {
@@ -161,6 +166,23 @@ describe('limit hints', () => {
     expect(box('Record Cam 1 to S3').disabled).toBe(false)
   })
 
+  it('a recorded guest place counts towards the S3 limit, and the hint says it is under Guests', () => {
+    serverInfo.current = { recording: { maxInputs: 1 } }
+    renderPage(production({ sources: [
+      { sourceId: 'cam-1', mixerInput: 'video_in_0' },
+      { sourceId: 'cam-2', mixerInput: 'video_in_15', returnFeed: { synced: 'program' }, record: 'transcode' },
+    ] }))
+    expect(grid().getByText(/^Limit reached: .* \(1 under Guests\)\. Untick one here or under Guests/)).toBeTruthy()
+  })
+
+  it('a TAMS source no longer on an input is not counted', async () => {
+    renderPage(production({
+      sources: [{ sourceId: 'cam-1', mixerInput: 'video_in_0' }],
+      outputAssignments: [{ outputId: 'out-tams', feeds: { program: false, sources: ['cam-1', 'gone'] } }],
+    }))
+    expect(await grid().findByText('1 of 2 sources chosen. At most 2 can be recorded to TAMS per production.')).toBeTruthy()
+  })
+
   it('without a limit from the backend, no limit is shown', () => {
     renderPage(production({ outputAssignments: [{ outputId: 'out-rec' }] }))
     expect(grid().queryByText(/can be recorded to|Limit reached/)).toBeNull()
@@ -187,6 +209,17 @@ describe('while the production runs', () => {
     }
     fireEvent.click(within(nav).getByRole('button', { name: 'Guests' }))
     expect(screen.getByText(/^Deactivate to change the guest places\./)).toBeTruthy()
+  })
+
+  it('the Guests section says record choices apply from the next activation', () => {
+    renderPage(production({ status: 'active', sources: [
+      { sourceId: 'cam-1', mixerInput: 'video_in_0' },
+      { sourceId: 'cam-2', mixerInput: 'video_in_15', returnFeed: { synced: 'program' } },
+    ] }))
+    const nav = screen.getByRole('navigation', { name: 'Production options sections' })
+    fireEvent.click(within(nav).getByRole('button', { name: 'Guests' }))
+    expect(screen.getByText(/the change applies from the next activation\.$/)).toBeTruthy()
+    expect(screen.getByText(RECORD_LIVE_NOTE)).toBeTruthy()
   })
 
   it('without a recording output, says to deactivate first', () => {

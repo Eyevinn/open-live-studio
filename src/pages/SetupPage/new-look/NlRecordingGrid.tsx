@@ -28,12 +28,17 @@ type Kind = 'S3' | 'TAMS'
  * reached (#319 item 7). Null when the backend reports no limit; nothing is
  * hard-coded here.
  */
-export function recordLimitHint(kind: Kind, column: Pick<RecordingColumn, 'used' | 'max'>): string | null {
-  const { used, max } = column
+export function recordLimitHint(kind: Kind, column: Pick<RecordingColumn, 'used' | 'max'> & { guestUsed?: number }): string | null {
+  const { used, max, guestUsed = 0 } = column
   if (max === null) return null
   if (max === 0) return `Recording sources to ${kind} is turned off on this instance.`
-  if (used >= max) return `Limit reached: at most ${max} ${max === 1 ? 'source is' : 'sources are'} recorded to ${kind} per production. Untick one to choose another.`
-  return `${used} of ${max} sources chosen. At most ${max} can be recorded to ${kind} per production.`
+  // Guest places count towards the limit, but their boxes are under Guests.
+  const guests = guestUsed > 0 ? ` (${guestUsed} under Guests)` : ''
+  if (used >= max) {
+    const where = guestUsed > 0 ? ' here or under Guests' : ''
+    return `Limit reached: at most ${max} ${max === 1 ? 'source is' : 'sources are'} recorded to ${kind} per production${guests}. Untick one${where} to choose another.`
+  }
+  return `${used} of ${max} sources chosen${guests}. At most ${max} can be recorded to ${kind} per production.`
 }
 
 export interface RecordingGridRow extends RecordTargetPair {

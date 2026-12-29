@@ -4,6 +4,7 @@ import { cn } from '@/lib/cn'
 import type { Production } from '@/store/productions.store'
 import { isRecordingOutput, RECORDING_SLOT_HELP } from '@/lib/recordingOutput'
 import { isTamsOutput } from '@/lib/tamsOutput'
+import { RECORD_LIVE_NOTE } from '@/lib/input-recording'
 import type { ProductionConfig } from '@/lib/api'
 import {
   DSK_SLOTS, GfxSlotRow, GuestSlotBadge, GuestSlotsField, LIVE_OPTIONS_FOOTER, MAX_INPUTS, MAX_OUTPUTS, MIN_INPUTS,
@@ -33,8 +34,8 @@ const NEW_UNSAVED_MESSAGE = 'This production has not been created yet. If you le
 /** Under a section's description while the production runs (#319 item 6). */
 export const DEACTIVATE_TO_CHANGE = 'Deactivate to change.'
 const SECTION_LOCK_NOTES: Partial<Record<OptionsSectionId, string>> = {
-  sources: 'Deactivate to change the sources. Which recordings they go to can be changed now.',
-  guests: 'Deactivate to change the guest places. Which recordings they go to can be changed now.',
+  sources: 'Deactivate to change the sources. Which recordings they go to can still be changed; the change applies from the next activation.',
+  guests: 'Deactivate to change the guest places. Which recordings they go to can still be changed; the change applies from the next activation.',
 }
 
 function lockNote(section: OptionsSectionId) {
@@ -265,6 +266,7 @@ export function NlProductionOptionsPage({ production, onClose, initialSection = 
         return ro ? (
           o.guestSlotCount === 0 ? <Muted>None</Muted> : (
             <div className="flex flex-col gap-2">
+              {o.hasRecordTargets && <p role="note" className="m-0 text-xs text-[var(--nl-warning)]">{RECORD_LIVE_NOTE}</p>}
               {o.guestSlotSources.map((sourceId, i) => (
                 <div key={i} className="flex flex-col gap-0.5">
                   <GuestSlotBadge slotIndex={i} sourceId={sourceId} />
