@@ -27,6 +27,10 @@ import { NlLooksPanel } from './new-look/NlLooksPanel'
 import { NlClipPanel } from './new-look/NlClipPanel'
 import { NlGuestPanel } from './new-look/NlGuestPanel'
 import { NlPipPanel } from './new-look/NlPipPanel'
+import { NlControllerPanel, type BusTarget } from './new-look/NlControllerPanel'
+import { NlControllerSettings } from './new-look/NlControllerSettings'
+import { useControllerSettings } from './new-look/useControllerSettings'
+import { useFtbHold } from './new-look/useFtbHold'
 import { NlAudioPanel } from './new-look/NlAudioPanel'
 import { useLook } from '@/store/look.store'
 import { ProductionWorkspace } from './new-look/ProductionWorkspace'
@@ -517,7 +521,7 @@ function ControllerOptionsContent({
 export function ControllerPage() {
   const isTablet = useIsTablet()
   const isPhone = useIsPhone()
-  const { cut, auto, ftb, setPvw, pvwInput, pvwPip, pgmPip, pgmInput, pips, setPvwPip, transitionType, transitionDurationMs, activeProductionId, setActiveProduction, afvRampUpMs, afvRampDownMs, dskState, deactivatedExternally } = useProductionStore()
+  const { cut, auto, ftb, setPvw, pvwInput, pvwPip, pgmPip, pgmInput, pips, setPvwPip, transitionType, transitionDurationMs, activeProductionId, setActiveProduction, afvRampUpMs, afvRampDownMs, dskState, deactivatedExternally, isFtb, ftbActive, applyFtbState, setPgm } = useProductionStore()
   const productions = useProductionsStore((s) => s.productions)
   const fetchProductions = useProductionsStore((s) => s.fetchAll)
   const refreshOneProduction = useProductionsStore((s) => s.refreshOne)
@@ -574,6 +578,9 @@ export function ControllerPage() {
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isPgmFullscreen, setIsPgmFullscreen] = useState(false)
   const [controllerOptions, setControllerOptions] = useState<ControllerOptions>(loadControllerOptions)
+  // New-look controller settings (OL-109a, #334), saved apart from Classic's controller options.
+  const [nlControllerSettings, setNlControllerSettings] = useControllerSettings()
+  const [nlSettingsOpen, setNlSettingsOpen] = useState(false)
   const [audioOptionsOpen, setAudioOptionsOpen] = useState(false)
   const [rampUpMsText, setRampUpMsText] = useState(() => String(afvRampUpMs))
   const [rampDownMsText, setRampDownMsText] = useState(() => String(afvRampDownMs))
@@ -739,26 +746,65 @@ export function ControllerPage() {
     }
   }
 
+  // Cut a source or a PiP straight to program: Shift+number, and in the new
+  // look Shift+click and the PGM row (OL-109a, #334), so all give the same
+  // result. No-op when it is already on program.
+  const cutToProgram = (target: BusTarget) => {
+    if (target.kind === 'input') {
+      const isOnPgm = pgmInput === target.mixerInput && pgmPip === null
+      if (isOnPgm) return
+      if (isNewLook) {
+        // Show the result at once: this source on air, the one that was on air next.
+        // The server's TALLY confirms it. Classic keeps its swap until then.
+        setPgm(target.mixerInput)
+        if (pgmInput !== null && pgmPip === null) setPvw(pgmInput)
+      } else {
+        cut()
+      }
+      send({ type: 'CUT', mixerInput: target.mixerInput, afvRampUpMs, afvRampDownMs })
+    } else {
+      if (target.pip < 0 || target.pip >= pips.length) return
+      const isOnPgm = pgmPip === target.pip
+      if (isOnPgm) return
+      warnIfPipShowsBlack(target.pip)
+      send({ type: 'TAKE', pip: target.pip, afvRampUpMs, afvRampDownMs })
+    }
+  }
+
   // Hot-cut bus slot `slot` (1–9) straight to program (Shift+number).
   const cutProgramSlot = (slot: number) => {
     const idx = slot - 1
     if (idx < sortedSources.length) {
       const source = sortedSources[idx]
       if (!source) return
-      const isOnPgm = pgmInput === source.mixerInput && pgmPip === null
-      if (isOnPgm) return
-      cut()
-      send({ type: 'CUT', mixerInput: source.mixerInput, afvRampUpMs, afvRampDownMs })
+      cutToProgram({ kind: 'input', mixerInput: source.mixerInput })
     } else {
       const pipIdx = idx - sortedSources.length
-      if (pipIdx < pips.length) {
-        const isOnPgm = pgmPip === pipIdx
-        if (isOnPgm) return
-        warnIfPipShowsBlack(pipIdx)
-        send({ type: 'TAKE', pip: pipIdx, afvRampUpMs, afvRampDownMs })
-      }
+      if (pipIdx < pips.length) cutToProgram({ kind: 'pip', pip: pipIdx })
     }
   }
+
+  // New look: a click on a source button puts it next. The source on air cannot be chosen.
+  const selectNext = (target: BusTarget) => {
+    if (target.kind === 'input') {
+      if (pgmInput === target.mixerInput && pgmPip === null) return
+      handleSelectPvw(target.mixerInput)
+    } else {
+      if (pgmPip === target.pip) return
+      handleSelectPvwPip(target.pip)
+    }
+  }
+
+  // New look: Fade to black is a hold (OL-109a, #334), on the button and on its
+  // key. It asks for black or picture explicitly, and shows the state the server
+  // reports (FTB_STATE), so a fade from Companion or another client shows too.
+  const nlBlack = ftbActive ?? isFtb
+  const ftbHold = useFtbHold({
+    black: nlBlack,
+    holdEnabled: nlControllerSettings.ftbHold,
+    onFade: () => { applyFtbState(true); send({ type: 'FTB', active: true, durationMs: transitionDurationMs }) },
+    onRestore: () => { applyFtbState(false); send({ type: 'FTB', active: false, durationMs: transitionDurationMs }) },
+  })
 
   const keymapHandlers: ActionHandlers = {
     'transition.cut': handleCut,
@@ -773,9 +819,25 @@ export function ControllerPage() {
     keymapHandlers[previewSelectActionId(slot)] = () => selectPreviewSlot(slot)
     keymapHandlers[programCutActionId(slot)] = () => cutProgramSlot(slot)
   }
+  // New look: the Fade to black key starts the hold; letting go of it ends it (below).
+  if (isNewLook) keymapHandlers['transition.ftb'] = (event) => { if (!event.repeat) ftbHold.press() }
 
   // Phone tier (<768px) is read-only — no state-mutating shortcuts (#105).
-  useKeymapDispatcher({ enabled: !isPhone, keymap, handlers: keymapHandlers })
+  // Off while the new-look controller settings are open, so Space in the dialog does not cut.
+  useKeymapDispatcher({ enabled: !isPhone && !nlSettingsOpen, keymap, handlers: keymapHandlers })
+
+  const ftbRelease = ftbHold.release
+  useEffect(() => {
+    if (!isNewLook) return
+    const ftbCodes = new Set(Object.keys(keymap).filter((chord) => keymap[chord] === 'transition.ftb').map((chord) => chord.split('+').pop()))
+    const onKeyUp = (event: KeyboardEvent) => { if (ftbCodes.has(event.code)) ftbRelease() }
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', ftbRelease)
+    return () => {
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', ftbRelease)
+    }
+  }, [isNewLook, keymap, ftbRelease])
 
   // `?` opens the read-only shortcuts cheat sheet (studio#175). It is not a
   // bindable action — it is a fixed help key — so it lives outside the keymap
@@ -1090,7 +1152,8 @@ export function ControllerPage() {
       }
     />
   )
-  const controllerContent = (
+  const openControllerPane = activeProductionId ? () => { window.open(`/pane/controller?production=${activeProductionId}`, '_blank', 'noopener') } : undefined
+  const classicControllerContent = (
     <>
       <SectionLabel icon={<ControllerIcon />} tooltip="Vision mixer controls. Click a source to set it on preview, then press Cut or Auto to take it to programme. Toggle FTB to fade to black. Use DSK to layer graphics over programme. Press the gear icon to set transition types and source timing offsets." onPopOut={activeProductionId ? () => { window.open(`/pane/controller?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('controller')} actions={
         <>
@@ -1107,6 +1170,35 @@ export function ControllerPage() {
         )}
       </div>
     </>
+  )
+  // New-look controller (OL-109a, #334): one set of source buttons, Shift+click
+  // and the PGM row, the transition button, and the hold for Fade to black. OVL
+  // is on the multiviewer's Labels instead (OL-110).
+  const controllerContent = (
+    <ByLook
+      newLook={
+        <NlControllerPanel
+          settings={nlControllerSettings}
+          keymap={keymap}
+          onSelect={selectNext}
+          onCutToAir={cutToProgram}
+          onTake={handleCut}
+          onTransition={handleAuto}
+          ftb={ftbHold}
+          black={nlBlack}
+          onDskToggle={handleDskToggle}
+          onOpenSettings={() => setNlSettingsOpen(true)}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
+          onOpenHelp={() => setHelpOpen(true)}
+          onPopOut={openControllerPane}
+          onHide={() => togglePanel('controller')}
+          mutedMixerInputs={mutedGuestMixerInputs}
+          droppedMixerInputs={droppedGuestMixerInputs}
+          droppedPipIdxs={droppedGuestPipIdxs}
+        />
+      }
+      classic={classicControllerContent}
+    />
   )
   const looksSources = sortedSources.map((s) => {
     const src = sources.find((src) => src.id === s.sourceId)
@@ -1429,6 +1521,15 @@ export function ControllerPage() {
         onClose={() => setControllerOptionsOpen(false)}
       />
     </Modal>
+
+    {/* ── New-look controller settings (OL-109a, #334) ─────────────────────── */}
+    <NlControllerSettings
+      open={nlSettingsOpen}
+      settings={nlControllerSettings}
+      onSave={setNlControllerSettings}
+      send={send}
+      onClose={() => setNlSettingsOpen(false)}
+    />
 
     {/* ── Keyboard shortcuts settings dialog (studio#174) ──────────────────── */}
     <KeyboardShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />

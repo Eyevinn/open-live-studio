@@ -147,6 +147,7 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
   const setPvw                 = useProductionStore((s) => s.setPvw)
   const applyTallyContributions = useProductionStore((s) => s.applyTallyContributions)
   const setTBarPosition        = useProductionStore((s) => s.setTBarPosition)
+  const applyFtbState          = useProductionStore((s) => s.applyFtbState)
   const setDskState            = useProductionStore((s) => s.setDskState)
   const applyLevel             = useAudioStore((s) => s.applyLevel)
   const applyMuted             = useAudioStore((s) => s.applyMuted)
@@ -184,7 +185,7 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
   const clearGuestHealth          = useGuestsStore((s) => s.clearGuestHealth)
 
   const actionsRef = useRef({
-    setPgm, setPvw, applyTallyContributions, setTBarPosition, setDskState,
+    setPgm, setPvw, applyTallyContributions, setTBarPosition, applyFtbState, setDskState,
     applyLevel, applyMuted, applyAfvByMixerInput, applyGuestLabelByMixerInput,
     applyPfl, applyAfl,
     applyAuxSend, applyAuxSendPre, applyAuxMaster,
@@ -196,7 +197,7 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
     applyGuestState, applyReturnState, applyGuestHealth, clearGuestHealth,
   })
   actionsRef.current = {
-    setPgm, setPvw, applyTallyContributions, setTBarPosition, setDskState,
+    setPgm, setPvw, applyTallyContributions, setTBarPosition, applyFtbState, setDskState,
     applyLevel, applyMuted, applyAfvByMixerInput, applyGuestLabelByMixerInput,
     applyPfl, applyAfl,
     applyAuxSend, applyAuxSendPre, applyAuxMaster,
@@ -333,6 +334,11 @@ export function useControllerWs(productionId: string | null): (msg: OutboundMess
                   toPadNames(msg['program'] as unknown[]),
                   toPadNames(msg['preview'] as unknown[]),
                 )
+              }
+              break
+            case 'FTB_STATE':
+              if (typeof msg['active'] === 'boolean') {
+                a.applyFtbState(msg['active'] as boolean)
               }
               break
             case 'OVL_STATE':

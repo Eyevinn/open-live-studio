@@ -98,12 +98,14 @@ describe('NlAudioPanel — strips and views', () => {
   it('in Simple, a click on the name opens its effects and its groups', () => {
     const send = renderPanel()
     fireEvent.click(screen.getByRole('button', { name: 'Cam 1: effects and groups' }))
-    expect(screen.getByRole('dialog', { name: 'Processing — Cam 1' })).toBeTruthy()
+    // OL-112: the effects open inside the panel, not as a dialog over the screen.
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('region', { name: 'Effects: Cam 1' })).toBeTruthy()
     const details = within(screen.getByRole('region', { name: 'Cam 1: effects and groups' }))
     fireEvent.click(details.getByRole('button', { name: 'Group 1' }))
     expect(send).toHaveBeenLastCalledWith({ type: 'GRP_SEND_SET', elementId: 'ch1', grpBus: 1, level: 1, enabled: true })
     fireEvent.click(details.getByRole('button', { name: 'Done' }))
-    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Effects: Cam 1' })).toBeNull()
     expect(screen.queryByRole('region', { name: 'Cam 1: effects and groups' })).toBeNull()
   })
 

@@ -1,21 +1,16 @@
 import { useProductionStore, type TransitionType, type PipConfig } from '@/store/production.store'
-import { useProductionsStore } from '@/store/productions.store'
-import { useSourcesStore } from '@/store/sources.store'
 import { useGuestsStore } from '@/store/guests.store'
 import { cn } from '@/lib/cn'
 import { pipShowsBlackBehind } from '@/lib/pip'
-import { compareMixerInput } from '@/lib/mixer-input-order'
-import { guestSlotName } from '@/lib/guest-slots'
 import { useRef, useCallback, useState, useEffect } from 'react'
 import { MutedMicIcon } from '@/components/ui/MutedMicIcon'
 import { GuestDroppedBadge } from '@/components/ui/GuestDroppedBadge'
 import { guestHealthProblem, type GuestHealthFailure } from '@/lib/guest-health'
-import { audioStreamWarningsByInput, inputRecordingWarningsByInput } from '@/lib/activation-warnings'
-import { recordedInputSet } from '@/lib/input-recording'
 import { RecordingIndicator } from '@/components/ui/RecordingIndicator'
+import { useMixerInputs } from './useMixerInputs'
 
 const DURATION_PRESETS_MS = [500, 1000, 2000]
-const TRANSITION_TYPES: TransitionType[] = [
+export const TRANSITION_TYPES: TransitionType[] = [
   'fade', 'dip_to_black',
   'slide_left', 'slide_right', 'slide_up', 'slide_down',
   'push_left', 'push_right', 'push_up', 'push_down',
@@ -73,7 +68,7 @@ export const TRANSITION_LABELS: Record<TransitionType, string> = {
 
 /** Small amber "no background" marker shown on a PiP tile whose take would
  *  leave black behind it (studio#170). Mirrors the MutedMicIcon badge pattern. */
-function NoBgBadge({ emphasized }: { emphasized?: boolean }) {
+export function NoBgBadge({ emphasized }: { emphasized?: boolean }) {
   return (
     <span
       aria-label="No background"
@@ -91,7 +86,7 @@ function NoBgBadge({ emphasized }: { emphasized?: boolean }) {
 /** Amber marker on an input tile whose selected audio stream was not applied at
  *  activation (`audio-stream-not-applied`, open-live#516 / ADR-010). The full
  *  backend message is the tile's tooltip. */
-function AudioStreamWarningBadge({ emphasized, label = 'Audio stream not applied' }: { emphasized?: boolean; label?: string }) {
+export function AudioStreamWarningBadge({ emphasized, label = 'Audio stream not applied' }: { emphasized?: boolean; label?: string }) {
   return (
     <span
       role="img"
@@ -109,7 +104,7 @@ function AudioStreamWarningBadge({ emphasized, label = 'Audio stream not applied
 
 /** Red strip along the bottom of a guest tile whose input has stopped
  *  (`GUEST_HEALTH`), e.g. "NO AUDIO". */
-function GuestHealthStrip({ failure }: { failure: GuestHealthFailure }) {
+export function GuestHealthStrip({ failure }: { failure: GuestHealthFailure }) {
   return (
     <span
       title={failure.detail}
@@ -156,7 +151,6 @@ export function TransitionPanel({ onCut, onAuto, onFtb, onSelectPvw, onSetOvl, o
     pgmInput, pvwInput, isFtb,
     transitionType, transitionDurationMs, tBarPosition,
     setTransitionType, setTransitionDuration, setTBarPosition,
-    activeProductionId,
   } = useProductionStore()
 
   // Custom input keeps its own value; presets don't overwrite it
@@ -191,44 +185,9 @@ export function TransitionPanel({ onCut, onAuto, onFtb, onSelectPvw, onSetOvl, o
     setIsEditingCustom(false)
   }
 
-  const production = useProductionsStore((s) => s.productions.find((p) => p.id === activeProductionId))
-  const sources = useSourcesStore((s) => s.sources)
-  const guests = useGuestsStore((s) => s.guests)
   const guestHealth = useGuestsStore((s) => s.health)
-  const audioStreamWarnings = audioStreamWarningsByInput(production)
-  // ISO input recording (OL-32, studio#233): REC mark from RECORDING_STATE,
-  // and the input-recording-* activation warnings for inputs set to record
-  // that this activation does not record.
-  const recordingState = useProductionStore((s) => s.recordingState)
-  const recordedInputs = recordedInputSet(recordingState, production)
-  const recordingWarnings = inputRecordingWarningsByInput(production)
-  const tileWarning = (mixerInput: string) => {
-    const audio = audioStreamWarnings.get(mixerInput) ?? []
-    const rec = recordingWarnings.get(mixerInput) ?? []
-    return {
-      title: [...audio, ...rec].join('\n') || (recordedInputs.has(mixerInput) ? 'Recording this input' : undefined),
-      badgeLabel: audio.length > 0 ? (rec.length > 0 ? 'Activation warnings' : 'Audio stream not applied') : rec.length > 0 ? 'Input not recorded' : undefined,
-    }
-  }
-
-  const VIRTUAL_SOURCE_NAMES: Record<string, string> = {
-    '__test1__': 'PINWHEEL',
-    '__test2__': 'COLORS',
-  }
-
-  const assignments = production?.sources ?? []
-  const guestList = Object.values(guests)
-  const inputSlots = [...assignments]
-    .sort((a, b) => compareMixerInput(a.mixerInput, b.mixerInput))
-    .map((a) => {
-      // Guest slots (open-live#381, a `returnFeed` assignment): the joined
-      // guest's label or "Guest N", never the raw `Whip` sourceId.
-      const name = guestSlotName(assignments, a.mixerInput, guestList)
-        ?? sources.find((s) => s.id === a.sourceId)?.name
-        ?? VIRTUAL_SOURCE_NAMES[a.sourceId]
-        ?? a.sourceId
-      return { mixerInput: a.mixerInput, sourceId: a.sourceId, name: name.toUpperCase() }
-    })
+  const { slots, recordedInputs, tileWarning } = useMixerInputs()
+  const inputSlots = slots.map((slot) => ({ ...slot, name: slot.name.toUpperCase() }))
 
   const activeTransitions = TRANSITION_TYPES.filter((t) => !visibleTransitions || visibleTransitions.includes(t))
   const numTransitionRows = Math.max(1, Math.ceil(activeTransitions.length / 4))

@@ -7,6 +7,8 @@ import { maskCredential } from '@/lib/htmlSourceAuthPopup'
 import { DEFAULT_RELAY, chosenRelay, dialInAddress, dialInUnknownReason, passphraseOf, srtConnectWarningText, srtRowLabel, stripPassphrase } from '@/lib/srt'
 import { EFP_AUDIO_STREAM_NOTE, efpIgnoredAudioStreamNote, supportsAudioStreamSelection } from '@/lib/audio-stream-index'
 import { AUDIO_STREAMS_WHERE_HINT, AUDIO_TRACKS_LIVE_MESSAGE, MAX_AUDIO_TRACKS } from '@/lib/audio-tracks'
+import { formatCheckTime } from '@/lib/source-check'
+import type { AudioStreamInfo } from '@/lib/api'
 import { LATENCY_DEFAULT_MS, LATENCY_MAX_MS, LATENCY_MIN_MS } from '@/lib/latency'
 import { AudioTracksFields } from '../AudioTracksFields'
 import {
@@ -39,15 +41,31 @@ function Hint({ children }: { children: ReactNode }) {
   return <p className="m-0 text-[11px] text-[var(--nl-text-muted)]">{children}</p>
 }
 
+/**
+ * The streams to pick tracks from: the live list, or else the list saved from
+ * when the source was last live or checked (OL-120, open-live#736), or `null`
+ * to choose by number.
+ */
+export function pickableStreams(audioStreams: SourceEditor['audioStreams']): { streams: AudioStreamInfo[]; savedAt: string | null } | null {
+  if (audioStreams === null || audioStreams === 'error') return null
+  if (audioStreams.discovery === 'available') return { streams: audioStreams.streams, savedAt: null }
+  if (audioStreams.saved && audioStreams.saved.streams.length > 0) return { streams: audioStreams.saved.streams, savedAt: audioStreams.saved.readAt }
+  return null
+}
+
+const CHOOSE_FROM_LIST = `Choose each track from the list. Each track gets its own channel in the audio mixer, in this order. Up to ${MAX_AUDIO_TRACKS} tracks. Takes effect on the next production activation.`
+
 export function audioTracksHint(editor: Pick<SourceEditor, 'audioStreams'>, live: boolean): ReactNode {
   const { audioStreams } = editor
   if (live) return AUDIO_TRACKS_LIVE_MESSAGE
-  if (audioStreams !== null && audioStreams !== 'error' && audioStreams.discovery === 'available') {
-    return `Choose each track from the list. Each track gets its own channel in the audio mixer, in this order. Up to ${MAX_AUDIO_TRACKS} tracks. Takes effect on the next production activation.`
+  const pickable = pickableStreams(audioStreams)
+  if (pickable?.savedAt) {
+    return `Saved tracks, read ${formatCheckTime(pickable.savedAt)}. The source is not live now, so they may have changed since. ${CHOOSE_FROM_LIST}`
   }
+  if (pickable) return CHOOSE_FROM_LIST
   const why = audioStreams === 'error'
     ? 'Could not list audio streams.'
-    : audioStreams?.reason === 'no-live-flow'
+    : audioStreams?.discovery === 'unavailable' && audioStreams.reason === 'no-live-flow'
       ? AUDIO_STREAMS_WHERE_HINT
       : 'Audio stream discovery is not available yet.'
   return `${why} Choose each track by its number, starting at 0. Up to ${MAX_AUDIO_TRACKS} tracks. Takes effect on the next production activation.`
@@ -69,6 +87,7 @@ export function NlSourceEditPanel({ editor, stromHost, onClose }: NlSourceEditPa
   } = editor
   const titleId = useId()
   if (!editTarget) return null
+  const pickable = pickableStreams(audioStreams)
   const t = editTarget
   const live = activeSourceIds.has(t.id)
   const srt = isSrt(t.streamType)
@@ -294,7 +313,8 @@ export function NlSourceEditPanel({ editor, stromHost, onClose }: NlSourceEditPa
               idPrefix="nl-edit-audio-stream"
               rows={t.audioTracks}
               onChange={(rows) => { setEditTarget({ ...t, audioTracks: rows }); setEditAudioError(null) }}
-              streams={audioStreams !== 'error' && audioStreams.discovery === 'available' ? audioStreams.streams : null}
+              streams={pickable?.streams ?? null}
+              streamsSaved={!!pickable?.savedAt}
               tracksLocked={live}
               error={editAudioError}
               hint={audioTracksHint(editor, live)}

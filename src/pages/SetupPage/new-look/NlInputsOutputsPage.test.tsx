@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { sourcesApi, type AudioStreamsResponse } from '@/lib/api'
+import { formatCheckTime } from '@/lib/source-check'
 import { useLookStore } from '@/store/look.store'
 import { useSourcesStore, type Source } from '@/store/sources.store'
 import { useProductionsStore, type Production } from '@/store/productions.store'
@@ -25,6 +26,8 @@ vi.mock('../StoragePanel', () => ({ StoragePanel: () => <p>Classic storage conte
 vi.mock('../IntercomPanel', () => ({ IntercomPanel: () => <p>Classic intercom content</p> }))
 vi.mock('../GraphicsPanel', () => ({ GraphicsPanel: () => <p>Classic graphics content</p> }))
 vi.mock('../OutputsPanel', () => ({ OutputsPanel: () => <p>Classic outputs content</p>, NewOutputDialog: () => null }))
+// The new-look Outputs tab (OL-117b) has its own tests in NlOutputsTab.test.tsx.
+vi.mock('./NlOutputsTab', () => ({ NlOutputsTab: () => <p>New-look outputs table</p> }))
 vi.mock('../RecordingsPanel', () => ({ RecordingsPanel: () => <p>Classic recordings content</p> }))
 
 type UpdateFields = Parameters<ReturnType<typeof useSourcesStore.getState>['updateSource']>[1]
@@ -109,8 +112,12 @@ describe('Inputs and outputs page (OL-117a)', () => {
 
   it('shows the Classic content of the other tabs inside the new layout, and the arrow keys move between tabs', () => {
     setup()
-    fireEvent.click(screen.getByRole('tab', { name: 'Outputs' }))
-    expect(within(screen.getByRole('tabpanel')).getByText('Classic outputs content')).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'Graphics' }))
+    expect(within(screen.getByRole('tabpanel')).getByText('Classic graphics content')).toBeTruthy()
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Graphics' }), { key: 'ArrowRight' })
+    // Outputs is built in the new look (OL-117b).
+    expect(within(screen.getByRole('tabpanel')).getByText('New-look outputs table')).toBeTruthy()
+    expect(within(screen.getByRole('tabpanel')).queryByText('Classic outputs content')).toBeNull()
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Outputs' }), { key: 'ArrowRight' })
     expect(within(screen.getByRole('tabpanel')).getByText('Classic recordings content')).toBeTruthy()
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Recordings' }))
@@ -309,6 +316,53 @@ describe('Side panel', () => {
     fireEvent.click(within(p).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(updateSource).toHaveBeenCalledTimes(1))
     expect(updateSource.mock.calls[0]![1]).not.toHaveProperty('address')
+  })
+
+  it('lists the saved tracks, marked as saved and with their read time, when the source is not live (OL-120)', async () => {
+    const readAt = '2026-12-28T20:15:00.000Z'
+    audioStreams.mockResolvedValue({
+      ...NO_STREAMS,
+      saved: { streams: [{ index: 0, channels: 2 }, { index: 1, channels: 2 }], readAt },
+    })
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Spare camera' }))
+    const p = panel()
+    await within(p).findByRole('button', { name: '+ Add track' })
+    const first = p.querySelector('#nl-edit-audio-stream') as HTMLSelectElement
+    expect(first.tagName).toBe('SELECT')
+    expect(Array.from(first.options).map((o) => o.textContent)).toEqual(['Stream 0 · 2 ch (saved)', 'Stream 1 · 2 ch (saved)'])
+    expect(p.textContent).toContain(`Saved tracks, read ${formatCheckTime(readAt)}.`)
+  })
+
+  it('a live list is not marked as saved', async () => {
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Spare camera' }))
+    const p = panel()
+    await within(p).findByRole('button', { name: '+ Add track' })
+    const first = p.querySelector('#nl-edit-audio-stream') as HTMLSelectElement
+    expect(first.options[0]!.textContent).toBe('Stream 0 · aac · 2 ch')
+    expect(within(p).queryByText(/Saved tracks/)).toBeNull()
+  })
+
+  it('a source can be checked from the table, and the answer is shown on its row (OL-120)', async () => {
+    const check = vi.spyOn(sourcesApi, 'check').mockResolvedValue({
+      sourceId: 'spare', checkedAt: '2026-12-29T10:00:00.000Z', durationMs: 2000, result: 'sending', mode: 'caller', cleanup: 'done',
+      video: { width: 1920, height: 1080, framerate: '50/1', interlaced: false }, audioStreams: [{ index: 0, channels: 2 }],
+    })
+    setup()
+    fireEvent.click(within(rowOf('Spare camera')).getByRole('button', { name: 'Check Spare camera' }))
+    const status = within(rowOf('Spare camera')).getByRole('status', { name: 'Check of Spare camera' })
+    await waitFor(() => expect(status.textContent).toContain('Sending'))
+    expect(check).toHaveBeenCalledWith('spare')
+    expect(status.textContent).toContain('1920×1080, 50 fps; 1 audio track: Stream 0 · 2 ch.')
+    check.mockRestore()
+  })
+
+  it("shows a source's last check on its row, also on a phone", () => {
+    phone = true
+    setup({ sources: [source({ id: 'cam-1', name: 'Camera 1', lastCheck: { result: 'waiting-for-connection', checkedAt: '2026-12-29T10:00:00.000Z' } })], productions: [] })
+    expect(within(rowOf('Camera 1')).getByRole('status', { name: 'Check of Camera 1' }).textContent).toContain('Waiting for the camera')
+    expect(screen.queryByRole('button', { name: 'Check Camera 1' })).toBeNull()
   })
 
   it('opens from a `?tab=sources&edit=<id>` link', async () => {

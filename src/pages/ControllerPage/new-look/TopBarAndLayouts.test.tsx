@@ -127,7 +127,7 @@ describe('new-look top bar', () => {
 
   it('a panel can be hidden from its own header', () => {
     const { container } = renderPage('new')
-    fireEvent.click(screen.getByTitle('Hide Controller'))
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the Controller panel' }))
     expect(shownAreas(container)).not.toContain('controller')
     expect(panelButtons().getByRole('button', { name: 'Controller' }).getAttribute('aria-pressed')).toBe('false')
   })

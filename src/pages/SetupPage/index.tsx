@@ -12,6 +12,7 @@ import { RecordingsPanel } from './RecordingsPanel'
 import { SaveIoConfigDialog } from './SaveConfigDialog'
 import { RestoreConfigDialog } from './RestoreConfigDialog'
 import { NlInputsOutputsPage } from './new-look/NlInputsOutputsPage'
+import { NlOutputsTab } from './new-look/NlOutputsTab'
 import { NlSourcesTab } from './new-look/NlSourcesTab'
 import { Button } from '@/components/ui/Button'
 import { useIsPhone } from '@/hooks/usePhoneLayout'
@@ -72,7 +73,7 @@ export function SetupPage() {
     }, { replace: true })
   }
 
-  /** The Classic content of every tab but Sources; the new look shows it inside its own layout (OL-117a). */
+  /** The Classic content of each tab; the new look shows it inside its own layout for the tabs it has not built yet (OL-117a). */
   function classicTab(tab: Tab) {
     switch (tab) {
       case 'sources': return <SourcesPanel editId={tabParam === 'sources' ? editId : null} onEditOpened={clearEdit} />
@@ -144,7 +145,9 @@ export function SetupPage() {
       >
         {activeTab === 'sources'
           ? <NlSourcesTab isPhone={isPhone} editId={tabParam === 'sources' ? editId : null} onEditOpened={clearEdit} />
-          : classicTab(activeTab)}
+          : activeTab === 'outputs'
+            ? <NlOutputsTab isPhone={isPhone} onOpenStorage={() => setActiveTab('storage')} editId={tabParam === 'outputs' ? editId : null} onEditOpened={clearEdit} focusId={tabParam === 'outputs' ? effectiveParams.get('focus') : null} />
+            : classicTab(activeTab)}
       </NlInputsOutputsPage>
       {dialogs}
     </>
