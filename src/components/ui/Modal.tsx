@@ -1,5 +1,7 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useId, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import { useLook } from '@/store/look.store'
+import { NlButton } from '@/components/new-look/NlButton'
 import { Button } from './Button'
 
 interface ModalProps {
@@ -17,6 +19,8 @@ interface ModalProps {
 }
 
 export function Modal({ open, title, onClose, children, className, footer }: ModalProps) {
+  const isNewLook = useLook() === 'new'
+  const titleId = useId()
   useEffect(() => {
     if (!open) return
     function handleKey(e: KeyboardEvent) {
@@ -27,6 +31,43 @@ export function Modal({ open, title, onClose, children, className, footer }: Mod
   }, [open, onClose])
 
   if (!open) return null
+
+  // New look (OL-124c, #370): any dialog opened in the new look gets the
+  // new-look frame — popover surface, no frame lines, sans sentence-case
+  // title. Its contents are the caller's. Classic below is unchanged.
+  if (isNewLook) {
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+        onClick={onClose}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          data-testid="nl-modal"
+          className={cn(
+            'bg-[var(--nl-popover)] text-[var(--nl-text)] font-[family-name:var(--nl-font-sans)] rounded-[var(--nl-radius-panel)] shadow-[0_4px_24px_rgba(0,0,0,0.4)] w-full max-w-lg max-h-[calc(100dvh-2rem)] flex flex-col',
+            className,
+          )}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between gap-2 px-5 pt-4 pb-3 shrink-0">
+            <h2 id={titleId} className="m-0 text-[15px] font-semibold normal-case tracking-normal">{title}</h2>
+            <NlButton variant="ghost" aria-label="Close" onClick={onClose} className="w-8 px-0 text-base leading-none">✕</NlButton>
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto px-5 pb-5">
+            {children}
+          </div>
+          {footer && (
+            <div className="shrink-0 px-5 pt-1 pb-4">
+              {footer}
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div

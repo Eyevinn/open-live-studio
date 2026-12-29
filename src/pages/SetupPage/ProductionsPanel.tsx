@@ -38,6 +38,8 @@ import { usePendingSecretsStore } from '@/store/pendingSecrets.store'
 import { useStorageStore } from '@/store/storage.store'
 import { useIntercomConnectionStore } from '@/store/intercomConnection.store'
 import { ByLook } from '@/components/look/ByLook'
+import { useLook } from '@/store/look.store'
+import { NlButton, NlDialog } from '@/components/new-look'
 import { NlNewProductionPage, NlProductionOptionsPage } from './new-look/NlProductionOptionsPage'
 import type { OptionsSectionId } from './new-look/productionOptionsSections'
 import { NlControlRoom } from '@/pages/ProductionsPage/control-room/NlControlRoom'
@@ -1516,6 +1518,7 @@ export function ProductionEndpointPills({ production, outputs, stromHost }: { pr
 export function ProductionsPanel() {
   // Phone tier (<768px): read-only. Hide every state-mutating control (#105).
   const isPhone = useIsPhone()
+  const isNewLook = useLook() === 'new'
   const { productions, isLoading, removeProduction, updateStatus, fetchAll, pendingStatus } = useProductionsStore()
   const { activeProductionId, setActiveProduction } = useProductionStore()
   const outputs = useOutputsStore((s) => s.outputs)
@@ -1600,11 +1603,44 @@ export function ProductionsPanel() {
   }
 
   // Dialogs both looks use (the control room asks before deactivating as Classic does, #318 item 7).
+  // Shared by both looks' Deactivate dialog: the logic is the same in each.
+  const cancelDeactivate = () => setDeactivateTarget(null)
+  const cancelDelete = () => setDeleteTargetId(null)
+  function confirmDeactivate(target: Production) {
+    const id = target.id
+    setDeactivateTarget(null)
+    setStatusError(null)
+    updateStatus(id, 'inactive')
+      .then(() => {
+        if (useProductionStore.getState().activeProductionId === id) setActiveProduction(null)
+      })
+      .catch((err: unknown) => {
+        setStatusError({ prodId: id, message: statusErrorMessage(err, 'deactivate') })
+        void fetchAll()
+      })
+  }
+
   const sharedDialogs = (
     <>
-      {/* Deactivate confirmation modal */}
-      {deactivateTarget && (
-        <Modal open title="Deactivate Production" onClose={() => setDeactivateTarget(null)} className="max-w-sm">
+      {/* Deactivate confirmation modal. New look (OL-124c, #370): same question, count and buttons in NlDialog; Cancel has focus. */}
+      {deactivateTarget && (isNewLook ? (
+        <NlDialog
+          title="Deactivate production"
+          onCancel={cancelDeactivate}
+          actions={<>
+            <NlButton autoFocus onClick={cancelDeactivate}>Cancel</NlButton>
+            <NlButton variant="primary" onClick={() => confirmDeactivate(deactivateTarget)}>Deactivate</NlButton>
+          </>}
+        >
+          <p className="m-0 text-[var(--nl-text)]">
+            Deactivate <span className="font-semibold">{deactivateTarget.name}</span>? This will stop the live production.
+          </p>
+          <p className="m-0">
+            Active users: <span className={(deactivateTarget.subscriberCount ?? 0) > 0 ? 'font-semibold text-[var(--nl-warning)]' : ''}>{deactivateTarget.subscriberCount ?? 0}</span>
+          </p>
+        </NlDialog>
+      ) : (
+        <Modal open title="Deactivate Production" onClose={cancelDeactivate} className="max-w-sm">
           <div className="flex flex-col gap-4">
             <p className="text-sm text-[--color-text-primary]">
               Deactivate <span className="font-semibold">{deactivateTarget.name}</span>? This will stop the live production.
@@ -1613,44 +1649,42 @@ export function ProductionsPanel() {
               Active users: <span className={(deactivateTarget.subscriberCount ?? 0) > 0 ? 'font-semibold text-orange-400' : ''}>{deactivateTarget.subscriberCount ?? 0}</span>
             </p>
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setDeactivateTarget(null)}>Cancel</Button>
-              <Button
-                variant="danger"
-                onClick={() => {
-                  const id = deactivateTarget.id
-                  setDeactivateTarget(null)
-                  setStatusError(null)
-                  updateStatus(id, 'inactive')
-                    .then(() => {
-                      if (useProductionStore.getState().activeProductionId === id) setActiveProduction(null)
-                    })
-                    .catch((err: unknown) => {
-                      setStatusError({ prodId: id, message: statusErrorMessage(err, 'deactivate') })
-                      void fetchAll()
-                    })
-                }}
-              >
+              <Button variant="ghost" onClick={cancelDeactivate}>Cancel</Button>
+              <Button variant="danger" onClick={() => confirmDeactivate(deactivateTarget)}>
                 Deactivate
               </Button>
             </div>
           </div>
         </Modal>
-      )}
+      ))}
 
       {/* Delete confirmation modal */}
-      {deleteTarget && (
-        <Modal open title="Delete Production" onClose={() => setDeleteTargetId(null)} className="max-w-sm">
+      {deleteTarget && (isNewLook ? (
+        <NlDialog
+          title="Delete production"
+          onCancel={cancelDelete}
+          actions={<>
+            <NlButton autoFocus onClick={cancelDelete}>Cancel</NlButton>
+            <NlButton variant="primary" onClick={() => void handleDelete(deleteTarget.id)}>Delete</NlButton>
+          </>}
+        >
+          <p className="m-0 text-[var(--nl-text)]">
+            Delete <span className="font-semibold">{deleteTarget.name}</span>? This cannot be undone.
+          </p>
+        </NlDialog>
+      ) : (
+        <Modal open title="Delete Production" onClose={cancelDelete} className="max-w-sm">
           <div className="flex flex-col gap-4">
             <p className="text-sm text-[--color-text-primary]">
               Delete <span className="font-semibold">{deleteTarget.name}</span>? This cannot be undone.
             </p>
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setDeleteTargetId(null)}>Cancel</Button>
+              <Button variant="ghost" onClick={cancelDelete}>Cancel</Button>
               <Button variant="danger" onClick={() => void handleDelete(deleteTarget.id)}>Delete</Button>
             </div>
           </div>
         </Modal>
-      )}
+      ))}
 
       {/* Restore from file (studio#266) */}
       {restoreOpen && <RestoreConfigDialog onClose={() => setRestoreOpen(false)} />}

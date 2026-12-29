@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { productionConfigsApi } from '@/lib/api'
 import { useLookStore } from '@/store/look.store'
+import { useProductionStore } from '@/store/production.store'
 import { InPageLeaveContext, type InPageLeaveRequest } from '@/pages/SetupPage/new-look/UnsavedChanges'
 import { ProductionsPage } from '.'
 
@@ -37,6 +38,7 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   useLookStore.setState({ look: 'classic' })
+  useProductionStore.setState({ deactivatedExternally: false, deactivationReason: null })
 })
 
 const tab = (name: string) => screen.getByRole('tab', { name })
@@ -103,5 +105,30 @@ describe('Classic control room header (OL-124b)', () => {
     expect(screen.queryByRole('tablist')).toBeNull()
     expect(screen.getByRole('button', { name: 'Configs' }).className).toContain('hover:text-orange-500')
     expect(container.firstElementChild!.className).not.toContain('nl-surface')
+  })
+})
+
+// OL-124c (open-live-studio#370)
+describe('Production deactivated notice by look (OL-124c)', () => {
+  it('is a new-look dialog in the new look: OK has focus, Escape closes it', () => {
+    useProductionStore.setState({ deactivatedExternally: true, deactivationReason: 'idle' })
+    render(<ProductionsPage />)
+    const dialog = screen.getByRole('alertdialog', { name: 'Production went idle' })
+    expect(dialog.className).toContain('bg-[var(--nl-popover)]')
+    expect(dialog.textContent).toContain('automatically deactivated after being idle')
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'OK' }))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(useProductionStore.getState().deactivatedExternally).toBe(false)
+  })
+
+  it('keeps the Classic dialog in Classic', () => {
+    useLookStore.setState({ look: 'classic' })
+    useProductionStore.setState({ deactivatedExternally: true, deactivationReason: null })
+    render(<ProductionsPage />)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByText('Production deactivated')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    expect(useProductionStore.getState().deactivatedExternally).toBe(false)
   })
 })

@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { NlButton, NlPanel, NlSelectField, NlStatus, NlSurface, NlTextField } from '.'
+import { NlButton, NlDialog, NlPanel, NlSelectField, NlStatus, NlSurface, NlTextField } from '.'
+import { Modal } from '@/components/ui/Modal'
+import { useLookStore } from '@/store/look.store'
 
-afterEach(() => cleanup())
+afterEach(() => { cleanup(); useLookStore.setState({ look: 'classic' }) })
 
 describe('NlButton', () => {
   it('is a non-submitting button with a visible keyboard focus style', () => {
@@ -132,5 +134,88 @@ describe('NlSurface', () => {
   it('applies the scoped new-look surface class', () => {
     render(<NlSurface data-testid="s">x</NlSurface>)
     expect(screen.getByTestId('s').className).toContain('nl-surface')
+  })
+})
+
+describe('NlDialog (OL-124c)', () => {
+  function renderDialog(onCancel = vi.fn(), onConfirm = vi.fn()) {
+    render(
+      <NlDialog
+        title="Deactivate production"
+        onCancel={onCancel}
+        actions={<>
+          <NlButton autoFocus onClick={onCancel}>Cancel</NlButton>
+          <NlButton variant="primary" onClick={onConfirm}>Deactivate</NlButton>
+        </>}
+      >
+        <p>Deactivate Evening News?</p>
+      </NlDialog>,
+    )
+    return { onCancel, onConfirm }
+  }
+
+  it('is a modal alertdialog named by its title and described by its body', () => {
+    renderDialog()
+    const dialog = screen.getByRole('alertdialog', { name: 'Deactivate production' })
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    const desc = document.getElementById(dialog.getAttribute('aria-describedby')!)
+    expect(desc?.textContent).toBe('Deactivate Evening News?')
+  })
+
+  it('uses the new-look popover, radius and a 15px semibold sentence-case title, with no frame line', () => {
+    renderDialog()
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog.className).toContain('bg-[var(--nl-popover)]')
+    expect(dialog.className).toContain('rounded-[var(--nl-radius-panel)]')
+    expect(dialog.className).not.toMatch(/(^|\s)border(-|\s|$)/)
+    const title = screen.getByRole('heading', { name: 'Deactivate production' })
+    expect(title.className).toContain('text-[15px]')
+    expect(title.className).toContain('font-semibold')
+    expect(title.className).toContain('normal-case')
+  })
+
+  it('starts on the safe button, and Escape cancels without confirming', () => {
+    const { onCancel, onConfirm } = renderDialog()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onCancel).toHaveBeenCalledOnce()
+    expect(onConfirm).not.toHaveBeenCalled()
+  })
+
+  it('shows an error as an alert in the warning colour', () => {
+    render(<NlDialog title="T" onCancel={() => {}} actions={null} error="Could not delete">body</NlDialog>)
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toBe('Could not delete')
+    expect(alert.className).toContain('text-[var(--nl-warning)]')
+  })
+})
+
+describe('Modal frame by look (OL-124c)', () => {
+  it('renders the new-look frame in the new look: popover, no frame lines, sans title', () => {
+    useLookStore.setState({ look: 'new' })
+    const onClose = vi.fn()
+    render(<Modal open title="Save to file" onClose={onClose} footer={<button type="button">Save</button>}>body</Modal>)
+    const dialog = screen.getByRole('dialog', { name: 'Save to file' })
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    expect(dialog.className).toContain('bg-[var(--nl-popover)]')
+    for (const el of [dialog, ...Array.from(dialog.querySelectorAll('*'))]) {
+      for (const token of (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean)) {
+        if (token !== 'border-0') expect(token).not.toMatch(/^border(-|$)/)
+        expect(token).not.toMatch(/orange|^uppercase$/)
+      }
+    }
+    expect(screen.getByRole('heading', { name: 'Save to file' }).className).toContain('text-[15px]')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onClose).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the Classic frame in Classic', () => {
+    render(<Modal open title="Save to file" onClose={() => {}} footer={<button type="button">Save</button>}>body</Modal>)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    const frame = screen.getByRole('heading', { name: 'Save to file' }).parentElement!.parentElement!
+    expect(frame.className).toContain('bg-[#1e1e1e]')
+    expect(frame.className).toContain('border-[var(--color-border-strong)]')
   })
 })
