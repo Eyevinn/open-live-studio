@@ -82,7 +82,8 @@ interface AudioActions {
   /** Server-authoritative GRP bus master setter.
    *  volume = fader level (0–10); muted = whether output is silenced. */
   applyGrpMaster: (grpBus: number, volume: number, muted: boolean) => void
-  applyMeter: (elementId: string, peak: number[], rms: number[]) => void
+  /** `decay`: the falling peak hold per channel (dB), when the backend sends it (open-live#752). */
+  applyMeter: (elementId: string, peak: number[], rms: number[], decay?: number[]) => void
   applyLoudness: (elementId: string, lufs_m: number, lufs_s: number | null, lufs_i: number | null, true_peak: number[]) => void
   // Optimistic local-only updates called by the UI before sending via WS
   setLevel: (elementId: string, value: number) => void
@@ -257,11 +258,13 @@ export const useAudioStore = create<AudioState & AudioActions>()(
           })
         }),
 
-      applyMeter: (elementId, peak, rms) =>
+      applyMeter: (elementId, peak, rms, decay) =>
         _set((s) => {
           const prev = s.meters[elementId]
           s.meters[elementId] = {
             peak, rms,
+            // Only from this message: a missing `decay` must not keep an old hold.
+            ...(decay !== undefined && { decay }),
             lufs_m: prev?.lufs_m, lufs_s: prev?.lufs_s, lufs_i: prev?.lufs_i,
             true_peak: prev?.true_peak,
           }
