@@ -39,6 +39,8 @@ import { useStorageStore } from '@/store/storage.store'
 import { useIntercomConnectionStore } from '@/store/intercomConnection.store'
 import { ByLook } from '@/components/look/ByLook'
 import { NlNewProductionPage, NlProductionOptionsPage } from './new-look/NlProductionOptionsPage'
+import type { OptionsSectionId } from './new-look/productionOptionsSections'
+import { NlControlRoom } from '@/pages/ProductionsPage/control-room/NlControlRoom'
 import { assignmentsByPad, compactSources, compactTargets, shiftAssignments, sourceMoveErrorMessage, syncRemoveShift, type SourceMoveOps } from '@/lib/source-moves'
 
 // ---------------------------------------------------------------------------
@@ -1466,6 +1468,47 @@ function statusErrorMessage(err: unknown, action: 'activate' | 'deactivate'): st
   return `Lost contact with the server while ${verb}. It may still finish; check the production's status before trying again.`
 }
 
+/**
+ * The copy buttons of a running production (studio#241): WHIP in per input,
+ * the program's WHEP address and each output's address. Shared by Classic's
+ * list and the new-look control room (OL-115).
+ */
+export function ProductionEndpointPills({ production, outputs, stromHost }: { production: Production; outputs: readonly ApiOutput[]; stromHost?: string }) {
+  return (
+    <>
+      {production.whipEndpoints?.filter((ep) => !production.sources.some((s) => s.mixerInput === ep.mixerInput && isGuestSlotAssignment(s))).map((ep) => {
+        const idx = /(\d+)$/.exec(ep.mixerInput)?.[1]
+        return (
+          <InlineCopyButton
+            key={ep.mixerInput}
+            label={`WHIP IN: Input ${idx !== undefined ? parseInt(idx, 10) + 1 : ep.mixerInput}`}
+            value={ep.url}
+          />
+        )
+      })}
+      {production.pgmWhepEndpoint && (
+        <InlineCopyButton label="WHEP OUT: PGM" value={production.pgmWhepEndpoint} />
+      )}
+      {production.outputAssignments?.flatMap((a) => {
+        const out = outputs.find((o) => o.id === a.outputId)
+        if (!out || out.outputType === 'whep' || !out.url) return []
+        // A caller output: where Strom sends it, without the passphrase.
+        // A listener or relay output: the address viewers dial (listener
+        // falls back to the Strom host); nothing to copy while unknown.
+        const dial = srtDirection(out.url) === 'caller'
+          ? stripPassphrase(out.url)
+          : dialInAddress(out.url, out.connect, stromHost)
+        if (!dial) return []
+        return [<InlineCopyButton key={a.outputId} label={`SRT OUT: ${out.name}`} value={dial} />]
+      })}
+      {production.whepOutputUrls?.map((w) => {
+        const out = outputs.find((o) => o.id === w.outputId)
+        return <InlineCopyButton key={w.outputId} label={`WHEP OUT: ${out?.name ?? 'Output'}`} value={w.url} />
+      })}
+    </>
+  )
+}
+
 export function ProductionsPanel() {
   // Phone tier (<768px): read-only. Hide every state-mutating control (#105).
   const isPhone = useIsPhone()
@@ -1518,6 +1561,8 @@ export function ProductionsPanel() {
 
   const [addOpen, setAddOpen] = useState(false)
   const [optionsId, setOptionsId] = useState<string | null>(null)
+  /** The section the new-look options page opens at (the control room's ready check, OL-115). */
+  const [optionsSection, setOptionsSection] = useState<OptionsSectionId | undefined>(undefined)
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
   const [saveFileId, setSaveFileId] = useState<string | null>(null)
   const [restoreOpen, setRestoreOpen] = useState(false)
@@ -1539,13 +1584,110 @@ export function ProductionsPanel() {
   const deleteTarget = deleteTargetId ? productions.find((p) => p.id === deleteTargetId) : null
   const saveFileProd = saveFileId ? productions.find((p) => p.id === saveFileId) : null
 
+  function activate(id: string) {
+    setStatusError(null)
+    updateStatus(id, 'active')
+      .then(() => setActiveProduction(id))
+      .catch((err: unknown) => setStatusError({ prodId: id, message: statusErrorMessage(err, 'activate') }))
+  }
+
+  function missingSecretsOf(prod: Production) {
+    return productionMissingSecrets(prod, pendingSecrets, { sources, outputs, storage: storageConnections, intercom: intercomStatus })
+  }
+
+  // Dialogs both looks use (the control room asks before deactivating as Classic does, #318 item 7).
+  const sharedDialogs = (
+    <>
+      {/* Deactivate confirmation modal */}
+      {deactivateTarget && (
+        <Modal open title="Deactivate Production" onClose={() => setDeactivateTarget(null)} className="max-w-sm">
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-[--color-text-primary]">
+              Deactivate <span className="font-semibold">{deactivateTarget.name}</span>? This will stop the live production.
+            </p>
+            <p className="text-sm text-[--color-text-secondary]">
+              Active users: <span className={(deactivateTarget.subscriberCount ?? 0) > 0 ? 'font-semibold text-orange-400' : ''}>{deactivateTarget.subscriberCount ?? 0}</span>
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setDeactivateTarget(null)}>Cancel</Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  const id = deactivateTarget.id
+                  setDeactivateTarget(null)
+                  setStatusError(null)
+                  updateStatus(id, 'inactive')
+                    .then(() => {
+                      if (useProductionStore.getState().activeProductionId === id) setActiveProduction(null)
+                    })
+                    .catch((err: unknown) => {
+                      setStatusError({ prodId: id, message: statusErrorMessage(err, 'deactivate') })
+                      void fetchAll()
+                    })
+                }}
+              >
+                Deactivate
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Delete confirmation modal */}
+      {deleteTarget && (
+        <Modal open title="Delete Production" onClose={() => setDeleteTargetId(null)} className="max-w-sm">
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-[--color-text-primary]">
+              Delete <span className="font-semibold">{deleteTarget.name}</span>? This cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setDeleteTargetId(null)}>Cancel</Button>
+              <Button variant="danger" onClick={() => void handleDelete(deleteTarget.id)}>Delete</Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Restore from file (studio#266) */}
+      {restoreOpen && <RestoreConfigDialog onClose={() => setRestoreOpen(false)} />}
+
+      {/* Save to file (studio#265) */}
+      {saveFileProd && (
+        <SaveProductionDialog production={saveFileProd} onClose={() => setSaveFileId(null)} />
+      )}
+
+    </>
+  )
+
   // New look (OL-116a, #327): Production options and New production are a
-  // page with sections in place of the list, not a modal. Classic is unchanged.
+  // page with sections in place of the list, not a modal. The list itself is
+  // the control room (OL-115, #318). Classic is unchanged.
   const newLookPage = optionsProd
-    ? <NlProductionOptionsPage key={optionsProd.id} production={optionsProd} onClose={() => setOptionsId(null)} />
+    ? <NlProductionOptionsPage key={optionsProd.id} production={optionsProd} initialSection={optionsSection} onClose={() => setOptionsId(null)} />
     : addOpen
       ? <NlNewProductionPage onClose={() => setAddOpen(false)} onCreated={() => { setAddOpen(false); void fetchAll() }} />
-      : undefined
+      : (
+        <>
+          <NlControlRoom
+            productions={productions}
+            outputs={outputs}
+            pendingStatus={pendingStatus}
+            isPhone={isPhone}
+            isLoading={isLoading}
+            stromHost={stromHost}
+            statusError={statusError}
+            missingSecretsOf={missingSecretsOf}
+            onNew={() => setAddOpen(true)}
+            onRestore={() => setRestoreOpen(true)}
+            onOptions={(id, section) => { setOptionsSection(section); setOptionsId(id) }}
+            onActivate={activate}
+            onDeactivate={handleDeactivateClick}
+            onSaveFile={setSaveFileId}
+            onDelete={setDeleteTargetId}
+          />
+          {sharedDialogs}
+        </>
+      )
 
   const panel = (
     <div className="flex flex-col gap-3">
@@ -1577,7 +1719,7 @@ export function ProductionsPanel() {
           const programMode = getProgramMode(airStartMs, now)
           const isOnAir = programMode === 'onair'
           const missingSecrets = !isActive && !isActivating
-            ? productionMissingSecrets(prod, pendingSecrets, { sources, outputs, storage: storageConnections, intercom: intercomStatus })
+            ? missingSecretsOf(prod)
             : []
 
           // Idle countdown — driven entirely by backend-supplied expiry timestamp
@@ -1603,7 +1745,7 @@ export function ProductionsPanel() {
                 if (isActive) void navigate(`/studio?production=${prod.id}`)
                 // Phone tier: opening the options/config modal would expose a
                 // state-mutating form, so inactive rows are inert at <768px (#105).
-                else if (!isPhone) setOptionsId(prod.id)
+                else if (!isPhone) { setOptionsSection(undefined); setOptionsId(prod.id) }
               }}
             >
               <StatusDot
@@ -1714,35 +1856,7 @@ export function ProductionsPanel() {
                   {/* Guest-slot WHIP endpoints are excluded — guests connect via their
                       per-invite guest-page link (Guests panel), not this manual-WHIP
                       copy affordance meant for regular "WHIP Input" sources. */}
-                  {isActive && prod.whipEndpoints?.filter((ep) => !prod.sources.some((s) => s.mixerInput === ep.mixerInput && isGuestSlotAssignment(s))).map((ep) => {
-                    const idx = /(\d+)$/.exec(ep.mixerInput)?.[1]
-                    return (
-                      <InlineCopyButton
-                        key={ep.mixerInput}
-                        label={`WHIP IN: Input ${idx !== undefined ? parseInt(idx, 10) + 1 : ep.mixerInput}`}
-                        value={ep.url}
-                      />
-                    )
-                  })}
-                  {isActive && prod.pgmWhepEndpoint && (
-                    <InlineCopyButton label="WHEP OUT: PGM" value={prod.pgmWhepEndpoint} />
-                  )}
-                  {isActive && prod.outputAssignments?.flatMap((a) => {
-                    const out = outputs.find((o) => o.id === a.outputId)
-                    if (!out || out.outputType === 'whep' || !out.url) return []
-                    // A caller output: where Strom sends it, without the passphrase.
-                    // A listener or relay output: the address viewers dial (listener
-                    // falls back to the Strom host); nothing to copy while unknown.
-                    const dial = srtDirection(out.url) === 'caller'
-                      ? stripPassphrase(out.url)
-                      : dialInAddress(out.url, out.connect, stromHost)
-                    if (!dial) return []
-                    return [<InlineCopyButton key={a.outputId} label={`SRT OUT: ${out.name}`} value={dial} />]
-                  })}
-                  {isActive && prod.whepOutputUrls?.map((w) => {
-                    const out = outputs.find((o) => o.id === w.outputId)
-                    return <InlineCopyButton key={w.outputId} label={`WHEP OUT: ${out?.name ?? 'Output'}`} value={w.url} />
-                  })}
+                  {isActive && <ProductionEndpointPills production={prod} outputs={outputs} stromHost={stromHost} />}
                 </div>
                 {!isActive && recordingOutputMissing(prod.sources, (prod.outputAssignments ?? []).map((a) => a.outputId), outputs) && (
                   <p role="alert" className="text-xs text-amber-400 mt-0.5">{RECORD_NO_OUTPUT_WARNING}</p>
@@ -1811,12 +1925,7 @@ export function ProductionsPanel() {
                     disabled={isActivating || isDeactivating}
                     onClick={(e) => {
                       e.stopPropagation()
-                      if (!isActivating) {
-                        setStatusError(null)
-                        updateStatus(prod.id, 'active')
-                          .then(() => setActiveProduction(prod.id))
-                          .catch((err: unknown) => setStatusError({ prodId: prod.id, message: statusErrorMessage(err, 'activate') }))
-                      }
+                      if (!isActivating) activate(prod.id)
                     }}
                     className="text-orange-500 hover:text-orange-400 border-transparent"
                   >
@@ -1828,7 +1937,7 @@ export function ProductionsPanel() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  onClick={(e) => { e.stopPropagation(); setOptionsId(prod.id) }}
+                  onClick={(e) => { e.stopPropagation(); setOptionsSection(undefined); setOptionsId(prod.id) }}
                   disabled={isActivating || isDeactivating}
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5" aria-hidden="true">
@@ -1862,56 +1971,6 @@ export function ProductionsPanel() {
         })}
       </div>
 
-      {/* Deactivate confirmation modal */}
-      {deactivateTarget && (
-        <Modal open title="Deactivate Production" onClose={() => setDeactivateTarget(null)} className="max-w-sm">
-          <div className="flex flex-col gap-4">
-            <p className="text-sm text-[--color-text-primary]">
-              Deactivate <span className="font-semibold">{deactivateTarget.name}</span>? This will stop the live production.
-            </p>
-            <p className="text-sm text-[--color-text-secondary]">
-              Active users: <span className={(deactivateTarget.subscriberCount ?? 0) > 0 ? 'font-semibold text-orange-400' : ''}>{deactivateTarget.subscriberCount ?? 0}</span>
-            </p>
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setDeactivateTarget(null)}>Cancel</Button>
-              <Button
-                variant="danger"
-                onClick={() => {
-                  const id = deactivateTarget.id
-                  setDeactivateTarget(null)
-                  setStatusError(null)
-                  updateStatus(id, 'inactive')
-                    .then(() => {
-                      if (useProductionStore.getState().activeProductionId === id) setActiveProduction(null)
-                    })
-                    .catch((err: unknown) => {
-                      setStatusError({ prodId: id, message: statusErrorMessage(err, 'deactivate') })
-                      void fetchAll()
-                    })
-                }}
-              >
-                Deactivate
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
-
-      {/* Delete confirmation modal */}
-      {deleteTarget && (
-        <Modal open title="Delete Production" onClose={() => setDeleteTargetId(null)} className="max-w-sm">
-          <div className="flex flex-col gap-4">
-            <p className="text-sm text-[--color-text-primary]">
-              Delete <span className="font-semibold">{deleteTarget.name}</span>? This cannot be undone.
-            </p>
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setDeleteTargetId(null)}>Cancel</Button>
-              <Button variant="danger" onClick={() => void handleDelete(deleteTarget.id)}>Delete</Button>
-            </div>
-          </div>
-        </Modal>
-      )}
-
       {/* Create modal */}
       {addOpen && (
         <CreateProductionModal
@@ -1920,13 +1979,7 @@ export function ProductionsPanel() {
         />
       )}
 
-      {/* Restore from file (studio#266) */}
-      {restoreOpen && <RestoreConfigDialog onClose={() => setRestoreOpen(false)} />}
-
-      {/* Save to file (studio#265) */}
-      {saveFileProd && (
-        <SaveProductionDialog production={saveFileProd} onClose={() => setSaveFileId(null)} />
-      )}
+      {sharedDialogs}
 
       {/* Options modal */}
       {optionsProd && (

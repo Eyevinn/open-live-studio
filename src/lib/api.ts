@@ -471,6 +471,12 @@ export interface ApiProduction {
    */
   outputErrors?: OutputError[]
   /**
+   * When the current run went on air (ISO 8601 UTC), set by the server
+   * (open-live#748, spec ol-115-control-room.md §2.1). Present only while
+   * `active`; absent on an older open-live, which then shows no duration.
+   */
+  startedAt?: string
+  /**
    * The multiviewer's tile grid of the running activation (OL-121,
    * open-live#735). Absent while not active or not read yet; `null` when Strom
    * reports none (older Strom) or one that does not match the built mixer.
@@ -513,6 +519,7 @@ type RawProduction = {
   endedReason?: string
   endedError?: string
   outputErrors?: unknown
+  startedAt?: unknown
   multiviewGrid?: unknown
 }
 
@@ -543,6 +550,7 @@ function normalizeProduction(d: RawProduction): ApiProduction {
     endedReason: typeof d.endedReason === 'string' ? d.endedReason : undefined,
     endedError: typeof d.endedError === 'string' ? d.endedError : undefined,
     outputErrors: parseOutputErrors(d) ?? undefined,
+    startedAt: d.status === 'active' && typeof d.startedAt === 'string' && Number.isFinite(Date.parse(d.startedAt)) ? d.startedAt : undefined,
     multiviewGrid: d.multiviewGrid === undefined ? undefined : parseMultiviewGrid(d.multiviewGrid),
   }
 }
