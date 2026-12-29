@@ -45,7 +45,7 @@ export function useElementProcessingActive(elementId: string): boolean {
 
 // ── One labelled control: slider + numeric entry ──────────────────────────────
 
-function ParamControl({ id, range, label, value, rejected, onChange }: {
+export function ParamControl({ id, range, label, value, rejected, onChange }: {
   id: string
   range: ParamRange
   label: string
