@@ -1,5 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { PageHeader } from '@/components/layout/PageHeader'
+import { LookToggle } from '@/components/look/LookToggle'
+import { NlPageHeader, NlTabs, nlTabPanelProps } from '@/components/new-look'
 import { ProductionsPanel } from '@/pages/SetupPage/ProductionsPanel'
 import { ConfigsPanel } from '@/pages/SetupPage/ConfigsPanel'
 import { InPageLeaveContext, type InPageLeaveRequest } from '@/pages/SetupPage/new-look/UnsavedChanges'
@@ -57,30 +59,43 @@ export function ProductionsPage() {
     : 'This production was deactivated by another user.'
 
   return (
-    <div className="flex flex-col h-full">
-      <PageHeader
-        title={isNewLook ? CONTROL_ROOM_TITLE : 'Productions'}
-        subtitle={isNewLook ? 'What is running comes first' : 'Manage productions and configurations'}
-      />
+    // In the new look the page is one surface, as on Inputs and outputs (OL-124b, #369).
+    <div className={cn('flex flex-col h-full', isNewLook && 'nl-surface')}>
+      {isNewLook ? (
+        <>
+          <NlPageHeader title={CONTROL_ROOM_TITLE} subtitle="What is running comes first" actions={<LookToggle />} />
+          <NlTabs
+            tabs={TABS.map((tab) => ({ id: tab.id, label: tabLabel(tab.id, isNewLook) }))}
+            activeTab={activeTab}
+            onTab={selectTab}
+            label={CONTROL_ROOM_TITLE}
+            idPrefix="nl-control-room"
+          />
+        </>
+      ) : (
+        <>
+          <PageHeader title="Productions" subtitle="Manage productions and configurations" />
 
-      <div className="flex border-b border-[--color-border] px-5 pt-2 gap-1">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => selectTab(tab.id)}
-            className={cn(
-              'px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors cursor-pointer',
-              activeTab === tab.id
-                ? 'border-[--color-accent] text-[--color-text-primary]'
-                : 'border-transparent text-[--color-text-muted] hover:text-orange-500',
-            )}
-          >
-            {tabLabel(tab.id, isNewLook)}
-          </button>
-        ))}
-      </div>
+          <div className="flex border-b border-[--color-border] px-5 pt-2 gap-1">
+            {TABS.map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => selectTab(tab.id)}
+                className={cn(
+                  'px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors cursor-pointer',
+                  activeTab === tab.id
+                    ? 'border-[--color-accent] text-[--color-text-primary]'
+                    : 'border-transparent text-[--color-text-muted] hover:text-orange-500',
+                )}
+              >
+                {tabLabel(tab.id, isNewLook)}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
-      <div className="flex-1 overflow-auto p-5">
+      <div {...(isNewLook ? nlTabPanelProps('nl-control-room', activeTab) : {})} className="flex-1 overflow-auto p-5">
         <InPageLeaveContext.Provider value={registerLeave}>
           {activeTab === 'productions' && <ProductionsPanel />}
           {activeTab === 'configs' && (isNewLook ? <NlSavedSettingsTab isPhone={isPhone} /> : <ConfigsPanel />)}

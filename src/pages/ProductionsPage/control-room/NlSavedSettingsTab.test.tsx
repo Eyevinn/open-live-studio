@@ -34,7 +34,7 @@ function panel(): HTMLElement {
 
 async function openSavedSettings() {
   render(<ProductionsPage />)
-  fireEvent.click(screen.getByRole('button', { name: 'Saved settings' }))
+  fireEvent.click(screen.getByRole('tab', { name: 'Saved settings' }))
   await screen.findByText('HD news', { selector: 'td span' })
 }
 
@@ -53,7 +53,7 @@ afterEach(() => {
 describe('Saved settings in the control room (OL-117d)', () => {
   it('is a tab called Saved settings in place of Configs, listing each with a summary', async () => {
     await openSavedSettings()
-    expect(screen.queryByRole('button', { name: 'Configs' })).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'Configs' })).toBeNull()
     expect(screen.queryByText('Classic configs content')).toBeNull()
     const names = screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[0]!.textContent)
     expect(names).toEqual(['HD news', 'Sport 50 fps'])
@@ -64,7 +64,7 @@ describe('Saved settings in the control room (OL-117d)', () => {
   it('says when there are none', async () => {
     vi.mocked(productionConfigsApi.list).mockResolvedValue([])
     render(<ProductionsPage />)
-    fireEvent.click(screen.getByRole('button', { name: 'Saved settings' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Saved settings' }))
     expect(await screen.findByText(SAVED_SETTINGS_EMPTY)).toBeTruthy()
   })
 
