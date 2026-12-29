@@ -27,7 +27,7 @@ commands are shared by both looks; only what is shown differs.
 
 | # | Function | Classic | New look |
 |---|---|---|---|
-| 1 | Help ("i") text on each production-screen panel (Multiviewer, PGM, Controller, Looks, Clips, Guests, PiP, Audio) | `SectionLabel tooltip=…` in `ControllerPage/index.tsx` | No help text in `components/new-look/NlPanel.tsx` or `ControllerPage/new-look/*`; only short `title` hints on buttons |
+| 1 | Help ("i") text on each production-screen panel (Multiviewer, PGM, Controller, Looks, Clips, Guests, PiP, Audio) | `SectionLabel tooltip=…` in `ControllerPage/index.tsx`, text in `ControllerPage/panelHelp.ts` (`PANEL_HELP`) | **present** since [#382](https://github.com/Eyevinn/open-live-studio/issues/382): `NlPanel help=…` shows an "i" button (hover, focus or tap; Escape closes) on all eight panels, text in `NEW_LOOK_PANEL_HELP` (Classic's text where it still fits) |
 | 2 | Help text on each production setting (`mix_latency`, `clock`, `pgm_*`, `bitrate`, `multiview_*`, `num_aux_buses`, `num_groups`, `ebu_main`, `num_pips`) | `PROP_TOOLTIPS` in `components/ui/ProductionConfigFields.tsx` | `NlPropertyFields` only reads `NEW_LOOK_PROPERTY_HINTS`, which has `multiview_layout` only; affects Production options, New production and Saved settings |
 | 3 | Shorter audio faders on tablet | `faderHeight={isTablet ? 160 : undefined}` on `AudioPanel` | `NlAudioPanel` has no tablet fader height; to be checked on a tablet (layout only, no command is lost) |
 
@@ -124,7 +124,7 @@ commands are shared by both looks; only what is shown differs.
 | Timer bar (program timer, start time, clock) | `TimerBar.tsx` | Same, in `NlTopBar` | present (Classic reused) |
 | Idle warning with Keep active | `IdleWarningBanner.tsx` | Same | present (Classic reused) |
 | Flow error banner | `FlowErrorBanner.tsx` | Same | present (Classic reused) |
-| Panel help ("i") text | `SectionLabel tooltip=` | none | missing → own issue (#1 above) |
+| Panel help ("i") text | `SectionLabel tooltip=`, `ControllerPage/panelHelp.ts` | `NlPanel help=`, `NEW_LOOK_PANEL_HELP` in `ControllerPage/panelHelp.ts` (#382) | present |
 | **Multiviewer panel**: picture, output picker, audio track, mute, full screen, pop out, hide | `ProgramPreview.tsx` and header | `new-look/MonitorPanels.tsx:NlMultiviewerPanel` (same picture), `ListenTo.tsx` | present |
 | **PGM panel**: same controls | `PgmPreview.tsx` and header | `MonitorPanels.tsx:NlPgmPanel` | present |
 | **Controller panel**: preview select, PiP select, Take, Auto, FTB, transition type and duration, tile badges | `TransitionPanel.tsx` | `new-look/NlControllerPanel.tsx` (FTB is a hold; can be turned off) | present |

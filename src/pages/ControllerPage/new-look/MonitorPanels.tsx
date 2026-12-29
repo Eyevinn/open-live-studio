@@ -8,6 +8,7 @@ import { PgmPreview, type PgmPreviewHandle } from '../PgmPreview'
 import { ListenTo } from './ListenTo'
 import { LabelsControl } from './LabelsControl'
 import { MonitorStatus } from './MonitorStatus'
+import { NEW_LOOK_PANEL_HELP } from '../panelHelp'
 
 /**
  * New-look multiviewer and PGM panels (OL-110, #313), shown with `?look=new`
@@ -130,6 +131,7 @@ export function NlMultiviewerPanel({ panelRef, multiviewerUrl, channels, selecte
   return panelShell(panelRef,
     <NlPanel
       title="Multiviewer"
+      help={NEW_LOOK_PANEL_HELP.multiviewer}
       className="flex-1"
       actions={
         <PanelActions panelName="multiviewer" isFullscreen={isFullscreen} onFullscreen={onFullscreen} onPopOut={onPopOut} onHide={onHide}>
@@ -170,6 +172,7 @@ export function NlPgmPanel({ panelRef, channels, selectedUrl, onSelectUrl, isFul
   return panelShell(panelRef,
     <NlPanel
       title="Program"
+      help={NEW_LOOK_PANEL_HELP.pgm}
       className="flex-1"
       actions={
         <PanelActions panelName="program" isFullscreen={isFullscreen} onFullscreen={onFullscreen} onPopOut={onPopOut} onHide={onHide}>

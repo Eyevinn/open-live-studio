@@ -5,6 +5,7 @@ import type { OutboundMessage } from '@/hooks/useControllerWs'
 import { CLIP_ON_AIR_TITLE, STATE_META, ScrubBar, formatMs, useClipSlot, type ClipLibraryEntry } from '../ClipPanel'
 import { NewClipDialog } from '../NewClipDialog'
 import { HideButton, PopOutButton, TallyTag } from './panel-parts'
+import { NEW_LOOK_PANEL_HELP } from '../panelHelp'
 
 /**
  * New-look Clips panel (OL-113, #316), shown with `?look=new`. Same commands
@@ -120,6 +121,7 @@ export function NlClipPanel({ clips, library, send, onHide, onPopOut }: NlClipPa
   return (
     <NlPanel
       title="Clips"
+      help={NEW_LOOK_PANEL_HELP.clips}
       className="flex-1 @container"
       actions={
         <>

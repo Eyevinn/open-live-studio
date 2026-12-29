@@ -7,6 +7,7 @@ import type { OutboundMessage } from '@/hooks/useControllerWs'
 import { TTL_OPTIONS, expiryLabel, guestName, useGuestPanel, type GuestSlotView } from '../GuestPanel'
 import { holdToTalkHandlers, useTalkbackDevices } from '../GuestTalkback'
 import { CopyButton, HideButton, PopOutButton } from './panel-parts'
+import { NEW_LOOK_PANEL_HELP } from '../panelHelp'
 
 /**
  * New-look Guests panel (OL-113, #316), shown with `?look=new`. Same state and
@@ -254,7 +255,7 @@ export function NlGuestPanel({ production, send, onHide, onPopOut }: NlGuestPane
   const { disabledReason, actionError, anyTalkbackLine, productionActive, slots } = panel
 
   return (
-    <NlPanel title="Guests" className="flex-1 @container" actions={<>{onPopOut && <PopOutButton panelName="Guests" onPopOut={onPopOut} />}<HideButton panelName="Guests" onHide={onHide} /></>}>
+    <NlPanel title="Guests" help={NEW_LOOK_PANEL_HELP.guests} className="flex-1 @container" actions={<>{onPopOut && <PopOutButton panelName="Guests" onPopOut={onPopOut} />}<HideButton panelName="Guests" onHide={onHide} /></>}>
       <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2">
         {disabledReason && (
           <p role="status" className="m-0 rounded-[var(--nl-radius-control)] bg-[var(--nl-warning)] text-[var(--nl-warning-ink)] px-2 py-1 text-xs font-semibold">
