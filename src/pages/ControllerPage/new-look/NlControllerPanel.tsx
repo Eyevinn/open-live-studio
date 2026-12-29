@@ -27,6 +27,7 @@ import {
 } from './controller-settings'
 import { FTB_HOLD_MS, useShiftHeld, type FtbHold } from './useFtbHold'
 import { HideButton } from './panel-parts'
+import { NEW_LOOK_PANEL_HELP } from '../panelHelp'
 
 /**
  * New-look controller (OL-109a, #334), shown with `?look=new`.
@@ -162,6 +163,7 @@ export function NlControllerPanel(props: NlControllerPanelProps) {
   return (
     <NlPanel
       title="Controller"
+      help={NEW_LOOK_PANEL_HELP.controller}
       className="flex-1 @container"
       data-testid="nl-controller"
       actions={

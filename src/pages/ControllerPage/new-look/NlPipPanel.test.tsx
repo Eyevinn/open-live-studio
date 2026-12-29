@@ -60,6 +60,16 @@ function dragQuarter(width: number) {
 }
 
 describe('NlPipPanel', () => {
+  it('has help on both render paths, with and without PiP slots (#382)', () => {
+    const { unmount } = renderPanel()
+    expect(screen.getByRole('button', { name: 'About the PiP editor panel' })).toBeTruthy()
+    unmount()
+    useProductionStore.setState({ pips: [] })
+    renderPanel()
+    expect(screen.getByText('No PiP slots in this flow.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'About the PiP editor panel' })).toBeTruthy()
+  })
+
   it('shows the settings beside the picture when the panel has room, stacked otherwise', () => {
     const { container } = renderPanel()
     fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))

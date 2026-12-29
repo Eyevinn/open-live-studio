@@ -6,6 +6,7 @@ import {
   useCropEditor, usePipEditor, type PipEditor,
 } from '../pip-editor'
 import { HideButton } from './panel-parts'
+import { NEW_LOOK_PANEL_HELP } from '../panelHelp'
 
 /**
  * New-look PiP editor (OL-113, #316), shown with `?look=new`. Same state and
@@ -364,14 +365,14 @@ export function NlPipPanel({ onApply, onPopOut, onHide }: NlPipPanelProps) {
 
   if (ed.pips.length === 0) {
     return (
-      <NlPanel title="PiP editor" className="flex-1" actions={actions}>
+      <NlPanel title="PiP editor" help={NEW_LOOK_PANEL_HELP.pip} className="flex-1" actions={actions}>
         <p className="m-0 text-xs text-[var(--nl-text-muted)]">No PiP slots in this flow.</p>
       </NlPanel>
     )
   }
 
   return (
-    <NlPanel title="PiP editor" className="flex-1 @container" actions={actions}>
+    <NlPanel title="PiP editor" help={NEW_LOOK_PANEL_HELP.pip} className="flex-1 @container" actions={actions}>
       <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-1">
           {ed.pips.length > 1 && (
