@@ -212,8 +212,9 @@ describe('the multiviewer\'s grid (OL-109b)', () => {
     expect(gridOf(pgmRow)).toEqual([String(rows), String(cols)])
     expect(sourceRow().style.gridTemplateColumns).toBe(`repeat(${cols}, minmax(0, 1fr))`)
     expect(pgmRow.style.gridTemplateColumns).toBe(`repeat(${cols}, minmax(0, 1fr))`)
-    expect(sourceRow().style.gridTemplateRows).toBe(`repeat(${rows}, minmax(2.75rem, 1fr))`)
-    expect(pgmRow.style.gridTemplateRows).toBe(`repeat(${rows}, 32px)`)
+    // Same rows in both, PGM row on (OL-127, #374).
+    expect(sourceRow().style.gridTemplateRows).toBe(`repeat(${rows}, minmax(32px, 1fr))`)
+    expect(pgmRow.style.gridTemplateRows).toBe(`repeat(${rows}, minmax(32px, 1fr))`)
     names(count, pips).forEach((name, tile) => {
       const at: [number, number] = [Math.floor(tile / cols), tile % cols]
       expect(cellOf(sourceRow(), name)).toEqual(at)
@@ -332,12 +333,13 @@ describe('room for Take with the PGM row on (OL-122, #364)', () => {
       expect(scrollArea().contains(el)).toBe(false)
     })
 
-    // Rows with a real minimum: a source row is never lower than a source button, a PGM row keeps 32 px.
+    // Rows with a real minimum: with the PGM row off a source row is never lower than a source button (44 px);
+    // with it on, both rows are the same and never lower than 32 px (OL-127, #374).
     const rows = sourceRow().getAttribute('data-rows')
-    expect(sourceRow().style.gridTemplateRows).toBe(`repeat(${rows}, minmax(2.75rem, 1fr))`)
+    expect(sourceRow().style.gridTemplateRows).toBe(`repeat(${rows}, ${showPgmRow ? 'minmax(32px, 1fr)' : 'minmax(2.75rem, 1fr)'})`)
     if (showPgmRow) {
       const pgmRow = screen.getByTestId('nl-pgm-row')
-      expect(pgmRow.style.gridTemplateRows).toBe(`repeat(${rows}, 32px)`)
+      expect(pgmRow.style.gridTemplateRows).toBe(sourceRow().style.gridTemplateRows)
       expect(pgmRow.style.gridTemplateColumns).toBe(sourceRow().style.gridTemplateColumns)
       expect(gridOf(pgmRow)).toEqual(gridOf(sourceRow()))
       names(count, pips).forEach((name) => expect(cellOf(pgmRow, name)).toEqual(cellOf(sourceRow(), name)))
@@ -719,5 +721,76 @@ describe('Classic', () => {
     const after = renderPage('classic').container.innerHTML
     expect(after).toBe(before)
     expect(screen.queryByTestId('nl-source-buttons')).toBeNull()
+  })
+})
+
+describe('PGM buttons as high as the source buttons (OL-127, #374)', () => {
+  const classes = (el: Element) => el.className.split(/\s+/)
+  const pgmArea = () => screen.getByTestId('nl-pgm-area')
+  const sourceArea = () => screen.getByTestId('nl-source-area')
+
+  it.each([
+    { name: '4 sources and a PiP', count: 4, pips: 1 },
+    { name: '12 sources and a PiP', count: 12, pips: 1 },
+  ])('$name, PGM row on: both rows have the same rows and columns and share the free height', ({ count, pips }) => {
+    localStorage.setItem(CONTROLLER_SETTINGS_KEY, JSON.stringify({ showPgmRow: true }))
+    setup(count, { multiviewGrid: null })
+    useProductionStore.setState({ pips: Array.from({ length: pips }, () => noBgPip) })
+    renderPage()
+    const pgmRow = screen.getByTestId('nl-pgm-row')
+    const rows = sourceRow().getAttribute('data-rows')
+    expect(gridOf(pgmRow)).toEqual(gridOf(sourceRow()))
+    expect(pgmRow.style.gridTemplateColumns).toBe(sourceRow().style.gridTemplateColumns)
+    expect(pgmRow.style.gridTemplateRows).toBe(`repeat(${rows}, minmax(32px, 1fr))`)
+    expect(sourceRow().style.gridTemplateRows).toBe(pgmRow.style.gridTemplateRows)
+
+    // Each row's area grows by the same share of the free height; neither is held at its own height.
+    for (const area of [pgmArea(), sourceArea()]) {
+      expect(classes(area)).toContain('flex-1')
+      expect(classes(area)).not.toContain('shrink-0')
+    }
+    expect(pgmArea().contains(pgmRow)).toBe(true)
+    expect(sourceArea().contains(sourceRow())).toBe(true)
+    expect(classes(pgmRow)).toContain('flex-1')
+    expect(classes(sourceRow())).toContain('flex-1')
+
+    // A PGM button fills its cell (no fixed height) and a source button may get as low as it: 32 px, not 44.
+    const pgmButtons = within(pgmRow).getAllByRole('button')
+    const sourceButtons = within(sourceRow()).getAllByRole('button')
+    expect(pgmButtons).toHaveLength(count + pips)
+    expect(sourceButtons).toHaveLength(count + pips)
+    pgmButtons.forEach((b) => {
+      expect(classes(b)).toContain('min-h-8')
+      expect(classes(b)).not.toContain('h-8')
+    })
+    sourceButtons.forEach((b) => {
+      expect(classes(b)).toContain('min-h-8')
+      expect(classes(b)).not.toContain('min-h-11')
+    })
+  })
+
+  it('PGM row on: the PGM buttons keep their red outline and label, and a click still cuts to air', () => {
+    localStorage.setItem(CONTROLLER_SETTINGS_KEY, JSON.stringify({ showPgmRow: true }))
+    setup(3)
+    renderPage()
+    const pgmRow = screen.getByTestId('nl-pgm-row')
+    expect(pgmRow.getAttribute('aria-labelledby')).toBe('nl-pgm-row-label')
+    expect(screen.getByText('PGM: a click cuts to air')).toBeTruthy()
+    const cam3 = within(pgmRow).getByRole('button', { name: /^Cam 3/ })
+    expect(cam3.className).toContain('shadow-[inset_0_0_0_1px_var(--nl-on-air)]')
+    fireEvent.click(cam3)
+    expect(lastSent()).toMatchObject({ type: 'CUT', mixerInput: 'video_in_2' })
+  })
+
+  it('PGM row off: the source buttons look as today', () => {
+    setup(12, { multiviewGrid: null })
+    renderPage()
+    expect(screen.queryByTestId('nl-pgm-row')).toBeNull()
+    const rows = sourceRow().getAttribute('data-rows')
+    expect(sourceRow().style.gridTemplateRows).toBe(`repeat(${rows}, minmax(2.75rem, 1fr))`)
+    within(sourceRow()).getAllByRole('button').forEach((b) => {
+      expect(classes(b)).toContain('min-h-11')
+      expect(classes(b)).not.toContain('min-h-8')
+    })
   })
 })
