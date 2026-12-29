@@ -18,6 +18,7 @@ import { OPTIONS_SECTIONS, SECTION_PROPERTIES, type OptionsSectionId } from './p
 import { UnsavedChangesDialog, useUnsavedChangesGuard } from './UnsavedChanges'
 import { NlReadyCheck } from './NlReadyCheck'
 import { useReadyCheck } from './useReadyCheck'
+import { multiviewLayoutWarnings } from '@/lib/activation-warnings'
 
 /**
  * Production options in the new look (OL-116a, #327): a page with sections
@@ -316,7 +317,7 @@ export function NlProductionOptionsPage({ production, onClose, initialSection = 
           </div>
         )
       default:
-        return <NlPropertyFields groups={SECTION_PROPERTIES[section] ?? []} properties={o.tProps} values={o.configValues} onChange={o.cfgOnChange} />
+        return <NlPropertyFields groups={SECTION_PROPERTIES[section] ?? []} properties={o.tProps} values={o.configValues} onChange={o.cfgOnChange} warnings={{ multiview_layout: multiviewLayoutWarnings(production) }} />
     }
   }
 
