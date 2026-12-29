@@ -148,10 +148,13 @@ export function TransitionPanel({ onCut, onAuto, onFtb, onSelectPvw, onSetOvl, o
   }, [onSetOvl])
 
   const {
-    pgmInput, pvwInput, isFtb,
+    pgmInput, pvwInput, isFtb, ftbActive,
     transitionType, transitionDurationMs, tBarPosition,
     setTransitionType, setTransitionDuration, setTBarPosition,
   } = useProductionStore()
+  // Black as the server last reported it (FTB_STATE, also sent on connect), so a
+  // reload or a pop-out opened while black shows it; the local toggle until then.
+  const black = ftbActive ?? isFtb
 
   // Custom input keeps its own value; presets don't overwrite it
   const [customMs, setCustomMs] = useState(() =>
@@ -384,9 +387,10 @@ export function TransitionPanel({ onCut, onAuto, onFtb, onSelectPvw, onSetOvl, o
           </button>
           <button
             onClick={onFtb}
+            aria-pressed={black}
             className={cn(
               'btn-hardware flex-1 text-[10px] font-bold uppercase tracking-widest border transition-colors cursor-pointer',
-              isFtb
+              black
                 ? 'text-white border-zinc-400 bg-zinc-700'
                 : 'text-zinc-500 bg-zinc-900 border-zinc-700 hover:text-zinc-300',
             )}

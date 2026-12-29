@@ -115,8 +115,9 @@ interface ProductionState {
   /**
    * Fade to black as the server last reported it (`FTB_STATE`), or as this
    * client last asked for it. Null until either happens. Read by the new-look
-   * controller (OL-109a, #334) so "Black on air" follows Companion and other
-   * clients too; Classic keeps its local `isFtb` toggle.
+   * controller (OL-109a, #334) and by Classic's and the pop-out's FTB button
+   * (OL-123b, #367), so the button follows Companion, other clients and a
+   * reload too; they fall back to the local `isFtb` toggle while this is null.
    */
   ftbActive: boolean | null
   transitionType: TransitionType

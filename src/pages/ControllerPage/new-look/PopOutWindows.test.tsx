@@ -389,6 +389,19 @@ describe('keyboard shortcuts', () => {
     expect(send.mock.calls.map(([m]) => m)).toEqual(inMain)
   })
 
+  // OL-123b (#367): a pop-out is a fresh window with an empty store; the server's
+  // connect-time FTB_STATE must survive the pane picking its production.
+  it.each(['new', 'classic'] as const)('a %s controller pop-out opened while black shows it', (look) => {
+    useProductionStore.setState(initialProduction, true)
+    renderPane('controller', look)
+    expect(useProductionStore.getState().activeProductionId).toBe('p1')
+    act(() => { useProductionStore.getState().applyFtbState(true) })
+    act(() => { useProductionsStore.setState({ productions: [production()] }) })
+    expect(useProductionStore.getState().ftbActive).toBe(true)
+    if (look === 'new') expect(screen.getByTestId('nl-ftb').textContent).toContain('Black on air')
+    else expect(screen.getByRole('button', { name: 'FTB' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('other pop-outs ignore the shortcuts', () => {
     renderPane('audio')
     key('Space')

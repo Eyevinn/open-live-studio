@@ -439,7 +439,7 @@ describe('unsaved changes', () => {
     useProductionsStore.setState({ productions: [production({ values: { ...HD_NEWS.values } })] })
     useLookStore.setState({ look: 'new' })
     renderInRouter(<ProductionsPage />)
-    const savedSettingsTab = () => screen.getByRole('button', { name: 'Saved settings' })
+    const savedSettingsTab = () => screen.getByRole('tab', { name: 'Saved settings' })
 
     // Nothing changed: the tab switches at once.
     fireEvent.click(screen.getByRole('button', { name: /Options/ }))
@@ -448,7 +448,7 @@ describe('unsaved changes', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(await screen.findByRole('button', { name: 'New saved settings' })).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Productions' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Productions' }))
     fireEvent.click(screen.getByRole('button', { name: /Options/ }))
     openSection('Picture quality')
     select(screen.getAllByLabelText('Resolution')[0]!, '3840x2160')
@@ -470,13 +470,13 @@ describe('unsaved changes', () => {
     renderInRouter(<ProductionsPage />)
     fireEvent.click(screen.getByRole('button', { name: 'New production' }))
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Match' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Saved settings' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Saved settings' }))
     const dialog = await screen.findByRole('alertdialog')
     expect(within(dialog).queryByRole('button', { name: 'Save and leave' })).toBeNull()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }))
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Match')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Saved settings' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Saved settings' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Leave without saving' }))
     expect(await screen.findByRole('button', { name: 'New saved settings' })).toBeTruthy()
     expect(vi.mocked(productionsApi.create)).not.toHaveBeenCalled()
