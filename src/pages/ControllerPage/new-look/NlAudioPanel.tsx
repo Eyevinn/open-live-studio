@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { NlButton, NlPanel, NlTextField } from '@/components/new-look'
 import { cn } from '@/lib/cn'
@@ -23,12 +23,29 @@ import {
 } from '@/lib/loudness'
 import { monitorSource, monitorSourceText } from '@/lib/monitor-source'
 import {
+  AUDIO_PARTS,
   loadAudioViewPrefs,
   saveAudioViewPrefs,
+  viewFor,
+  withView,
+  type AudioPart,
   type AudioView,
   type AudioViewPrefs,
+  type HiddenParts,
   type ListenMode,
 } from '@/lib/audio-view'
+import {
+  NOTHING_OUTSIDE,
+  STRIP_MAX_WIDTH,
+  STRIP_MIN_WIDTH,
+  anyGroupOffOrLow,
+  heardChannelIds,
+  outsideText,
+  sameStripsOutside,
+  scrollStep,
+  stripsOutside,
+  type StripsOutside,
+} from '@/lib/audio-strip-layout'
 import { useElementProcessingActive } from '../ProcessingPanel'
 import { useChannelStripCommands } from '../useChannelStripCommands'
 import { useAuxMasterCommands, useAuxSendCommands } from '../useAuxCommands'
@@ -56,8 +73,15 @@ import { NlEffectsPanel, type FxChannel } from './NlEffectsPanel'
  * loudness on Main when loudness is on for the production, and the AFV fade
  * times in Settings.
  *
+ * OL-111c (#339): channels share the width up to a maximum and keep a
+ * minimum, the row scrolls when they do not fit, and Main (or the AUX's own
+ * strip) stays in place. A mark at the edge says how many strips are out of
+ * view, with a red dot when one of them is heard in the program, and scrolls
+ * to them. MON, the groups and the channels can be hidden in Settings; a
+ * hidden part leaves a narrow bar that brings it back. The Audio layout starts
+ * in Full, other layouts in Simple, and each remembers the user's choice.
+ *
  * Same commands as Classic (`useChannelStripCommands`, `useAuxCommands`).
- * Widths and show/hide come in OL-111c.
  */
 
 type SendFn = (msg: OutboundMessage) => void
@@ -206,10 +230,19 @@ interface StripShellProps {
   aside?: ReactNode
   /** Name of the fader for screen readers. Defaults to "<label> fader". */
   faderLabel?: string
+  /**
+   * Main and an AUX's own strip keep the minimum width ('fixed'), and stay in
+   * place while the row scrolls ('pinned'). Other strips share the free width
+   * up to the maximum ('fluid', the default).
+   */
+  width?: 'fluid' | 'fixed' | 'pinned'
   children: ReactNode
 }
 
-function StripShell({ label, shortLabel, meterId, level, onFader, live, heard = false, onName, nameExpanded, nameTitle, selected = false, numMeterChannels, aside, faderLabel, children }: StripShellProps) {
+const FLUID_STRIP_STYLE = { flex: `1 0 ${STRIP_MIN_WIDTH}px`, minWidth: STRIP_MIN_WIDTH, maxWidth: STRIP_MAX_WIDTH }
+const FIXED_STRIP_STYLE = { width: STRIP_MIN_WIDTH, flex: 'none' }
+
+function StripShell({ label, shortLabel, meterId, level, onFader, live, heard = false, onName, nameExpanded, nameTitle, selected = false, numMeterChannels, aside, faderLabel, width = 'fluid', children }: StripShellProps) {
   const shown = shortLabel ?? label
   return (
     <div
@@ -217,8 +250,11 @@ function StripShell({ label, shortLabel, meterId, level, onFader, live, heard = 
       aria-label={label}
       data-heard={heard}
       data-meter-id={meterId}
+      data-pinned={width === 'pinned' ? '' : undefined}
+      style={width === 'fluid' ? FLUID_STRIP_STYLE : FIXED_STRIP_STYLE}
       className={cn(
-        'flex flex-col w-[76px] shrink-0 min-h-0 border-r border-[var(--nl-line)]',
+        'flex flex-col min-h-0 border-r border-[var(--nl-line)]',
+        width === 'pinned' && 'sticky left-0 z-[2]',
         selected ? 'bg-[var(--nl-accent-tint)]' : 'bg-[var(--nl-panel)]',
       )}
     >
@@ -528,8 +564,10 @@ function LoudnessDetails({ send, onClose }: { send: SendFn; onClose: () => void 
   )
 }
 
-function NlMainStrip({ send, view, fxOpen, onToggleFx, loudnessOn, loudnessOpen, onToggleLoudness }: {
+function NlMainStrip({ send, view, pinned, fxOpen, onToggleFx, loudnessOn, loudnessOpen, onToggleLoudness }: {
   send: SendFn; view: AudioView; fxOpen: boolean; onToggleFx: () => void
+  /** Stays in place while the row scrolls (not while effects take the width). */
+  pinned: boolean
   /** Loudness is on for the production: show the average, the bar and the details. */
   loudnessOn: boolean; loudnessOpen: boolean; onToggleLoudness: () => void
 }) {
@@ -539,6 +577,7 @@ function NlMainStrip({ send, view, fxOpen, onToggleFx, loudnessOn, loudnessOpen,
     <StripShell
       label="Main"
       meterId={MAIN_ELEMENT_ID}
+      width={pinned ? 'pinned' : 'fixed'}
       level={cmd.level}
       onFader={cmd.changeFader}
       live={cmd.mode !== 'off'}
@@ -620,11 +659,11 @@ function NlMonitorStrip({ send }: { send: SendFn }) {
 // ── AUX ─────────────────────────────────────────────────────────────────────
 
 /** The AUX's own fader and On, and whether its sends are before or after the channel fader. */
-function NlAuxMasterStrip({ auxBus, pre, send }: { auxBus: number; pre: boolean | undefined; send: SendFn }) {
+function NlAuxMasterStrip({ auxBus, pre, pinned, send }: { auxBus: number; pre: boolean | undefined; pinned: boolean; send: SendFn }) {
   const cmd = useAuxMasterCommands({ auxBus, send })
   const name = `AUX ${auxBus}`
   return (
-    <StripShell label={name} meterId={`aux${auxBus}`} level={cmd.level} onFader={cmd.changeFader} live={!cmd.muted}>
+    <StripShell label={name} meterId={`aux${auxBus}`} width={pinned ? 'pinned' : 'fixed'} level={cmd.level} onFader={cmd.changeFader} live={!cmd.muted}>
       <div
         className="h-6 px-1 flex items-center justify-center text-[11px] text-[var(--nl-text-muted)] truncate"
         title="Set in Production options"
@@ -739,16 +778,176 @@ function ChannelDetails({ elementId, label, numGroups, send, fxOpen, onToggleFx,
   )
 }
 
-/** All tracks of one source together under its name. */
-function TrackGroup({ name, children }: { name: string; children: ReactNode }) {
+/** All tracks of one source together under its name, sharing the width as that many strips. */
+function TrackGroup({ name, count, children }: { name: string; count: number; children: ReactNode }) {
   return (
-    <div role="group" aria-label={`${name} audio tracks`} className="flex flex-col shrink-0 min-h-0">
+    <div
+      role="group"
+      aria-label={`${name} audio tracks`}
+      className="flex flex-col min-h-0"
+      style={{ flex: `${count} 0 ${count * STRIP_MIN_WIDTH}px`, maxWidth: count * STRIP_MAX_WIDTH }}
+    >
       <div className="h-[18px] px-1 text-center text-[11px] font-semibold text-[var(--nl-text-muted)] truncate border-r border-b border-[var(--nl-line)]" title={name}>
         {name}
       </div>
       <div className="flex flex-1 min-h-0">{children}</div>
     </div>
   )
+}
+
+// ── Hidden parts and strips out of view (OL-111c) ──────────────────────────
+
+/** The channels heard in the program, from the same stores as the strips' red dots. */
+function useHeardChannels(numGroups: number): Set<string> {
+  const audio = useAudioStore(useShallow((s) => ({
+    elements: s.elements, levels: s.levels, muted: s.muted, afv: s.afv,
+    grpSendEnabled: s.grpSendEnabled, grpMasterLevel: s.grpMasterLevel, grpMasterMuted: s.grpMasterMuted,
+  })))
+  const pgmInput = useProductionStore((s) => s.pgmInput)
+  return useMemo(
+    () => heardChannelIds(audio, pgmInput, audio.elements.filter((e) => e.elementId !== MAIN_ELEMENT_ID && e.mixerInput !== null), numGroups),
+    [audio, pgmInput, numGroups],
+  )
+}
+
+type FoldDot = 'red' | 'yellow' | null
+
+/** What a hidden part leaves: a narrow bar with its name that brings it back. */
+function FoldBar({ part, name, dot, why, onShow }: { part: AudioPart; name: string; dot: FoldDot; why: string | null; onShow: () => void }) {
+  const label = `Show ${name}${why ? `. ${why}` : ''}`
+  return (
+    <button
+      type="button"
+      onClick={onShow}
+      aria-label={label}
+      title={label}
+      data-fold={part}
+      data-dot={dot ?? undefined}
+      className={cn(
+        'flex flex-col items-center gap-2 w-[26px] shrink-0 py-2 px-0 border-0 border-r border-[var(--nl-line)] bg-[var(--nl-button)] hover:bg-[var(--nl-button-hover)]',
+        'text-xs font-semibold text-[var(--nl-text-muted)] cursor-pointer hover:text-[var(--nl-text)]',
+        'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--nl-accent)]',
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn('w-2 h-2 rounded-full shrink-0', dot === 'red' ? 'bg-[var(--nl-on-air)]' : dot === 'yellow' ? 'bg-[var(--nl-warning)]' : 'invisible')}
+      />
+      <span className="whitespace-nowrap" style={{ writingMode: 'vertical-rl' }}>{name}</span>
+    </button>
+  )
+}
+
+/** Hidden channels: a red dot when one of them is heard in the program. */
+function ChannelsFold({ numGroups, onShow }: { numGroups: number; onShow: () => void }) {
+  const heard = useHeardChannels(numGroups).size > 0
+  return <FoldBar part="channels" name="Channels" dot={heard ? 'red' : null} why={heard ? 'A hidden channel is heard in the program' : null} onShow={onShow} />
+}
+
+/** Hidden groups: a yellow dot when a group is off or low (fader under −20 dB). */
+function GroupsFold({ numGroups, onShow }: { numGroups: number; onShow: () => void }) {
+  const warn = useAudioStore((s) => anyGroupOffOrLow(s.grpMasterMuted, s.grpMasterLevel, numGroups))
+  return <FoldBar part="groups" name="Groups" dot={warn ? 'yellow' : null} why={warn ? 'A group is off or low' : null} onShow={onShow} />
+}
+
+/** Hidden MON: a yellow dot while MON plays a channel instead of Main. */
+function MonFold({ onShow }: { onShow: () => void }) {
+  const listening = useAudioStore((s) => s.elements.some((e) => s.pfl[e.elementId] || s.afl[e.elementId]))
+  return <FoldBar part="mon" name="MON" dot={listening ? 'yellow' : null} why={listening ? 'You are listening to a channel' : null} onShow={onShow} />
+}
+
+/** Out of view: how many strips on each side, a red dot when one is heard, and a click scrolls to them. */
+function EdgeMark({ outside, numGroups, onScroll }: { outside: StripsOutside; numGroups: number; onScroll: (dir: -1 | 1) => void }) {
+  const heard = useHeardChannels(numGroups)
+  return (
+    <div role="group" aria-label="Strips out of view" className="flex flex-col gap-[3px] w-[34px] shrink-0 pl-1">
+      {(['left', 'right'] as const).map((side) => {
+        const list = outside[side]
+        const hot = list.some((s) => heard.has(s.id))
+        const text = outsideText(side, list, heard)
+        return (
+          <button
+            key={side}
+            type="button"
+            disabled={list.length === 0}
+            onClick={() => onScroll(side === 'left' ? -1 : 1)}
+            aria-label={text}
+            title={text}
+            data-side={side}
+            data-heard={hot}
+            className={cn(
+              'flex-1 flex flex-col items-center justify-center gap-[5px] p-0 border-0 rounded-[var(--nl-radius-control)] text-[13px] font-bold',
+              'focus-visible:outline-2 focus-visible:outline-[var(--nl-accent)]',
+              list.length ? 'bg-[var(--nl-button)] text-[var(--nl-text)] cursor-pointer hover:bg-[var(--nl-button-hover)]' : 'bg-transparent text-[var(--nl-text-muted)] opacity-40 cursor-default',
+            )}
+          >
+            <span aria-hidden="true" className={cn('w-[9px] h-[9px] rounded-full', hot ? 'bg-[var(--nl-on-air)]' : 'invisible')} />
+            <span aria-hidden="true">{list.length ? `+${list.length}` : ''}</span>
+            <span aria-hidden="true" className="text-[17px] leading-none">{side === 'left' ? '‹' : '›'}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+interface RowOverflow {
+  /** The row is wider than its visible part, so it scrolls. */
+  overflow: boolean
+  outside: StripsOutside
+}
+
+const NO_OVERFLOW: RowOverflow = { overflow: false, outside: NOTHING_OUTSIDE }
+
+/**
+ * Which strips of the scrolling row are out of view. Measured after every
+ * render of the panel, on scroll and when the row is resized; a state update
+ * only when the answer changes. Meters do not re-render the panel.
+ */
+function useRowOverflow(ref: RefObject<HTMLDivElement | null>, rendered: boolean) {
+  const [state, setState] = useState<RowOverflow>(NO_OVERFLOW)
+  const measure = useCallback(() => {
+    const row = ref.current
+    if (!row) return
+    const overflow = row.scrollWidth - row.clientWidth >= 3
+    let next = NO_OVERFLOW
+    if (overflow) {
+      const box = row.getBoundingClientRect()
+      const pinned = row.querySelector<HTMLElement>(':scope > [data-pinned]')
+      const left = pinned ? pinned.getBoundingClientRect().right : box.left
+      const strips = Array.from(row.querySelectorAll<HTMLElement>('[data-meter-id]:not([data-pinned])'), (n) => {
+        const r = n.getBoundingClientRect()
+        return { id: n.dataset.meterId ?? '', label: n.getAttribute('aria-label') ?? '', left: r.left, right: r.right }
+      })
+      next = { overflow, outside: stripsOutside({ left, right: box.right }, strips) }
+    }
+    setState((prev) => (prev.overflow === next.overflow && sameStripsOutside(prev.outside, next.outside) ? prev : next))
+  }, [ref])
+
+  useLayoutEffect(measure)
+
+  useEffect(() => {
+    const row = ref.current
+    if (!row) return
+    row.addEventListener('scroll', measure, { passive: true })
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(row)
+    return () => {
+      row.removeEventListener('scroll', measure)
+      observer?.disconnect()
+    }
+  }, [ref, measure, rendered])
+
+  const scroll = useCallback((dir: -1 | 1) => {
+    const row = ref.current
+    if (!row) return
+    const pinned = row.querySelector<HTMLElement>(':scope > [data-pinned]')
+    const strip = row.querySelector<HTMLElement>('[data-meter-id]:not([data-pinned])')
+    const step = scrollStep(row.clientWidth - (pinned?.offsetWidth ?? 0), strip?.offsetWidth ?? STRIP_MIN_WIDTH)
+    row.scrollBy?.({ left: dir * step, behavior: 'smooth' })
+  }, [ref])
+
+  return { ...state, scroll }
 }
 
 // ── Header controls ─────────────────────────────────────────────────────────
@@ -815,7 +1014,15 @@ function AfvFadeTimes({ send }: { send: SendFn }) {
   )
 }
 
-function AudioSettings({ listen, onListen, send }: { listen: ListenMode; onListen: (l: ListenMode) => void; send: SendFn }) {
+const PART_NAME: Record<AudioPart, string> = { mon: 'MON', groups: 'Groups', channels: 'Channels' }
+
+function AudioSettings({ listen, onListen, hidden, onToggleHidden, hasGroups, send }: {
+  listen: ListenMode; onListen: (l: ListenMode) => void
+  hidden: HiddenParts; onToggleHidden: (part: AudioPart) => void
+  /** The production has groups (otherwise there is nothing to show or hide). */
+  hasGroups: boolean
+  send: SendFn
+}) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const popId = useId()
@@ -823,7 +1030,7 @@ function AudioSettings({ listen, onListen, send }: { listen: ListenMode; onListe
   useClickOutside(open, rootRef, close)
   return (
     <div ref={rootRef} className="relative">
-      <NlButton size="sm" aria-expanded={open} aria-controls={open ? popId : undefined} onClick={() => setOpen((o) => !o)} title="Listening and fade times">
+      <NlButton size="sm" aria-expanded={open} aria-controls={open ? popId : undefined} onClick={() => setOpen((o) => !o)} title="Show or hide parts, listening and fade times">
         Settings
       </NlButton>
       {open && (
@@ -834,6 +1041,17 @@ function AudioSettings({ listen, onListen, send }: { listen: ListenMode; onListe
           className="absolute right-0 top-full mt-1 w-64 p-3 flex flex-col gap-3 rounded-[var(--nl-radius-panel)] bg-[var(--nl-popover)] shadow-[0_8px_24px_#000a] text-[var(--nl-text)]"
           style={{ zIndex: 20 }}
         >
+          <div role="group" aria-label="Show" className="flex flex-col gap-1">
+            <span className="text-xs font-semibold">Show</span>
+            <div className="flex gap-1">
+              {AUDIO_PARTS.filter((part) => part !== 'groups' || hasGroups).map((part) => (
+                <NlButton key={part} size="sm" className="flex-1" selected={!hidden[part]} onClick={() => onToggleHidden(part)}>
+                  {PART_NAME[part]}
+                </NlButton>
+              ))}
+            </div>
+            <p className="m-0 text-[11px] text-[var(--nl-text-muted)]">A hidden part leaves a narrow bar in the mix. Click it to bring the part back.</p>
+          </div>
           <div role="group" aria-label="Listen in Simple" className="flex flex-col gap-1">
             <span className="text-xs font-semibold">Listen in Simple</span>
             <div className="flex gap-1">
@@ -860,6 +1078,8 @@ export interface NlAudioPanelProps {
   auxBusPre?: Readonly<Record<number, boolean>>
   /** Loudness is on for the production (`ebu_main`). Off: nothing about loudness is shown. */
   loudnessOn?: boolean
+  /** The production screen uses the Audio layout (OL-108b): the panel starts in Full there. */
+  audioLayout?: boolean
   onHide: () => void
   /** Pops the audio mixer out to its own window. */
   onPopOut?: () => void
@@ -867,7 +1087,7 @@ export interface NlAudioPanelProps {
 
 const MAIN_TAB = 'main'
 
-export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, loudnessOn = false, onHide, onPopOut }: NlAudioPanelProps) {
+export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, loudnessOn = false, audioLayout = false, onHide, onPopOut }: NlAudioPanelProps) {
   const elements = useAudioStore((s) => s.elements)
   const tabsId = useId()
   const auxBuses = Array.from({ length: Math.max(0, numAuxBuses) }, (_, i) => i + 1)
@@ -879,11 +1099,15 @@ export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, 
   const [loudnessChoice, setLoudnessOpen] = useState(false)
   const loudnessOpen = loudnessOn && auxBus === null && loudnessChoice
   const [prefs, setPrefs] = useState<AudioViewPrefs>(() => loadAudioViewPrefs(browserStorage()))
-  const updatePrefs = (patch: Partial<AudioViewPrefs>) => setPrefs((p) => {
-    const next = { ...p, ...patch }
+  const updatePrefs = (change: (p: AudioViewPrefs) => AudioViewPrefs) => setPrefs((p) => {
+    const next = change(p)
     saveAudioViewPrefs(browserStorage(), next)
     return next
   })
+  const view = viewFor(prefs, audioLayout)
+  const hidden = prefs.hidden
+  const toggleHidden = (part: AudioPart) => updatePrefs((p) => ({ ...p, hidden: { ...p.hidden, [part]: !p.hidden[part] } }))
+  const showPart = (part: AudioPart) => updatePrefs((p) => ({ ...p, hidden: { ...p.hidden, [part]: false } }))
 
   const groupBuses = Array.from({ length: Math.max(0, numGroups) }, (_, i) => i + 1)
   const hasMain = elements.some((e) => e.elementId === MAIN_ELEMENT_ID)
@@ -938,8 +1162,12 @@ export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, 
     const strip = Array.from(stripsRef.current?.querySelectorAll<HTMLElement>('[data-meter-id]') ?? []).find((n) => n.dataset.meterId === fxElementId)
     strip?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [fxElementId])
-  const showDetails = auxBus === null && prefs.view === 'simple' && details !== null && elements.some((e) => e.elementId === details.elementId)
+  const showDetails = auxBus === null && view === 'simple' && details !== null && elements.some((e) => e.elementId === details.elementId)
   const showFx = auxBus === null && fxOpen
+  // Main (or the AUX's own strip) stays in place while the row scrolls, except
+  // while the effects take the width: then the channel being edited needs it.
+  const pinned = !showFx
+  const row = useRowOverflow(stripsRef, elements.length > 0)
 
   const changeTab = (id: string) => {
     setTabChoice(id)
@@ -953,8 +1181,15 @@ export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, 
       className="flex-1"
       actions={<>
         {tabs.length > 1 && elements.length > 0 && <AudioTabs tabs={tabs} active={tab} onChange={changeTab} panelId={tabsId} />}
-        <ViewSwitch view={prefs.view} onChange={(view) => updatePrefs({ view })} />
-        <AudioSettings listen={prefs.listen} onListen={(listen) => updatePrefs({ listen })} send={send} />
+        <ViewSwitch view={view} onChange={(v) => updatePrefs((p) => withView(p, audioLayout, v))} />
+        <AudioSettings
+          listen={prefs.listen}
+          onListen={(listen) => updatePrefs((p) => ({ ...p, listen }))}
+          hidden={hidden}
+          onToggleHidden={toggleHidden}
+          hasGroups={groupBuses.length > 0}
+          send={send}
+        />
         {onPopOut && <NlButton size="sm" variant="ghost" onClick={onPopOut} aria-label="Pop out the Audio panel" title="Open in its own window">Pop out</NlButton>}
         <HideButton panelName="Audio" onHide={onHide} />
       </>}
@@ -979,10 +1214,11 @@ export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, 
             />
           )}
           <div className="flex flex-1 min-h-0 gap-1.5">
-          <div ref={stripsRef} className="flex flex-1 min-w-[76px] min-h-0 overflow-x-auto overflow-y-hidden rounded-[var(--nl-radius-control)]">
+          <div className="flex flex-1 min-w-[76px] min-h-0">
+          <div ref={stripsRef} data-audio-strips="" className="flex flex-1 min-w-0 min-h-0 overflow-x-auto overflow-y-hidden rounded-[var(--nl-radius-control)]">
             {auxBus !== null ? (
               <>
-                <NlAuxMasterStrip auxBus={auxBus} pre={auxBusPre?.[auxBus]} send={send} />
+                <NlAuxMasterStrip auxBus={auxBus} pre={auxBusPre?.[auxBus]} pinned={pinned} send={send} />
                 {inputGroups.map((group) => {
                   const strips = group.strips.map((el) => (
                     <NlAuxSendStrip
@@ -994,7 +1230,7 @@ export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, 
                       send={send}
                     />
                   ))
-                  return group.multiTrack ? <TrackGroup key={group.key} name={group.sourceName}>{strips}</TrackGroup> : strips
+                  return group.multiTrack ? <TrackGroup key={group.key} name={group.sourceName} count={group.strips.length}>{strips}</TrackGroup> : strips
                 })}
               </>
             ) : (
@@ -1002,7 +1238,8 @@ export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, 
             {hasMain && (
               <NlMainStrip
                 send={send}
-                view={prefs.view}
+                view={view}
+                pinned={pinned}
                 fxOpen={procTarget?.elementId === MAIN_ELEMENT_ID}
                 onToggleFx={() => toggleProcessing(MAIN_ELEMENT_ID, 'Main')}
                 loudnessOn={loudnessOn}
@@ -1010,8 +1247,8 @@ export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, 
                 onToggleLoudness={() => setLoudnessOpen((o) => !o)}
               />
             )}
-            <NlMonitorStrip send={send} />
-            {inputGroups.map((group) => {
+            {hidden.mon ? <MonFold onShow={() => showPart('mon')} /> : <NlMonitorStrip send={send} />}
+            {hidden.channels && inputGroups.length > 0 ? <ChannelsFold numGroups={groupBuses.length} onShow={() => showPart('channels')} /> : inputGroups.map((group) => {
               const strips = group.strips.map((el) => (
                 <NlChannelStrip
                   key={el.elementId}
@@ -1021,7 +1258,7 @@ export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, 
                   mixerInput={el.mixerInput}
                   afvElementIds={group.multiTrack ? group.strips.map((s) => s.elementId) : undefined}
                   send={send}
-                  view={prefs.view}
+                  view={view}
                   listen={prefs.listen}
                   numGroups={groupBuses.length}
                   fxOpen={procTarget?.elementId === el.elementId}
@@ -1031,11 +1268,15 @@ export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, 
                 />
               ))
               // All tracks of one source stay together under its name.
-              return group.multiTrack ? <TrackGroup key={group.key} name={group.sourceName}>{strips}</TrackGroup> : strips
+              return group.multiTrack ? <TrackGroup key={group.key} name={group.sourceName} count={group.strips.length}>{strips}</TrackGroup> : strips
             })}
-            {groupBuses.map((bus) => <NlGroupStrip key={bus} bus={bus} send={send} />)}
+            {hidden.groups && groupBuses.length > 0
+              ? <GroupsFold numGroups={groupBuses.length} onShow={() => showPart('groups')} />
+              : groupBuses.map((bus) => <NlGroupStrip key={bus} bus={bus} send={send} />)}
               </>
             )}
+          </div>
+          {row.overflow && !showFx && <EdgeMark outside={row.outside} numGroups={groupBuses.length} onScroll={row.scroll} />}
           </div>
           {showFx && procTarget && (
             // At least one strip's width stays beside it, so the channel being edited is always visible.

@@ -481,3 +481,210 @@ describe('NlAudioPanel — keyboard and labels', () => {
     expect(screen.getByText(/No audio channels yet/)).toBeTruthy()
   })
 })
+
+// ── OL-111c (#339): widths, scrolling, hidden-channel marks, show/hide, Full in the Audio layout ──
+
+const TWELVE: ApiAudioElement[] = [
+  el('main', 'MAIN', null),
+  ...Array.from({ length: 12 }, (_, i) => el(`ch${i + 1}`, `Cam ${i + 1}`, `video_in_${i}`)),
+]
+
+/**
+ * jsdom has no layout: lay the strip row out as the browser does at the minimum
+ * strip width, `rowWidth` px wide. Strips sit one after another (76 px each);
+ * a pinned strip stays at the left edge; scrollBy moves the row.
+ */
+function fakeRowLayout(rowWidth: number) {
+  const W = 76
+  const scrollLeft = new WeakMap<Element, number>()
+  const isRow = (n: Element) => n.hasAttribute('data-audio-strips')
+  const stripsOf = (row: Element) => Array.from(row.querySelectorAll('[data-meter-id], [data-fold]'))
+  const rect = (left: number, right: number) => ({ left, right, top: 0, bottom: 100, width: right - left, height: 100, x: left, y: 0, toJSON: () => ({}) }) as DOMRect
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (isRow(this)) return rect(0, rowWidth)
+    const row = this.closest('[data-audio-strips]')
+    if (!row) return rect(0, 0)
+    if (this.hasAttribute('data-pinned')) return rect(0, W)
+    const i = stripsOf(row).indexOf(this)
+    const left = i * W - (scrollLeft.get(row) ?? 0)
+    return rect(left, left + W)
+  })
+  const props: Record<string, (n: HTMLElement) => number> = {
+    clientWidth: (n) => (isRow(n) ? rowWidth : 0),
+    scrollWidth: (n) => (isRow(n) ? stripsOf(n).length * W : 0),
+    offsetWidth: (n) => (n.hasAttribute('data-meter-id') ? W : 0),
+  }
+  for (const [name, get] of Object.entries(props)) {
+    Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get(this: HTMLElement) { return get(this) } })
+  }
+  const scrollBy = vi.fn(function (this: HTMLElement, opts: ScrollToOptions) {
+    scrollLeft.set(this, (scrollLeft.get(this) ?? 0) + (opts.left ?? 0))
+    this.dispatchEvent(new Event('scroll'))
+  })
+  Object.defineProperty(HTMLElement.prototype, 'scrollBy', { configurable: true, writable: true, value: scrollBy })
+  return {
+    scrollBy,
+    restore: () => {
+      for (const name of [...Object.keys(props), 'scrollBy']) delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name]
+    },
+  }
+}
+
+describe('NlAudioPanel — widths and scrolling (OL-111c)', () => {
+  let layout: ReturnType<typeof fakeRowLayout> | null = null
+  afterEach(() => { layout?.restore(); layout = null; vi.restoreAllMocks() })
+
+  it('channels share the width between a minimum and a maximum; Main keeps its width and stays in place', () => {
+    renderPanel()
+    const cam = strip('Cam 1')
+    expect(cam.style.minWidth).toBe('76px')
+    expect(cam.style.maxWidth).toBe('180px')
+    expect(cam.style.flex).toBe('1 0 76px')
+    const main = strip('Main')
+    expect(main.style.width).toBe('76px')
+    expect(main.hasAttribute('data-pinned')).toBe(true)
+    expect(main.className).toMatch(/sticky/)
+  })
+
+  it('with every strip in view there is no mark', () => {
+    layout = fakeRowLayout(2000)
+    renderPanel()
+    expect(screen.queryByRole('group', { name: 'Strips out of view' })).toBeNull()
+  })
+
+  it('with 12 channels in a 560 px panel the row scrolls, and the mark says how many are out of view', () => {
+    useAudioStore.getState().setElements(TWELVE, PID)
+    layout = fakeRowLayout(560)
+    renderPanel()
+    const mark = within(screen.getByRole('group', { name: 'Strips out of view' }))
+    // Main is pinned (0–76); MON and Cam 1–5 fit in 76–560; Cam 6–12 and the two groups do not.
+    const right = mark.getByRole('button', { name: /more to the right/ })
+    expect(right.textContent).toContain('+9')
+    expect(right.getAttribute('aria-label')).toMatch(/^9 more to the right: Cam 6, Cam 7, .*Cam 12, Group 1, Group 2/)
+    const left = mark.getByRole('button', { name: 'Nothing more to the left' })
+    expect((left as HTMLButtonElement).disabled).toBe(true)
+
+    // A click scrolls towards them by the whole strips in view; the mark follows.
+    fireEvent.click(right)
+    expect(layout.scrollBy).toHaveBeenCalledWith({ left: 456, behavior: 'smooth' })
+    expect(mark.getByRole('button', { name: /^6 more to the left/ }).textContent).toContain('+6')
+    expect(mark.getByRole('button', { name: /^3 more to the right: Cam 12, Group 1, Group 2/ })).toBeTruthy()
+  })
+
+  it('the mark has a red dot while a channel out of view is heard in the program, and loses it when that channel is muted', () => {
+    useAudioStore.getState().setElements(TWELVE, PID)
+    for (let i = 1; i <= 12; i++) if (i !== 10) useAudioStore.getState().applyMuted(`ch${i}`, true)
+    layout = fakeRowLayout(560)
+    renderPanel()
+    const right = () => screen.getByRole('button', { name: /more to the right/ })
+    expect(right().getAttribute('data-heard')).toBe('true')
+    expect(right().getAttribute('aria-label')).toMatch(/Heard in the program: Cam 10$/)
+    act(() => { useAudioStore.getState().applyMuted('ch10', true) })
+    expect(right().getAttribute('data-heard')).toBe('false')
+    // A channel heard in view does not light the mark.
+    act(() => { useAudioStore.getState().applyMuted('ch1', false) })
+    expect(right().getAttribute('data-heard')).toBe('false')
+  })
+})
+
+describe('NlAudioPanel — show and hide parts (OL-111c)', () => {
+  const openSettings = () => fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  const show = () => within(screen.getByRole('group', { name: 'Show' }))
+
+  it('hiding the channels leaves a bar that brings them back; a red dot while a hidden channel is heard', () => {
+    renderPanel()
+    openSettings()
+    fireEvent.click(show().getByRole('button', { name: 'Channels' }))
+    expect(show().getByRole('button', { name: 'Channels' }).getAttribute('aria-pressed')).toBe('false')
+    expect(screen.queryByRole('group', { name: 'Cam 1' })).toBeNull()
+    const bar = () => screen.getByRole('button', { name: /^Show Channels/ })
+    expect(bar().getAttribute('data-dot')).toBe('red')
+    expect(bar().getAttribute('aria-label')).toBe('Show Channels. A hidden channel is heard in the program')
+    act(() => {
+      useAudioStore.getState().applyMuted('ch1', true)
+      useAudioStore.getState().applyMuted('ch2', true)
+    })
+    expect(bar().getAttribute('data-dot')).toBeNull()
+    expect(bar().getAttribute('aria-label')).toBe('Show Channels')
+    // Remembered in this browser.
+    expect(JSON.parse(localStorage.getItem(AUDIO_VIEW_STORAGE_KEY)!)).toMatchObject({ hidden: { channels: true } })
+    fireEvent.click(bar())
+    expect(strip('Cam 1')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Show Channels/ })).toBeNull()
+  })
+
+  it('hiding the groups leaves a bar with a yellow dot when a group is off or low', () => {
+    renderPanel()
+    openSettings()
+    fireEvent.click(show().getByRole('button', { name: 'Groups' }))
+    expect(screen.queryByRole('group', { name: 'Group 1' })).toBeNull()
+    const bar = () => screen.getByRole('button', { name: /^Show Groups/ })
+    expect(bar().getAttribute('data-dot')).toBeNull()
+    act(() => { useAudioStore.getState().applyGrpMaster(2, 1, true) })
+    expect(bar().getAttribute('data-dot')).toBe('yellow')
+    expect(bar().getAttribute('aria-label')).toBe('Show Groups. A group is off or low')
+    act(() => { useAudioStore.getState().applyGrpMaster(2, 0.05, false) })
+    expect(bar().getAttribute('data-dot')).toBe('yellow')
+    act(() => { useAudioStore.getState().applyGrpMaster(2, 1, false) })
+    expect(bar().getAttribute('data-dot')).toBeNull()
+    fireEvent.click(bar())
+    expect(strip('Group 1')).toBeTruthy()
+  })
+
+  it('hiding MON leaves a bar with a yellow dot while MON plays a channel', () => {
+    renderPanel()
+    openSettings()
+    fireEvent.click(show().getByRole('button', { name: 'MON' }))
+    expect(screen.queryByRole('group', { name: 'MON' })).toBeNull()
+    const bar = () => screen.getByRole('button', { name: /^Show MON/ })
+    expect(bar().getAttribute('data-dot')).toBeNull()
+    act(() => { useAudioStore.getState().applyPfl('ch1', true) })
+    expect(bar().getAttribute('data-dot')).toBe('yellow')
+    fireEvent.click(bar())
+    expect(strip('MON')).toBeTruthy()
+  })
+
+  it('offers no Groups choice when the production has no groups', () => {
+    renderPanel({ numGroups: 0 })
+    openSettings()
+    expect(show().queryByRole('button', { name: 'Groups' })).toBeNull()
+  })
+
+  it('AUX tabs show every send, whatever is hidden in the Main mix', () => {
+    renderPanel()
+    openSettings()
+    fireEvent.click(show().getByRole('button', { name: 'Channels' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'AUX 1' }))
+    expect(strip('Cam 1')).toBeTruthy()
+    expect(strip('AUX 1').hasAttribute('data-pinned')).toBe(true)
+  })
+})
+
+describe('NlAudioPanel — the Audio layout starts in Full (OL-111c)', () => {
+  const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed')
+
+  it('opens in Full in the Audio layout and in Simple elsewhere, and remembers each choice', () => {
+    renderPanel({ audioLayout: true })
+    expect(pressed('Full')).toBe('true')
+    cleanup()
+    renderPanel()
+    expect(pressed('Simple')).toBe('true')
+
+    // A choice made in the Audio layout is remembered there, and not elsewhere.
+    cleanup()
+    renderPanel({ audioLayout: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Simple' }))
+    cleanup()
+    renderPanel({ audioLayout: true })
+    expect(pressed('Simple')).toBe('true')
+    cleanup()
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: 'Full' }))
+    cleanup()
+    renderPanel()
+    expect(pressed('Full')).toBe('true')
+    cleanup()
+    renderPanel({ audioLayout: true })
+    expect(pressed('Simple')).toBe('true')
+  })
+})

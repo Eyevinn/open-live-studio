@@ -203,6 +203,15 @@ describe('ready-made layouts', () => {
     renderPage('new')
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Layout' }).value).toBe('solo')
   })
+
+  it('the Audio layout opens the audio panel in Full; other layouts in Simple (OL-111c)', () => {
+    renderPage('new')
+    const view = (name: string) => within(screen.getByRole('group', { name: 'Audio view' })).getByRole('button', { name }).getAttribute('aria-pressed')
+    chooseLayout('Audio')
+    expect(view('Full')).toBe('true')
+    chooseLayout('Solo operator')
+    expect(view('Simple')).toBe('true')
+  })
 })
 
 describe('new-look warnings', () => {
