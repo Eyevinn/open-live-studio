@@ -2,9 +2,9 @@ import { useState, type ReactNode } from 'react'
 import { NlButton, NlPanel, NlSelectField, NlSurface, NlTextField } from '@/components/new-look'
 import { cn } from '@/lib/cn'
 import type { Production } from '@/store/productions.store'
-import { RECORD_LIVE_NOTE } from '@/lib/input-recording'
 import { isRecordingOutput, RECORDING_SLOT_HELP } from '@/lib/recordingOutput'
 import { isTamsOutput } from '@/lib/tamsOutput'
+import { RECORD_LIVE_NOTE } from '@/lib/input-recording'
 import type { ProductionConfig } from '@/lib/api'
 import {
   DSK_SLOTS, GfxSlotRow, GuestSlotBadge, GuestSlotsField, LIVE_OPTIONS_FOOTER, MAX_INPUTS, MAX_OUTPUTS, MIN_INPUTS,
@@ -12,6 +12,7 @@ import {
   guestSlotsAvailable, isGuestSlotAssignment, useNewProduction, useProductionOptions,
 } from '../ProductionsPanel'
 import { NlPropertyFields } from './NlPropertyFields'
+import { NlRecordingGrid, type RecordingGridRow } from './NlRecordingGrid'
 import { NewOutputAction, NewSourceAction, newOutputConflict, newOutputSlot, newSourceSlot } from './NlCreateFromOptions'
 import { OPTIONS_SECTIONS, SECTION_PROPERTIES, type OptionsSectionId } from './productionOptionsSections'
 import { UnsavedChangesDialog, useUnsavedChangesGuard } from './UnsavedChanges'
@@ -30,6 +31,22 @@ const AIR_TIME_HINT = 'The production shows as On air from this time.'
 const EDIT_UNSAVED_MESSAGE = 'The settings under Picture quality, Audio, Picture in picture and Advanced are not saved yet.'
 const NEW_UNSAVED_MESSAGE = 'This production has not been created yet. If you leave, what you entered is lost.'
 
+/** Under a section's description while the production runs (#319 item 6). */
+export const DEACTIVATE_TO_CHANGE = 'Deactivate to change.'
+const SECTION_LOCK_NOTES: Partial<Record<OptionsSectionId, string>> = {
+  sources: 'Deactivate to change the sources. Which recordings they go to can still be changed; the change applies from the next activation.',
+  guests: 'Deactivate to change the guest places. Which recordings they go to can still be changed; the change applies from the next activation.',
+}
+
+function lockNote(section: OptionsSectionId) {
+  return SECTION_LOCK_NOTES[section] ?? DEACTIVATE_TO_CHANGE
+}
+
+/** "Input 3" for `video_in_2`. */
+function inputLabel(pad: string) {
+  return `Input ${parseInt(/(\d+)$/.exec(pad)?.[1] ?? '0', 10) + 1}`
+}
+
 function errorText(err: unknown, fallback: string) {
   return err instanceof Error && err.message ? err.message : fallback
 }
@@ -46,10 +63,12 @@ interface LayoutProps {
   banner?: ReactNode
   section: OptionsSectionId
   onSection: (id: OptionsSectionId) => void
+  /** The production runs: each section says what it takes to change it. */
+  locked?: boolean
   children: ReactNode
 }
 
-function OptionsLayout({ title, onBack, headerControls, primary, banner, section, onSection, children }: LayoutProps) {
+function OptionsLayout({ title, onBack, headerControls, primary, banner, section, onSection, locked, children }: LayoutProps) {
   const current = OPTIONS_SECTIONS.find((s) => s.id === section) ?? OPTIONS_SECTIONS[0]!
   return (
     <NlSurface className="flex flex-col gap-4 p-4 rounded-[var(--nl-radius-panel)] min-h-full">
@@ -87,6 +106,7 @@ function OptionsLayout({ title, onBack, headerControls, primary, banner, section
           <div>
             <h3 id={`nl-section-${current.id}`} className="m-0 text-[15px] font-semibold normal-case tracking-normal">{current.label}</h3>
             <p className="m-0 mt-1 text-xs text-[var(--nl-text-muted)]">{current.description}</p>
+            {locked && <p role="note" className="m-0 mt-1 text-xs font-medium text-[var(--nl-warning)]">{lockNote(current.id)}</p>}
           </div>
           {children}
         </NlPanel>
@@ -180,6 +200,21 @@ export function NlProductionOptionsPage({ production, onClose, initialSection = 
   const readyItems = useReadyCheck(production)
   const slotAssignments = production.sources.filter((s) => !isGuestSlotAssignment(s))
 
+  /** A grid row per source on an input, in input order: the stored ones while live, else the rows being edited. */
+  function recordRows(): RecordingGridRow[] {
+    const pads = ro
+      ? slotAssignments.map((s) => [s.mixerInput, s.sourceId] as const)
+      : Array.from({ length: o.slotCount }, (_, i) => [mixerInput(i), o.assignments[mixerInput(i)] ?? ''] as const)
+    return pads.filter(([, sourceId]) => sourceId).map(([pad, sourceId]) => {
+      const t = o.sourceTargets(pad, sourceId)
+      return {
+        ...t,
+        key: `${pad}:${sourceId}`,
+        label: <><span className="text-xs text-[var(--nl-text-muted)] mr-2">{inputLabel(pad)}</span>{t.name}</>,
+      }
+    })
+  }
+
   function body() {
     switch (section) {
       case 'general':
@@ -199,30 +234,15 @@ export function NlProductionOptionsPage({ production, onClose, initialSection = 
         return (
           <div className="flex flex-col gap-3">
             {o.sourceMoveError && <p role="alert" className="m-0 text-xs text-[var(--nl-warning)]">{o.sourceMoveError}</p>}
-            {ro && o.hasRecordTargets && <p role="note" className="m-0 text-xs text-[var(--nl-warning)]">{RECORD_LIVE_NOTE}</p>}
-            {o.hasRecordTargets && (
-              <div className="flex flex-col gap-0.5">
-                <span className="text-[13px]">Program</span>
-                {o.programRecordRow()}
-              </div>
-            )}
             {ro ? (
               slotAssignments.length === 0 ? <Muted>No sources</Muted> : slotAssignments.map((s) => (
-                <div key={s.mixerInput} className="flex flex-col gap-0.5">
-                  <SourceAssignmentBadge assignment={s} />
-                  {o.recordToggle(s.mixerInput, s.sourceId)}
-                </div>
+                <SourceAssignmentBadge key={s.mixerInput} assignment={s} />
               ))
             ) : (
               <>
-                {Array.from({ length: o.slotCount }, (_, i) => {
-                  const pad = mixerInput(i)
-                  return (
-                    <SlotRow key={i} index={i} currentSourceId={o.assignments[pad] ?? ''} excludeIds={o.guestSlotSources} canRemove={o.slotCount > MIN_INPUTS} removeDisabledReasonId={o.minInputsNoteId} onChange={(id) => void o.handleChange(i, id)} onRemove={() => void o.handleRemove(i)}>
-                      {o.recordToggle(pad, o.assignments[pad] ?? '')}
-                    </SlotRow>
-                  )
-                })}
+                {Array.from({ length: o.slotCount }, (_, i) => (
+                  <SlotRow key={i} index={i} currentSourceId={o.assignments[mixerInput(i)] ?? ''} excludeIds={o.guestSlotSources} canRemove={o.slotCount > MIN_INPUTS} removeDisabledReasonId={o.minInputsNoteId} onChange={(id) => void o.handleChange(i, id)} onRemove={() => void o.handleRemove(i)} />
+                ))}
                 <MinInputsNote id={o.minInputsNoteId} slotCount={o.slotCount} />
                 <div className="flex flex-wrap items-center gap-2">
                   {o.slotCount < MAX_INPUTS - o.guestSlotCount && (
@@ -232,12 +252,21 @@ export function NlProductionOptionsPage({ production, onClose, initialSection = 
                 </div>
               </>
             )}
+            <NlRecordingGrid
+              idPrefix={`nl-record-${production.id}`}
+              columns={o.recordingColumns}
+              program={o.programTargets()}
+              rows={recordRows()}
+              live={ro}
+              onOpenOutputs={() => setSection('outputs')}
+            />
           </div>
         )
       case 'guests':
         return ro ? (
           o.guestSlotCount === 0 ? <Muted>None</Muted> : (
             <div className="flex flex-col gap-2">
+              {o.hasRecordTargets && <p role="note" className="m-0 text-xs text-[var(--nl-warning)]">{RECORD_LIVE_NOTE}</p>}
               {o.guestSlotSources.map((sourceId, i) => (
                 <div key={i} className="flex flex-col gap-0.5">
                   <GuestSlotBadge slotIndex={i} sourceId={sourceId} />
@@ -298,6 +327,7 @@ export function NlProductionOptionsPage({ production, onClose, initialSection = 
         onBack={requestLeave}
         section={section}
         onSection={setSection}
+        locked={ro}
         headerControls={o.savedConfigs.length > 0 && (
           <SavedSettingsSelect configs={o.savedConfigs} value={o.selectedConfigId} onChange={o.handleConfigLoad} disabled={ro} />
         )}
