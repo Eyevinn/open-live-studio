@@ -116,6 +116,17 @@ describe('Inputs and outputs page (OL-117a)', () => {
     expect(screen.getByRole('button', { name: 'Save to file' })).toBeTruthy()
   })
 
+  it('Save to file and Restore from file open the same dialogs as Classic, so a file works in both looks (OL-117d)', () => {
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Save to file' }))
+    expect(screen.getByRole('heading', { name: 'Save configuration' })).toBeTruthy()
+    expect(screen.getByRole('group', { name: 'Sections to save' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('heading', { name: 'Save configuration' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Restore from file' }))
+    expect(screen.getByRole('heading', { name: 'Restore from file' })).toBeTruthy()
+  })
+
   it('shows every tab in the new look, none with Classic content, and the arrow keys move between tabs', () => {
     setup()
     fireEvent.click(screen.getByRole('tab', { name: 'Graphics' }))

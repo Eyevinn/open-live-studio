@@ -435,50 +435,50 @@ describe('unsaved changes', () => {
     expect(valueWrites()).toEqual([])
   })
 
-  it('the Configs tab above the page asks too', async () => {
+  it('the Saved settings tab above the page asks too', async () => {
     useProductionsStore.setState({ productions: [production({ values: { ...HD_NEWS.values } })] })
     useLookStore.setState({ look: 'new' })
     renderInRouter(<ProductionsPage />)
-    const configsTab = () => screen.getByRole('button', { name: 'Configs' })
+    const savedSettingsTab = () => screen.getByRole('button', { name: 'Saved settings' })
 
     // Nothing changed: the tab switches at once.
     fireEvent.click(screen.getByRole('button', { name: /Options/ }))
     openSection('Picture quality')
-    fireEvent.click(configsTab())
+    fireEvent.click(savedSettingsTab())
     expect(screen.queryByRole('alertdialog')).toBeNull()
-    expect(await screen.findByRole('button', { name: '+ New Config' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'New saved settings' })).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Productions' }))
     fireEvent.click(screen.getByRole('button', { name: /Options/ }))
     openSection('Picture quality')
     select(screen.getAllByLabelText('Resolution')[0]!, '3840x2160')
-    fireEvent.click(configsTab())
+    fireEvent.click(savedSettingsTab())
     await screen.findByRole('alertdialog')
     fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
     expect((screen.getAllByLabelText('Resolution')[0] as HTMLSelectElement).value).toBe('3840x2160')
-    expect(screen.queryByRole('button', { name: '+ New Config' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'New saved settings' })).toBeNull()
 
-    fireEvent.click(configsTab())
+    fireEvent.click(savedSettingsTab())
     fireEvent.click(await screen.findByRole('button', { name: 'Save and leave' }))
-    expect(await screen.findByRole('button', { name: '+ New Config' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'New saved settings' })).toBeTruthy()
     expect(valueWrites()).toHaveLength(1)
     expect(valueWrites()[0]![1].values!.pgm_resolution).toBe('3840x2160')
   })
 
-  it('the Configs tab asks before a new production is lost', async () => {
+  it('the Saved settings tab asks before a new production is lost', async () => {
     useLookStore.setState({ look: 'new' })
     renderInRouter(<ProductionsPage />)
     fireEvent.click(screen.getByRole('button', { name: 'New production' }))
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Match' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Configs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Saved settings' }))
     const dialog = await screen.findByRole('alertdialog')
     expect(within(dialog).queryByRole('button', { name: 'Save and leave' })).toBeNull()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }))
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Match')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Configs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Saved settings' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Leave without saving' }))
-    expect(await screen.findByRole('button', { name: '+ New Config' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'New saved settings' })).toBeTruthy()
     expect(vi.mocked(productionsApi.create)).not.toHaveBeenCalled()
   })
 
