@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Production } from '@/store/productions.store'
-import { deleteUsedInMessage, joinNames, productionsUsingSource } from './usedIn'
+import { deleteUsedInMessage, joinNames, productionsUsingOutput, productionsUsingSource } from './usedIn'
 
 function production(id: string, name: string, sourceIds: string[]): Production {
   return {
@@ -42,5 +42,21 @@ describe('joinNames and deleteUsedInMessage', () => {
     expect(deleteUsedInMessage([])).toBe('')
     expect(deleteUsedInMessage([{ name: 'Evening News' }])).toBe('It is used in Evening News. That production will lose this source.')
     expect(deleteUsedInMessage([{ name: 'Evening News' }, { name: 'Morning Show' }])).toBe('It is used in Evening News and Morning Show. Those productions will lose this source.')
+  })
+})
+
+describe('productionsUsingOutput and the output delete message (OL-117b)', () => {
+  const withOutputs = (id: string, name: string, outputIds: string[]) =>
+    ({ ...production(id, name, []), outputAssignments: outputIds.map((outputId) => ({ outputId })) }) as Production
+  const productions = [withOutputs('p1', 'Morning Show', ['o1', 'o2']), withOutputs('p2', 'Evening News', ['o1']), withOutputs('p3', 'Football', [])]
+
+  it('is right for an output in no, one and two productions, in name order', () => {
+    expect(productionsUsingOutput('spare', productions)).toEqual([])
+    expect(productionsUsingOutput('o2', productions).map((p) => p.name)).toEqual(['Morning Show'])
+    expect(productionsUsingOutput('o1', productions).map((p) => p.name)).toEqual(['Evening News', 'Morning Show'])
+  })
+
+  it('says the productions will lose this output', () => {
+    expect(deleteUsedInMessage([{ name: 'Evening News' }], 'output')).toBe('It is used in Evening News. That production will lose this output.')
   })
 })

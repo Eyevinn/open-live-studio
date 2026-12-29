@@ -6,7 +6,7 @@
  * logic itself is tested in src/lib/ready-check.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { graphicsApi, outputsApi, productionConfigsApi, serverInfoApi, sourcesApi, type ApiOutput } from '@/lib/api'
 import { NOTHING_RECORDED, PROGRAM_NOT_SENT } from '@/lib/ready-check'
@@ -99,5 +99,30 @@ describe('ready check on Production options', () => {
   it('is not shown while the production runs', () => {
     renderPage(production({ status: 'active' }))
     expect(screen.queryByRole('region', { name: 'Ready check' })).toBeNull()
+  })
+
+  it('a source checked from the Sources section that is not sending goes under Things to check at once (OL-120)', async () => {
+    const checkApi = vi.spyOn(sourcesApi, 'check').mockResolvedValue({
+      sourceId: 'cam-2', checkedAt: TS, durationMs: 6000, result: 'unreachable', mode: 'caller', reason: 'no-connection', cleanup: 'done',
+    })
+    renderPage(production({ outputAssignments: [{ outputId: 'out-srt' }] }))
+    expect(within(check()).getByRole('heading', { level: 2 }).textContent).toBe('✓Ready to start')
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Production options sections' })).getByRole('button', { name: 'Sources' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Check Cam 2' }))
+    const status = screen.getByRole('status', { name: 'Check of Cam 2' })
+    await waitFor(() => expect(status.textContent).toContain('Cannot be reached'))
+    expect(checkApi).toHaveBeenCalledWith('cam-2')
+    expect(status.textContent).toContain('Nothing came back from the camera')
+    expect(within(check()).getByText('Cam 2 was checked and is not sending: cannot be reached')).toBeTruthy()
+    expect(within(check()).getByRole('heading', { level: 2 }).textContent).toBe('!1 thing to check')
+  })
+
+  it("shows a source's last check in the Sources section", () => {
+    useSourcesStore.setState({ sources: [CAM1, { ...CAM2, lastCheck: { result: 'waiting-for-connection', checkedAt: TS } }] })
+    renderPage(production({ outputAssignments: [{ outputId: 'out-srt' }] }))
+    expect(within(check()).getByText('Cam 2 was checked and is not sending: waiting for the camera')).toBeTruthy()
+    fireEvent.click(within(check()).getByRole('button', { name: 'Check sources' }))
+    expect(screen.getByRole('status', { name: 'Check of Cam 2' }).textContent).toContain('Waiting for the camera')
+    expect(screen.getByRole('status', { name: 'Check of Cam 1' }).textContent).toBe('')
   })
 })

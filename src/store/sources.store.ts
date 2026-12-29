@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
 import { devtools } from 'zustand/middleware'
-import { sourcesApi, type ApiSource, type HtmlSourceAuth, type HtmlSourceAuthInput, type SrtConnect, type StreamType } from '@/lib/api'
+import { sourcesApi, type ApiSource, type HtmlSourceAuth, type HtmlSourceAuthInput, type SourceCheckResult, type SourceCheckSummary, type SrtConnect, type StreamType } from '@/lib/api'
+import { checkSummaryOf } from '@/lib/source-check'
 
 export type SourceStatus = 'active' | 'inactive'
 
@@ -29,6 +30,8 @@ export interface Source {
    * never present — only `header.valueSet` echoes that one is stored.
    */
   auth?: HtmlSourceAuth
+  /** The last on-demand source check (open-live#738); read-only, absent = not checked since it was last live. */
+  lastCheck?: SourceCheckSummary
 }
 
 interface SourcesState {
@@ -54,6 +57,11 @@ interface SourcesActions {
    */
   updateSource: (id: string, fields: Partial<Pick<Source, 'name' | 'address' | 'latency' | 'audioStreamIndex' | 'audioTracks' | 'audioTrackLabels'>> & { auth?: HtmlSourceAuthInput }, opts?: { quiet?: boolean }) => Promise<void>
   updateStatus: (id: string, status: SourceStatus) => Promise<void>
+  /**
+   * Check a source that is not live (open-live#738, `POST .../check`) and keep
+   * its `lastCheck` as the server does. Rejects with `ApiError` on 404/429/503.
+   */
+  checkSource: (id: string) => Promise<SourceCheckResult>
   /**
    * Set/replace the HTML-source header credential (Design B). The credential
    * value is write-only; the returned/stored source carries only `valueSet`.
@@ -81,6 +89,7 @@ function fromApi(s: ApiSource): Source {
     gatewayId: s.gatewayId,
     auth: s.auth,
     connect: s.connect,
+    lastCheck: s.lastCheck,
   }
 }
 
@@ -156,8 +165,24 @@ export const useSourcesStore = create<SourcesState & SourcesActions>()(
             // a stale cached value would otherwise re-derive the wrong checkbox
             // state on reopen (studio#154).
             source.auth = updated.auth
+            // A new address or stream type removes the last check (open-live#738).
+            source.lastCheck = updated.lastCheck
           }
         })
+      },
+
+      checkSource: async (id) => {
+        const result = await sourcesApi.check(id)
+        // The server saves the summary after it replies; keep the same here so
+        // "Things to check" follows at once instead of on the next list read.
+        const summary = checkSummaryOf(result)
+        if (summary) {
+          set((state) => {
+            const source = state.sources.find((s) => s.id === id)
+            if (source) source.lastCheck = summary
+          })
+        }
+        return result
       },
 
       updateStatus: async (id, status) => {
