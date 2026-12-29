@@ -204,3 +204,41 @@ describe('ProductionsPanel: card source count matches Options rows (studio#260 A
     expect(assigned).toHaveLength(3)
   })
 })
+
+describe('ProductionOptionsModal: a gap in the inputs while the show is running', () => {
+  beforeEach(() => { useSourcesStore.setState({ sources: [CAM, CAM2] }) })
+
+  const gapped = [
+    { sourceId: 'cam-1', mixerInput: 'video_in_0' },
+    { sourceId: 'cam-2', mixerInput: 'video_in_2' },
+  ]
+
+  // A live production lists its sources read-only; an activating one still has
+  // the input rows.
+  it.each([['active', []], ['activating', ['cam-1', '', 'cam-2']]] as const)('moves nothing while %s', async (status, rows) => {
+    const requests = trackSourceRequests()
+    render(<ProductionOptionsModal production={production({ status, sources: gapped })} onClose={() => {}} />)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(requests).toEqual([])
+    expect(slotValues()).toEqual(rows)
+  })
+
+  it('records the source on its stored input while live', async () => {
+    const requests = trackSourceRequests()
+    useOutputsStore.setState({
+      outputs: [{ id: 'rec', name: 'Archive', outputType: 'recording', createdAt: '', updatedAt: '' }],
+      isLoading: false, lastFetchedAt: Date.now(),
+    })
+    const live = production({ sources: gapped, outputAssignments: [{ outputId: 'rec' }] })
+    useProductionsStore.setState({ productions: [live] })
+    render(<ProductionOptionsModal production={live} onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Record Cam 2 to S3' }))
+    await waitFor(() => expect(requests).toEqual(['PUT video_in_2 transcode']))
+  })
+
+  it('still closes the gap when the production is not running', async () => {
+    const requests = trackSourceRequests()
+    render(<ProductionOptionsModal production={production({ status: 'inactive', sources: gapped })} onClose={() => {}} />)
+    await waitFor(() => expect(requests).toEqual(['POST video_in_1 cam-2', 'DELETE video_in_2']))
+  })
+})
