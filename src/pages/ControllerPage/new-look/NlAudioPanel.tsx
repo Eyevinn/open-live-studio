@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { NlButton, NlPanel } from '@/components/new-look'
+import { NlButton, NlPanel, NlTextField } from '@/components/new-look'
 import { cn } from '@/lib/cn'
 import { useAudioStore } from '@/store/audio.store'
 import { useProductionStore } from '@/store/production.store'
@@ -12,6 +12,17 @@ import { groupAudioStrips, stripTrackLabel } from '@/lib/audio-strips'
 import { FADER_TICKS, faderToVolume, formatVolumeDb, snapFaderPos, volumeToFader } from '@/lib/audio-fader'
 import { MAIN_ELEMENT_ID, groupNote, isHeardInProgram, isRouted, programPath } from '@/lib/heard-in-program'
 import {
+  LOUDNESS_STATUS_TEXT,
+  LUFS_TARGET,
+  formatLoudness,
+  highestTruePeakDbtp,
+  loudnessStatus,
+  lufsToRatio,
+  truePeakOver,
+  type LoudnessStatus,
+} from '@/lib/loudness'
+import { monitorSource, monitorSourceText } from '@/lib/monitor-source'
+import {
   loadAudioViewPrefs,
   saveAudioViewPrefs,
   type AudioView,
@@ -20,6 +31,7 @@ import {
 } from '@/lib/audio-view'
 import { useElementProcessingActive } from '../ProcessingPanel'
 import { useChannelStripCommands } from '../useChannelStripCommands'
+import { useAuxMasterCommands, useAuxSendCommands } from '../useAuxCommands'
 import { HideButton } from './panel-parts'
 import { NlEffectsPanel, type FxChannel } from './NlEffectsPanel'
 
@@ -38,8 +50,14 @@ import { NlEffectsPanel, type FxChannel } from './NlEffectsPanel'
  * weak. Full shows PFL, AFL, effects, groups, On and AFV on every channel. The
  * view and what Listen does (PFL or AFL) are remembered in this browser.
  *
- * Same commands as Classic (`useChannelStripCommands`). AUX, MON labels and
- * loudness come in OL-111b; widths and show/hide in OL-111c.
+ * OL-111b (#338) adds one tab per AUX (a send level and On per channel, the
+ * AUX's own fader and On, and before/after fader as set in Production
+ * options), what MON plays ("= Main", a channel's name or "N channels"),
+ * loudness on Main when loudness is on for the production, and the AFV fade
+ * times in Settings.
+ *
+ * Same commands as Classic (`useChannelStripCommands`, `useAuxCommands`).
+ * Widths and show/hide come in OL-111c.
  */
 
 type SendFn = (msg: OutboundMessage) => void
@@ -103,6 +121,7 @@ function NlPeak({ meterId }: { meterId: string }) {
  * arrow keys, Page Up/Down, Home and End work, and the level is read out in dB.
  */
 function NlFader({ label, level, onChange }: { label: string; level: number; onChange: (faderPos: number) => void }) {
+  // `label` is the full accessible name, e.g. "Cam 1 fader" or "Cam 1 send to AUX 1".
   return (
     <div className="relative h-full w-[38px] shrink-0">
       {/* dB marks, inset by half the thumb so they line up with its centre */}
@@ -121,7 +140,7 @@ function NlFader({ label, level, onChange }: { label: string; level: number; onC
         step={0.005}
         value={volumeToFader(level)}
         onChange={(e) => onChange(parseFloat(e.target.value))}
-        aria-label={`${label} fader`}
+        aria-label={label}
         aria-valuetext={formatVolumeDb(level)}
         title={formatVolumeDb(level)}
         className="absolute left-0 top-0 h-full w-[16px] m-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--nl-accent)]"
@@ -183,10 +202,14 @@ interface StripShellProps {
   nameTitle?: string
   selected?: boolean
   numMeterChannels?: number
+  /** Beside the fader (Main: the loudness bar). */
+  aside?: ReactNode
+  /** Name of the fader for screen readers. Defaults to "<label> fader". */
+  faderLabel?: string
   children: ReactNode
 }
 
-function StripShell({ label, shortLabel, meterId, level, onFader, live, heard = false, onName, nameExpanded, nameTitle, selected = false, numMeterChannels, children }: StripShellProps) {
+function StripShell({ label, shortLabel, meterId, level, onFader, live, heard = false, onName, nameExpanded, nameTitle, selected = false, numMeterChannels, aside, faderLabel, children }: StripShellProps) {
   const shown = shortLabel ?? label
   return (
     <div
@@ -221,7 +244,8 @@ function StripShell({ label, shortLabel, meterId, level, onFader, live, heard = 
       </div>
       <div className="flex flex-1 justify-center gap-1 px-1 min-h-[96px]">
         <NlMeter meterId={meterId} numChannels={numMeterChannels} dim={!live} />
-        <NlFader label={label} level={level} onChange={onFader} />
+        <NlFader label={faderLabel ?? `${label} fader`} level={level} onChange={onFader} />
+        {aside}
       </div>
       <NlPeak meterId={meterId} />
       <div className="flex flex-col gap-[3px] px-[3px] pb-[3px] pt-1">{children}</div>
@@ -409,8 +433,108 @@ function NlChannelStrip({ elementId, label, shortLabel, mixerInput, afvElementId
   )
 }
 
-function NlMainStrip({ send, view, fxOpen, onToggleFx }: { send: SendFn; view: AudioView; fxOpen: boolean; onToggleFx: () => void }) {
+// ── Loudness on Main ────────────────────────────────────────────────────────
+
+const LOUDNESS_TONE: Record<LoudnessStatus, string> = {
+  none: 'text-[var(--nl-text-muted)]',
+  ok: 'text-[#7fd6a0]',
+  quiet: 'text-[var(--nl-warning)]',
+  veryQuiet: 'text-[var(--nl-meter-over)]',
+  loud: 'text-[var(--nl-meter-over)]',
+}
+
+/** The loudness reading on Main, from the shared store (`LOUDNESS_DATA`). */
+function useMainLoudness() {
+  return useAudioStore(useShallow((s) => {
+    const m = s.meters[MAIN_ELEMENT_ID]
+    return { momentary: m?.lufs_m, shortTerm: m?.lufs_s, integrated: m?.lufs_i, truePeak: m?.true_peak }
+  }))
+}
+
+/** Loudness right now (momentary) as a bar, with the −23 LUFS target as a line. */
+function LoudnessBar({ momentary, orientation }: { momentary: number | undefined; orientation: 'vertical' | 'horizontal' }) {
+  const ratio = momentary === undefined ? 0 : lufsToRatio(momentary)
+  const target = lufsToRatio(LUFS_TARGET)
+  const title = `Loudness right now: ${formatLoudness(momentary)} LUFS. The white line is the target, ${LUFS_TARGET} LUFS`
+  if (orientation === 'vertical') {
+    return (
+      <div role="img" aria-label={title} title={title} className="relative w-[6px] h-full my-2 rounded-[1px] bg-[var(--nl-field)] overflow-hidden shrink-0" data-loudness-bar="">
+        <div className="absolute left-0 right-0 bottom-0 bg-[#dfe3e8]" style={{ height: `${ratio * 100}%`, transition: 'height 80ms linear' }} />
+        <div className="absolute left-0 right-0 h-[2px] bg-white" style={{ bottom: `${target * 100}%` }} />
+      </div>
+    )
+  }
+  return (
+    <div role="img" aria-label={title} title={title} className="relative h-3 mt-2 mb-4 bg-[var(--nl-field)]">
+      {/* green zone: −26 to −20 LUFS */}
+      <div className="absolute top-0 bottom-0 bg-[#22b35e55]" style={{ left: `${lufsToRatio(-26) * 100}%`, width: `${(lufsToRatio(-20) - lufsToRatio(-26)) * 100}%` }} />
+      <div className="absolute left-0 top-[3px] bottom-[3px] bg-[#dfe3e8]" style={{ width: `${ratio * 100}%`, transition: 'width 80ms linear' }} />
+      <div className="absolute -top-[3px] -bottom-[3px] w-[2px] bg-white" style={{ left: `${target * 100}%` }}>
+        <span aria-hidden="true" className="nl-mono absolute top-[19px] -left-[9px] text-[10px] leading-none text-[var(--nl-text-muted)]">{LUFS_TARGET}</span>
+      </div>
+    </div>
+  )
+}
+
+/** The average (integrated) loudness under Main; a click opens the details. */
+function LoudnessButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const { integrated, truePeak } = useMainLoudness()
+  const status = loudnessStatus(integrated)
+  const peakOver = truePeakOver(truePeak)
+  const text = formatLoudness(integrated)
+  const summary = `Average loudness: ${text} LUFS. ${LOUDNESS_STATUS_TEXT[status]}${peakOver ? '. Peak above -1 dBTP' : ''}`
+  return (
+    <StripButton
+      onClick={onToggle}
+      aria-expanded={open}
+      aria-label={`${summary}. Loudness details`}
+      title={`${summary}. Click for details`}
+      data-peak-over={peakOver}
+      className={cn('nl-mono tabular-nums gap-[3px]', LOUDNESS_TONE[status], peakOver && 'shadow-[inset_0_0_0_1px_var(--nl-warning)]')}
+    >
+      {text}<span className="text-[8.5px] text-[var(--nl-text-muted)] font-sans">LUFS</span>
+    </StripButton>
+  )
+}
+
+/** Loudness details: the average, a bar for right now, the last 3 s, the highest true peak and "Start again". */
+function LoudnessDetails({ send, onClose }: { send: SendFn; onClose: () => void }) {
+  const { momentary, shortTerm, integrated, truePeak } = useMainLoudness()
+  const status = loudnessStatus(integrated)
+  const peakOver = truePeakOver(truePeak)
+  const highest = highestTruePeakDbtp(truePeak)
+  return (
+    <div role="region" aria-label="Loudness of the program" className="flex flex-col px-3 py-2 rounded-[var(--nl-radius-control)] bg-[var(--nl-button)]/40 shrink-0 max-w-[420px]">
+      <div className="flex items-baseline gap-2">
+        <span className="text-xs font-semibold">Loudness of the program</span>
+        <span className="flex-1" />
+        <NlButton size="sm" onClick={onClose}>Done</NlButton>
+      </div>
+      <div className="flex items-baseline gap-2 mt-1">
+        <span className={cn('nl-mono text-[22px] leading-tight font-semibold tabular-nums', LOUDNESS_TONE[status])}>{formatLoudness(integrated)}</span>
+        <span className="text-xs text-[var(--nl-text-muted)]">LUFS, average</span>
+        <span className={cn('text-xs font-semibold', LOUDNESS_TONE[status])}>{LOUDNESS_STATUS_TEXT[status]}</span>
+      </div>
+      <LoudnessBar momentary={momentary} orientation="horizontal" />
+      <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 m-0 text-xs">
+        <dt>Right now</dt><dd className="m-0 nl-mono tabular-nums">{formatLoudness(momentary)} LUFS</dd>
+        <dt>Last 3 seconds</dt><dd className="m-0 nl-mono tabular-nums">{formatLoudness(shortTerm)} LUFS</dd>
+        <dt>Highest true peak</dt><dd className={cn('m-0 nl-mono tabular-nums', peakOver && 'text-[var(--nl-warning)]')}>{formatLoudness(highest)} dBTP</dd>
+      </dl>
+      {peakOver && <p role="status" className="m-0 mt-1 text-[11px] text-[var(--nl-warning)]">The peak has been above -1 dBTP, which can distort.</p>}
+      <p className="m-0 mt-1 text-[11px] text-[var(--nl-text-muted)]">The green zone is around the target of {LUFS_TARGET} LUFS (EBU R128). Start again clears the average, the last 3 seconds and the highest peak.</p>
+      <NlButton size="sm" className="mt-2 self-start" onClick={() => send({ type: 'LOUDNESS_RESET' })}>Start again</NlButton>
+    </div>
+  )
+}
+
+function NlMainStrip({ send, view, fxOpen, onToggleFx, loudnessOn, loudnessOpen, onToggleLoudness }: {
+  send: SendFn; view: AudioView; fxOpen: boolean; onToggleFx: () => void
+  /** Loudness is on for the production: show the average, the bar and the details. */
+  loudnessOn: boolean; loudnessOpen: boolean; onToggleLoudness: () => void
+}) {
   const cmd = useChannelStripCommands({ elementId: MAIN_ELEMENT_ID, mixerInput: null, send })
+  const momentary = useAudioStore((s) => (loudnessOn ? s.meters[MAIN_ELEMENT_ID]?.lufs_m : undefined))
   return (
     <StripShell
       label="Main"
@@ -422,7 +546,9 @@ function NlMainStrip({ send, view, fxOpen, onToggleFx }: { send: SendFn; view: A
       nameExpanded={fxOpen}
       nameTitle="Effects"
       selected={fxOpen}
+      aside={loudnessOn ? <LoudnessBar momentary={momentary} orientation="vertical" /> : undefined}
     >
+      {loudnessOn && <div className="flex"><LoudnessButton open={loudnessOpen} onToggle={onToggleLoudness} /></div>}
       {view === 'full' && <div className="flex"><FxButton elementId={MAIN_ELEMENT_ID} label="Main" open={fxOpen} onToggle={onToggleFx} /></div>}
       <div className="flex">
         <StripButton pressed={cmd.mode === 'on'} onClick={cmd.clickOn} title={cmd.mode === 'on' ? 'On: click to mute the program' : 'Off: click to turn on'}>On</StripButton>
@@ -472,12 +598,118 @@ function NlMonitorStrip({ send }: { send: SendFn }) {
     setMuted(next)
     send({ type: 'MONITOR_SET', volume: level, muted: next })
   }
+  const source = useAudioStore((s) => monitorSourceText(monitorSource(s.elements, s.pfl, s.afl)))
+  const listening = source !== '= Main'
   return (
     <StripShell label="MON" meterId="monitor" level={level} onFader={onFader} live={!muted}>
+      <div
+        role="status"
+        aria-label={`MON plays: ${listening ? source : 'Main'}`}
+        title="What you hear on MON"
+        className={cn('h-6 px-1 flex items-center justify-center text-[11px] font-semibold truncate', listening ? 'text-[var(--nl-warning)]' : 'text-[var(--nl-text-muted)]')}
+      >
+        <span className="truncate">{source}</span>
+      </div>
       <div className="flex">
         <StripButton pressed={!muted} onClick={clickOn} title={muted ? 'Monitor off: click to turn on' : 'Monitor on: click to turn off'}>On</StripButton>
       </div>
     </StripShell>
+  )
+}
+
+// ── AUX ─────────────────────────────────────────────────────────────────────
+
+/** The AUX's own fader and On, and whether its sends are before or after the channel fader. */
+function NlAuxMasterStrip({ auxBus, pre, send }: { auxBus: number; pre: boolean | undefined; send: SendFn }) {
+  const cmd = useAuxMasterCommands({ auxBus, send })
+  const name = `AUX ${auxBus}`
+  return (
+    <StripShell label={name} meterId={`aux${auxBus}`} level={cmd.level} onFader={cmd.changeFader} live={!cmd.muted}>
+      <div
+        className="h-6 px-1 flex items-center justify-center text-[11px] text-[var(--nl-text-muted)] truncate"
+        title="Set in Production options"
+      >
+        {pre === undefined ? '' : pre ? 'Before fader' : 'After fader'}
+      </div>
+      <div className="flex">
+        <StripButton
+          pressed={!cmd.muted}
+          onClick={cmd.clickOn}
+          aria-label={`${name} on`}
+          title={cmd.muted ? `${name} off: click to turn this mix on` : `${name} on: click to turn this mix off`}
+        >
+          On
+        </StripButton>
+      </div>
+    </StripShell>
+  )
+}
+
+/** A channel's send to one AUX: its level and On. */
+function NlAuxSendStrip({ elementId, label, shortLabel, auxBus, send }: { elementId: string; label: string; shortLabel?: string; auxBus: number; send: SendFn }) {
+  const cmd = useAuxSendCommands({ elementId, auxBus, send })
+  return (
+    <StripShell
+      label={label}
+      shortLabel={shortLabel}
+      meterId={elementId}
+      level={cmd.level}
+      onFader={cmd.changeFader}
+      faderLabel={`${label} send to AUX ${auxBus}`}
+      live={cmd.enabled}
+    >
+      <div className="flex">
+        <StripButton
+          pressed={cmd.enabled}
+          onClick={cmd.clickOn}
+          aria-label={`${label} in AUX ${auxBus}`}
+          title={cmd.enabled ? `In AUX ${auxBus}: click to remove from this mix` : `Not in AUX ${auxBus}: click to add to this mix`}
+        >
+          On
+        </StripButton>
+      </div>
+    </StripShell>
+  )
+}
+
+/** Main and one tab per AUX, in the panel header. Arrow keys move between tabs. */
+function AudioTabs({ tabs, active, onChange, panelId }: { tabs: readonly { id: string; label: string }[]; active: string; onChange: (id: string) => void; panelId: string }) {
+  const refs = useRef(new Map<string, HTMLButtonElement>())
+  const onKey = (e: ReactKeyboardEvent<HTMLButtonElement>, i: number) => {
+    const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null
+    if (next === null) return
+    e.preventDefault()
+    const tab = tabs[(next + tabs.length) % tabs.length]!
+    onChange(tab.id)
+    refs.current.get(tab.id)?.focus()
+  }
+  return (
+    <div role="tablist" aria-label="Audio mix" className="flex gap-0.5">
+      {tabs.map((tab, i) => {
+        const selected = tab.id === active
+        return (
+          <button
+            key={tab.id}
+            ref={(el) => { if (el) refs.current.set(tab.id, el); else refs.current.delete(tab.id) }}
+            type="button"
+            role="tab"
+            id={`${panelId}-tab-${tab.id}`}
+            aria-selected={selected}
+            aria-controls={panelId}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => onChange(tab.id)}
+            onKeyDown={(e) => onKey(e, i)}
+            className={cn(
+              'h-7 px-2 text-xs font-semibold border-0 bg-transparent cursor-pointer whitespace-nowrap',
+              'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--nl-accent)]',
+              selected ? 'text-[var(--nl-text)] shadow-[inset_0_-2px_0_var(--nl-accent)]' : 'text-[var(--nl-text-muted)] hover:text-[var(--nl-text)]',
+            )}
+          >
+            {tab.label}
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
@@ -507,6 +739,18 @@ function ChannelDetails({ elementId, label, numGroups, send, fxOpen, onToggleFx,
   )
 }
 
+/** All tracks of one source together under its name. */
+function TrackGroup({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={`${name} audio tracks`} className="flex flex-col shrink-0 min-h-0">
+      <div className="h-[18px] px-1 text-center text-[11px] font-semibold text-[var(--nl-text-muted)] truncate border-r border-b border-[var(--nl-line)]" title={name}>
+        {name}
+      </div>
+      <div className="flex flex-1 min-h-0">{children}</div>
+    </div>
+  )
+}
+
 // ── Header controls ─────────────────────────────────────────────────────────
 
 function ViewSwitch({ view, onChange }: { view: AudioView; onChange: (v: AudioView) => void }) {
@@ -518,7 +762,60 @@ function ViewSwitch({ view, onChange }: { view: AudioView; onChange: (v: AudioVi
   )
 }
 
-function AudioSettings({ listen, onListen, onOpenFadeTimes }: { listen: ListenMode; onListen: (l: ListenMode) => void; onOpenFadeTimes?: () => void }) {
+/** AFV fade times, 0–5000 ms, sent as Classic does (AFV_RAMP_SET when a field is left). */
+const RAMP_MAX_MS = 5000
+
+function clampRamp(text: string, fallback: number): number {
+  const parsed = parseInt(text, 10)
+  return Number.isNaN(parsed) ? fallback : Math.max(0, Math.min(RAMP_MAX_MS, parsed))
+}
+
+function AfvFadeTimes({ send }: { send: SendFn }) {
+  const rampUpMs = useProductionStore((s) => s.afvRampUpMs)
+  const rampDownMs = useProductionStore((s) => s.afvRampDownMs)
+  const [upText, setUpText] = useState(() => String(rampUpMs))
+  const [downText, setDownText] = useState(() => String(rampDownMs))
+  // Follow changes from the server (another operator, Companion) while not being edited here.
+  const editing = useRef<'up' | 'down' | null>(null)
+  useEffect(() => { if (editing.current !== 'up') setUpText(String(rampUpMs)) }, [rampUpMs])
+  useEffect(() => { if (editing.current !== 'down') setDownText(String(rampDownMs)) }, [rampDownMs])
+
+  const commit = () => {
+    editing.current = null
+    const up = clampRamp(upText, rampUpMs)
+    const down = clampRamp(downText, rampDownMs)
+    setUpText(String(up))
+    setDownText(String(down))
+    send({ type: 'AFV_RAMP_SET', rampUpMs: up, rampDownMs: down })
+  }
+  const field = (which: 'up' | 'down', label: string, value: string, set: (v: string) => void) => (
+    <NlTextField
+      label={label}
+      type="number"
+      inputMode="numeric"
+      min={0}
+      max={RAMP_MAX_MS}
+      step={50}
+      value={value}
+      onFocus={() => { editing.current = which }}
+      onChange={(e) => set(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+    />
+  )
+  return (
+    <div role="group" aria-label="Audio follows video" className="flex flex-col gap-1">
+      <span className="text-xs font-semibold">Audio follows video</span>
+      <div className="flex gap-2">
+        {field('up', 'Fade in (ms)', upText, setUpText)}
+        {field('down', 'Fade out (ms)', downText, setDownText)}
+      </div>
+      <p className="m-0 text-[11px] text-[var(--nl-text-muted)]">Used by channels with AFV when their source goes on or off air.</p>
+    </div>
+  )
+}
+
+function AudioSettings({ listen, onListen, send }: { listen: ListenMode; onListen: (l: ListenMode) => void; send: SendFn }) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const popId = useId()
@@ -534,7 +831,7 @@ function AudioSettings({ listen, onListen, onOpenFadeTimes }: { listen: ListenMo
           id={popId}
           role="group"
           aria-label="Audio settings"
-          className="absolute right-0 top-full mt-1 w-60 p-3 flex flex-col gap-2 rounded-[var(--nl-radius-panel)] bg-[var(--nl-popover)] shadow-[0_8px_24px_#000a] text-[var(--nl-text)]"
+          className="absolute right-0 top-full mt-1 w-64 p-3 flex flex-col gap-3 rounded-[var(--nl-radius-panel)] bg-[var(--nl-popover)] shadow-[0_8px_24px_#000a] text-[var(--nl-text)]"
           style={{ zIndex: 20 }}
         >
           <div role="group" aria-label="Listen in Simple" className="flex flex-col gap-1">
@@ -545,9 +842,7 @@ function AudioSettings({ listen, onListen, onOpenFadeTimes }: { listen: ListenMo
             </div>
             <p className="m-0 text-[11px] text-[var(--nl-text-muted)]">Before (PFL): you hear the channel even when its fader is down. After (AFL): you hear it as the fader sets it.</p>
           </div>
-          {onOpenFadeTimes && (
-            <NlButton size="sm" onClick={() => { setOpen(false); onOpenFadeTimes() }}>AFV fade times</NlButton>
-          )}
+          <AfvFadeTimes send={send} />
         </div>
       )}
     </div>
@@ -559,15 +854,30 @@ function AudioSettings({ listen, onListen, onOpenFadeTimes }: { listen: ListenMo
 export interface NlAudioPanelProps {
   send: SendFn
   numGroups?: number
+  /** One tab per AUX (Production options `num_aux_buses`). */
+  numAuxBuses?: number
+  /** AUX n's sends are before the channel fader (`aux<n>_pre`, default before), as Classic shows it. */
+  auxBusPre?: Readonly<Record<number, boolean>>
+  /** Loudness is on for the production (`ebu_main`). Off: nothing about loudness is shown. */
+  loudnessOn?: boolean
   onHide: () => void
-  /** Opens the AFV fade-time settings (Classic's Audio options). */
-  onOpenFadeTimes?: () => void
   /** Pops the audio mixer out to its own window. */
   onPopOut?: () => void
 }
 
-export function NlAudioPanel({ send, numGroups = 2, onHide, onOpenFadeTimes, onPopOut }: NlAudioPanelProps) {
+const MAIN_TAB = 'main'
+
+export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, loudnessOn = false, onHide, onPopOut }: NlAudioPanelProps) {
   const elements = useAudioStore((s) => s.elements)
+  const tabsId = useId()
+  const auxBuses = Array.from({ length: Math.max(0, numAuxBuses) }, (_, i) => i + 1)
+  const tabs = [{ id: MAIN_TAB, label: 'Main' }, ...auxBuses.map((bus) => ({ id: `aux-${bus}`, label: `AUX ${bus}` }))]
+  const [tabChoice, setTabChoice] = useState(MAIN_TAB)
+  // A tab for an AUX the production no longer has falls back to Main.
+  const tab = tabs.some((t) => t.id === tabChoice) ? tabChoice : MAIN_TAB
+  const auxBus = tab === MAIN_TAB ? null : parseInt(tab.slice(4), 10)
+  const [loudnessChoice, setLoudnessOpen] = useState(false)
+  const loudnessOpen = loudnessOn && auxBus === null && loudnessChoice
   const [prefs, setPrefs] = useState<AudioViewPrefs>(() => loadAudioViewPrefs(browserStorage()))
   const updatePrefs = (patch: Partial<AudioViewPrefs>) => setPrefs((p) => {
     const next = { ...p, ...patch }
@@ -628,15 +938,23 @@ export function NlAudioPanel({ send, numGroups = 2, onHide, onOpenFadeTimes, onP
     const strip = Array.from(stripsRef.current?.querySelectorAll<HTMLElement>('[data-meter-id]') ?? []).find((n) => n.dataset.meterId === fxElementId)
     strip?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [fxElementId])
-  const showDetails = prefs.view === 'simple' && details !== null && elements.some((e) => e.elementId === details.elementId)
+  const showDetails = auxBus === null && prefs.view === 'simple' && details !== null && elements.some((e) => e.elementId === details.elementId)
+  const showFx = auxBus === null && fxOpen
+
+  const changeTab = (id: string) => {
+    setTabChoice(id)
+    // Effects, a channel's groups and the loudness details belong to the Main mix.
+    if (id !== MAIN_TAB) { setDetails(null); setProcTarget(null); setLoudnessOpen(false) }
+  }
 
   return (
     <NlPanel
       title="Audio"
       className="flex-1"
       actions={<>
+        {tabs.length > 1 && elements.length > 0 && <AudioTabs tabs={tabs} active={tab} onChange={changeTab} panelId={tabsId} />}
         <ViewSwitch view={prefs.view} onChange={(view) => updatePrefs({ view })} />
-        <AudioSettings listen={prefs.listen} onListen={(listen) => updatePrefs({ listen })} onOpenFadeTimes={onOpenFadeTimes} />
+        <AudioSettings listen={prefs.listen} onListen={(listen) => updatePrefs({ listen })} send={send} />
         {onPopOut && <NlButton size="sm" variant="ghost" onClick={onPopOut} aria-label="Pop out the Audio panel" title="Open in its own window">Pop out</NlButton>}
         <HideButton panelName="Audio" onHide={onHide} />
       </>}
@@ -644,7 +962,11 @@ export function NlAudioPanel({ send, numGroups = 2, onHide, onOpenFadeTimes, onP
       {elements.length === 0 ? (
         <p className="m-0 text-xs text-[var(--nl-text-muted)]">No audio channels yet. They appear when the production is running.</p>
       ) : (
-        <div className="flex flex-col gap-1.5 flex-1 min-h-0">
+        <div
+          className="flex flex-col gap-1.5 flex-1 min-h-0"
+          {...(tabs.length > 1 && { id: tabsId, role: 'tabpanel', 'aria-labelledby': `${tabsId}-tab-${tab}` })}
+        >
+          {loudnessOpen && <LoudnessDetails send={send} onClose={() => setLoudnessOpen(false)} />}
           {showDetails && details && (
             <ChannelDetails
               elementId={details.elementId}
@@ -658,12 +980,34 @@ export function NlAudioPanel({ send, numGroups = 2, onHide, onOpenFadeTimes, onP
           )}
           <div className="flex flex-1 min-h-0 gap-1.5">
           <div ref={stripsRef} className="flex flex-1 min-w-[76px] min-h-0 overflow-x-auto overflow-y-hidden rounded-[var(--nl-radius-control)]">
+            {auxBus !== null ? (
+              <>
+                <NlAuxMasterStrip auxBus={auxBus} pre={auxBusPre?.[auxBus]} send={send} />
+                {inputGroups.map((group) => {
+                  const strips = group.strips.map((el) => (
+                    <NlAuxSendStrip
+                      key={el.elementId}
+                      elementId={el.elementId}
+                      label={el.label}
+                      shortLabel={group.multiTrack ? stripTrackLabel(el) : undefined}
+                      auxBus={auxBus}
+                      send={send}
+                    />
+                  ))
+                  return group.multiTrack ? <TrackGroup key={group.key} name={group.sourceName}>{strips}</TrackGroup> : strips
+                })}
+              </>
+            ) : (
+              <>
             {hasMain && (
               <NlMainStrip
                 send={send}
                 view={prefs.view}
                 fxOpen={procTarget?.elementId === MAIN_ELEMENT_ID}
                 onToggleFx={() => toggleProcessing(MAIN_ELEMENT_ID, 'Main')}
+                loudnessOn={loudnessOn}
+                loudnessOpen={loudnessOpen}
+                onToggleLoudness={() => setLoudnessOpen((o) => !o)}
               />
             )}
             <NlMonitorStrip send={send} />
@@ -686,20 +1030,14 @@ export function NlAudioPanel({ send, numGroups = 2, onHide, onOpenFadeTimes, onP
                   onOpenDetails={() => openDetails(el.elementId, el.label)}
                 />
               ))
-              if (!group.multiTrack) return strips
               // All tracks of one source stay together under its name.
-              return (
-                <div key={group.key} role="group" aria-label={`${group.sourceName} audio tracks`} className="flex flex-col shrink-0 min-h-0">
-                  <div className="h-[18px] px-1 text-center text-[11px] font-semibold text-[var(--nl-text-muted)] truncate border-r border-b border-[var(--nl-line)]" title={group.sourceName}>
-                    {group.sourceName}
-                  </div>
-                  <div className="flex flex-1 min-h-0">{strips}</div>
-                </div>
-              )
+              return group.multiTrack ? <TrackGroup key={group.key} name={group.sourceName}>{strips}</TrackGroup> : strips
             })}
             {groupBuses.map((bus) => <NlGroupStrip key={bus} bus={bus} send={send} />)}
+              </>
+            )}
           </div>
-          {fxOpen && procTarget && (
+          {showFx && procTarget && (
             // At least one strip's width stays beside it, so the channel being edited is always visible.
             <NlEffectsPanel
               elementId={procTarget.elementId}

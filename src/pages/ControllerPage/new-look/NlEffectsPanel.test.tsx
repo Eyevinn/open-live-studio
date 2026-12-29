@@ -223,8 +223,9 @@ describe('NlAudioPanel — effects inside the panel', () => {
     expect(send).toHaveBeenLastCalledWith({ type: 'AUDIO_SET', elementId: 'ch2', property: 'volume', value: 0 })
 
     fireEvent.change(within(fx).getByRole('combobox', { name: 'Channel' }), { target: { value: 'main' } })
-    expect(screen.getByRole('region', { name: 'Effects: Main' })).toBeTruthy()
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Compressor', 'EQ', 'Limiter'])
+    const mainFx = screen.getByRole('region', { name: 'Effects: Main' })
+    // Only the effects' tabs: the panel header also has the Main/AUX tabs (OL-111b).
+    expect(within(mainFx).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Compressor', 'EQ', 'Limiter'])
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(screen.queryByRole('region', { name: /^Effects:/ })).toBeNull()
   })
