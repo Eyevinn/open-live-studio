@@ -50,6 +50,11 @@ const NAV_ITEMS = [
 ]
 
 export function NavBar() {
+  // The new look calls the I/O page "Inputs and outputs" (OL-117a, studio#346).
+  const isNewLook = useLook() === 'new'
+  const items = isNewLook
+    ? NAV_ITEMS.map((item) => (item.to === '/setup' ? { ...item, label: 'Inputs and outputs', description: 'Sources, outputs and the rest shared by all productions' } : item))
+    : NAV_ITEMS
   return (
     <nav className="flex flex-col items-stretch w-[60px] shrink-0 bg-[--color-surface-2] border-r border-[--color-border]">
       {/* Logo — h-14 matches PageHeader height so the border-b lines up */}
@@ -59,7 +64,7 @@ export function NavBar() {
 
       {/* Nav items */}
       <div className="flex-1 flex flex-col gap-1 p-1.5 pt-3">
-        {NAV_ITEMS.map(({ to, label, description, Icon }) => (
+        {items.map(({ to, label, description, Icon }) => (
           <NavLink
             key={to}
             to={to}

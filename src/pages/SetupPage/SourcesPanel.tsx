@@ -1,7 +1,7 @@
 import { useState, useEffect, type ReactNode } from 'react'
 import { useEditFromLink } from '@/hooks/useEditFromLink'
 import { useSourcesStore, type Source } from '@/store/sources.store'
-import { useProductionsStore } from '@/store/productions.store'
+import { useProductionsStore, type Production } from '@/store/productions.store'
 import { useProductionStore } from '@/store/production.store'
 import { useGatewaysStore } from '@/store/gateways.store'
 import { hasPendingSecret, usePendingSecretsStore } from '@/store/pendingSecrets.store'
@@ -25,14 +25,14 @@ import { useIsPhone } from '@/hooks/usePhoneLayout'
 import { LATENCY_DEFAULT_MS, LATENCY_MAX_MS, LATENCY_MIN_MS, validateLatency } from '@/lib/latency'
 import { saveErrorMessage } from '@/lib/storageConnection'
 
-function timeSince(ts: number): string {
+export function timeSince(ts: number): string {
   const secs = Math.floor((Date.now() - ts) / 1000)
   if (secs < 5) return 'just now'
   if (secs < 60) return `${secs}s ago`
   return `${Math.floor(secs / 60)}m ago`
 }
 
-const STREAM_TYPE_LABELS: Record<StreamType, string> = {
+export const STREAM_TYPE_LABELS: Record<StreamType, string> = {
   srt: 'MPEG-TS/SRT',
   efp: 'EFP/SRT',
   whip: 'WHIP',
@@ -42,7 +42,7 @@ const STREAM_TYPE_LABELS: Record<StreamType, string> = {
   clip: 'Clip',
 }
 
-const STREAM_TYPE_HAS_ADDRESS: Record<StreamType, boolean> = {
+export const STREAM_TYPE_HAS_ADDRESS: Record<StreamType, boolean> = {
   srt: true,
   efp: true,
   whip: false,
@@ -52,7 +52,7 @@ const STREAM_TYPE_HAS_ADDRESS: Record<StreamType, boolean> = {
   clip: false,
 }
 
-const STREAM_TYPE_HAS_LATENCY: Record<StreamType, boolean> = {
+export const STREAM_TYPE_HAS_LATENCY: Record<StreamType, boolean> = {
   srt: true,
   efp: true,
   whip: false,
@@ -64,12 +64,12 @@ const STREAM_TYPE_HAS_LATENCY: Record<StreamType, boolean> = {
 
 const CREATABLE_STREAM_TYPES: StreamType[] = ['srt', 'efp', 'html', 'clip']
 
-function isSrt(t: StreamType): boolean {
+export function isSrt(t: StreamType): boolean {
   return t === 'srt' || t === 'efp'
 }
 
-const LISTENER_LABEL = 'Listener'
-const CALLER_LABEL = 'Caller'
+export const LISTENER_LABEL = 'Listener'
+export const CALLER_LABEL = 'Caller'
 
 // ─── Authenticated HTML sources (studio#129, backing open-live #332 spec) ─────
 // The accepted spec (`open-live` docs/specs/authenticated-html-sources.md) makes
@@ -82,7 +82,7 @@ const CALLER_LABEL = 'Caller'
 // popup and captures a token the page voluntarily posts back (origin-validated),
 // which the operator applies as the header credential. HttpOnly cookies are, by
 // design, unreadable from the popup — no cookie is ever harvested or forwarded.
-const DEFAULT_HEADER_NAME = 'Authorization'
+export const DEFAULT_HEADER_NAME = 'Authorization'
 // Header-name allowlist mirrors the backend's token-header rule (RFC 7230 tchar,
 // max 64), so the operator gets inline feedback before the PATCH round-trips.
 const HEADER_NAME_RE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/
@@ -535,41 +535,80 @@ export function NewSourceDialog({ open, onClose, onCreated, intro }: NewSourceDi
   )
 }
 
-export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
-  /** Open this source's edit dialog once it is loaded (`?edit=<id>`, studio#266). */
-  editId?: string | null
-  onEditOpened?: () => void
-} = {}) {
-  // Phone tier (<768px): read-only. Hide every state-mutating control (#105).
-  const isPhone = useIsPhone()
-  const { sources, isLoading, lastFetchedAt, removeSource, updateSource, updateSourceAuth, rotateSourceAuth, fetchAll } = useSourcesStore()
+/** Ids of the sources an active or activating production uses. */
+export function activeSourceIdsOf(productions: readonly Production[]): Set<string> {
+  return new Set(
+    productions
+      .filter((p) => p.status === 'active' || p.status === 'activating')
+      .flatMap((p) => p.sources.map((s) => s.sourceId)),
+  )
+}
+
+/** sourceId -> mixerInput for active/activating productions, so a clip source can look up its live playback state (OL-20c). */
+export function mixerInputBySourceOf(productions: readonly Production[]): Map<string, string> {
+  return new Map(
+    productions
+      .filter((p) => p.status === 'active' || p.status === 'activating')
+      .flatMap((p) => p.sources.map((s) => [s.sourceId, s.mixerInput] as const)),
+  )
+}
+
+export interface SourceRowState {
+  inActiveProduction: boolean
+  gatewayOwned: boolean
+  editLocked: boolean
+  deleteLocked: boolean
+  /** A live MPEG-TS/SRT source: the read-only Audio streams view applies (studio#290). */
+  showAudioStreams: boolean
+  editTitle: string
+  deleteTitle: string
+}
+
+/**
+ * The Edit/Delete locks of one source row, shared by Classic and the new look:
+ * gateway-owned sources are recreated by their gateway (open-live #263), and a
+ * source in a live production is locked — except a clip that is not on air,
+ * whose edits apply at the next Cue (OL-20c).
+ */
+export function sourceRowState(
+  src: Pick<Source, 'id' | 'streamType' | 'gatewayId'>,
+  activeSourceIds: ReadonlySet<string>,
+  mixerInputBySource: ReadonlyMap<string, string>,
+  clipStates: Record<string, { state?: string } | undefined>,
+): SourceRowState {
+  const inActiveProduction = activeSourceIds.has(src.id)
+  const gatewayOwned = !!src.gatewayId
+  const isClip = src.streamType === 'clip'
+  const mixerInput = mixerInputBySource.get(src.id)
+  const clipState = isClip && mixerInput !== undefined ? clipStates[mixerInput]?.state : undefined
+  const clipOnAir = clipState === 'playing' || clipState === 'paused'
+  const editLocked = gatewayOwned || (inActiveProduction && (!isClip || clipOnAir))
+  const deleteLocked = inActiveProduction || gatewayOwned
+  const showAudioStreams = inActiveProduction && supportsAudioStreamSelection(src.streamType)
+  const editTitle = gatewayOwned
+    ? 'Managed by its gateway; edit it on the gateway box'
+    : !inActiveProduction ? 'Edit source'
+    : !isClip ? 'Cannot edit source in an active production'
+    : clipOnAir ? 'Cannot edit while the clip is playing'
+    : 'Editable while live \u2014 changes apply at the next Cue'
+  const deleteTitle = gatewayOwned
+    ? 'Managed by its gateway; the gateway recreates it each tick'
+    : inActiveProduction ? 'Cannot delete source in an active production' : 'Delete source'
+  return { inActiveProduction, gatewayOwned, editLocked, deleteLocked, showAudioStreams, editTitle, deleteTitle }
+}
+
+/**
+ * The Edit Source state and saving, shared by Classic's Edit dialog and the
+ * new-look side panel (OL-117a, studio#346), so both looks send the same
+ * PATCH and handle passphrases and credentials the same way.
+ */
+export function useSourceEditor() {
+  const updateSource = useSourcesStore((s) => s.updateSource)
+  const updateSourceAuth = useSourcesStore((s) => s.updateSourceAuth)
+  const rotateSourceAuth = useSourcesStore((s) => s.rotateSourceAuth)
   const productions = useProductionsStore((s) => s.productions)
-  const gateways = useGatewaysStore((s) => s.gateways)
-  const fetchGateways = useGatewaysStore((s) => s.fetchAll)
-  const { info } = useServerInfo()
   const portMode = useListenerPortMode()
   const offer = useSrtOffer()
-
-  useEffect(() => {
-    void fetchAll()
-    const id = setInterval(() => void fetchAll(), 15000)
-    return () => clearInterval(id)
-  }, [fetchAll])
-
-  // Gateway-fed sources: poll gateways so the "via <gateway>" chip, live uplink
-  // stats and offline banner stay fresh (open-live #263, read-only Phase 1).
-  useEffect(() => {
-    void fetchGateways()
-    const id = setInterval(() => void fetchGateways(), 5000)
-    return () => clearInterval(id)
-  }, [fetchGateways])
-
-  // source id -> { gateway, input } for gateway-owned sources.
-  const gatewayBySource = indexGatewaysBySource(gateways)
-  const [addOpen, setAddOpen] = useState(false)
-  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
-  /** The live source whose read-only Audio streams view is open (studio#290). */
-  const [streamsSourceId, setStreamsSourceId] = useState<string | null>(null)
   const [editTarget, setEditTarget] = useState<EditState | null>(null)
   const pendingSecrets = usePendingSecretsStore((s) => s.items)
   const dismissPendingSecret = usePendingSecretsStore((s) => s.dismiss)
@@ -595,20 +634,7 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
   const [authBusy, setAuthBusy] = useState(false)
 
   // Source IDs currently assigned to an active or activating production
-  const activeSourceIds = new Set(
-    productions
-      .filter((p) => p.status === 'active' || p.status === 'activating')
-      .flatMap((p) => p.sources.map((s) => s.sourceId)),
-  )
-
-  // sourceId -> mixerInput for the same active/activating productions, so a
-  // clip source row can look up its live playback state (OL-20c).
-  const mixerInputBySource = new Map(
-    productions
-      .filter((p) => p.status === 'active' || p.status === 'activating')
-      .flatMap((p) => p.sources.map((s) => [s.sourceId, s.mixerInput] as const)),
-  )
-  const clipStates = useProductionStore((s) => s.clipStates)
+  const activeSourceIds = activeSourceIdsOf(productions)
 
   /** `stored`: the address the source already has, which stays saveable as is. */
   function validateAddress(address: string, streamType: StreamType, direction: SrtDirection, stored?: string): string | null {
@@ -872,6 +898,63 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
     }
   }
 
+  return {
+    editTarget, setEditTarget, openEdit, closeEdit, handleEdit,
+    handleOpenInteractiveWindow, handleSaveAuth, handleClearAuth,
+    editReady, editIsListener, editIsRelay, editPassphrasePending,
+    editAddressError, setEditAddressError, editLatencyError, setEditLatencyError,
+    editSaveError, editAudioError, setEditAudioError, audioStreams,
+    authError, setAuthError, authBusy, activeSourceIds, offer, portMode,
+  }
+}
+
+export type SourceEditor = ReturnType<typeof useSourceEditor>
+
+export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
+  /** Open this source's edit dialog once it is loaded (`?edit=<id>`, studio#266). */
+  editId?: string | null
+  onEditOpened?: () => void
+} = {}) {
+  // Phone tier (<768px): read-only. Hide every state-mutating control (#105).
+  const isPhone = useIsPhone()
+  const { sources, isLoading, lastFetchedAt, removeSource, fetchAll } = useSourcesStore()
+  const productions = useProductionsStore((s) => s.productions)
+  const gateways = useGatewaysStore((s) => s.gateways)
+  const fetchGateways = useGatewaysStore((s) => s.fetchAll)
+  const { info } = useServerInfo()
+
+  useEffect(() => {
+    void fetchAll()
+    const id = setInterval(() => void fetchAll(), 15000)
+    return () => clearInterval(id)
+  }, [fetchAll])
+
+  // Gateway-fed sources: poll gateways so the "via <gateway>" chip, live uplink
+  // stats and offline banner stay fresh (open-live #263, read-only Phase 1).
+  useEffect(() => {
+    void fetchGateways()
+    const id = setInterval(() => void fetchGateways(), 5000)
+    return () => clearInterval(id)
+  }, [fetchGateways])
+
+  // source id -> { gateway, input } for gateway-owned sources.
+  const gatewayBySource = indexGatewaysBySource(gateways)
+  const [addOpen, setAddOpen] = useState(false)
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
+  /** The live source whose read-only Audio streams view is open (studio#290). */
+  const [streamsSourceId, setStreamsSourceId] = useState<string | null>(null)
+  const {
+    editTarget, setEditTarget, openEdit, closeEdit, handleEdit,
+    handleOpenInteractiveWindow, handleSaveAuth, handleClearAuth,
+    editReady, editIsListener, editIsRelay, editPassphrasePending,
+    editAddressError, setEditAddressError, editLatencyError, setEditLatencyError,
+    editSaveError, editAudioError, setEditAudioError, audioStreams,
+    authError, setAuthError, authBusy, activeSourceIds, offer, portMode,
+  } = useSourceEditor()
+
+  const mixerInputBySource = mixerInputBySourceOf(productions)
+  const clipStates = useProductionStore((s) => s.clipStates)
+
   // Same locks as the row's Edit: not a gateway's source, not one a live production uses (except clips).
   useEditFromLink(linkEditId, sources, (src) => {
     if (!isPhone && !src.gatewayId && (!activeSourceIds.has(src.id) || src.streamType === 'clip')) openEdit(src)
@@ -896,35 +979,16 @@ export function SourcesPanel({ editId: linkEditId, onEditOpened }: {
 
       <div className="flex flex-col gap-1">
         {[...sources].sort((a, b) => a.name.localeCompare(b.name)).map((src) => {
-          const inActiveProduction = activeSourceIds.has(src.id)
           const listener = isSrt(src.streamType) && !!src.address && srtDirection(src.address) === 'listener'
           const ingest = isSrt(src.streamType) && src.address ? dialInAddress(src.address, src.connect, info?.stromHost) : null
           // Gateway-owned sources are recreated by the gateway on every heartbeat,
           // so Edit/Delete are locked in Studio (open-live #263, read-only Phase 1).
           const link = src.gatewayId ? gatewayBySource.get(src.id) : undefined
           const gateway = link?.gateway
-          const gatewayOwned = !!src.gatewayId
+          const { inActiveProduction, gatewayOwned, editLocked, deleteLocked, showAudioStreams, editTitle, deleteTitle } =
+            sourceRowState(src, activeSourceIds, mixerInputBySource, clipStates)
           const gatewayOffline = gatewayOwned && (!gateway || gateway.health !== 'healthy')
           const uplink = link?.input?.uplink ?? null
-          // OL-20c: clip sources stay editable in a live production unless the
-          // clip is on air (playing/paused); edits apply at the next Cue.
-          // Delete and every other source type stay locked as before.
-          const isClip = src.streamType === 'clip'
-          const mixerInput = mixerInputBySource.get(src.id)
-          const clipState = isClip && mixerInput !== undefined ? clipStates[mixerInput]?.state : undefined
-          const clipOnAir = clipState === 'playing' || clipState === 'paused'
-          const editLocked = gatewayOwned || (inActiveProduction && (!isClip || clipOnAir))
-          const deleteLocked = inActiveProduction || gatewayOwned
-          const showAudioStreams = inActiveProduction && supportsAudioStreamSelection(src.streamType)
-          const editTitle = gatewayOwned
-            ? 'Managed by its gateway; edit it on the gateway box'
-            : !inActiveProduction ? 'Edit source'
-            : !isClip ? 'Cannot edit source in an active production'
-            : clipOnAir ? 'Cannot edit while the clip is playing'
-            : 'Editable while live \u2014 changes apply at the next Cue'
-          const deleteTitle = gatewayOwned
-            ? 'Managed by its gateway; the gateway recreates it each tick'
-            : inActiveProduction ? 'Cannot delete source in an active production' : 'Delete source'
           return (
             <div
               key={src.id}

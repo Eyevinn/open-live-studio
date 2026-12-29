@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { PageHeader } from '@/components/layout/PageHeader'
+import { ByLook } from '@/components/look/ByLook'
 import { SourcesPanel } from './SourcesPanel'
 import { GraphicsPanel } from './GraphicsPanel'
 import { OutputsPanel } from './OutputsPanel'
@@ -10,7 +11,10 @@ import { IntercomPanel } from './IntercomPanel'
 import { RecordingsPanel } from './RecordingsPanel'
 import { SaveIoConfigDialog } from './SaveConfigDialog'
 import { RestoreConfigDialog } from './RestoreConfigDialog'
+import { NlInputsOutputsPage } from './new-look/NlInputsOutputsPage'
+import { NlSourcesTab } from './new-look/NlSourcesTab'
 import { Button } from '@/components/ui/Button'
+import { useIsPhone } from '@/hooks/usePhoneLayout'
 import { cn } from '@/lib/cn'
 import { legacyTabRedirect } from '@/lib/setupTabs'
 
@@ -44,6 +48,7 @@ export function SetupPage() {
   const tabParam = effectiveParams.get('tab')
   const editId = effectiveParams.get('edit')
   const [activeTab, setActiveTab] = useState<Tab>(isTab(tabParam) ? tabParam : 'sources')
+  const isPhone = useIsPhone()
 
   const redirectQuery = redirect?.toString() ?? null
   useEffect(() => {
@@ -66,7 +71,27 @@ export function SetupPage() {
     }, { replace: true })
   }
 
-  return (
+  /** The Classic content of every tab but Sources; the new look shows it inside its own layout (OL-117a). */
+  function classicTab(tab: Tab) {
+    switch (tab) {
+      case 'sources': return <SourcesPanel editId={tabParam === 'sources' ? editId : null} onEditOpened={clearEdit} />
+      case 'gateways': return <GatewaysPanel />
+      case 'storage': return <StoragePanel editId={tabParam === 'storage' ? editId : null} onEditOpened={clearEdit} />
+      case 'intercom': return <IntercomPanel />
+      case 'graphics': return <GraphicsPanel />
+      case 'outputs': return <OutputsPanel onOpenStorage={() => setActiveTab('storage')} editId={tabParam === 'outputs' ? editId : null} onEditOpened={clearEdit} />
+      case 'recordings': return <RecordingsPanel initialProductionId={recordingsProductionId} />
+    }
+  }
+
+  const dialogs = (
+    <>
+      {saveOpen && <SaveIoConfigDialog onClose={() => setSaveOpen(false)} />}
+      {restoreOpen && <RestoreConfigDialog onClose={() => setRestoreOpen(false)} />}
+    </>
+  )
+
+  const classic = (
     <div className="flex flex-col h-full">
       <PageHeader
         title="I/O"
@@ -99,17 +124,30 @@ export function SetupPage() {
 
       {/* Tab content */}
       <div className="flex-1 overflow-auto p-5">
-        {activeTab === 'sources' && <SourcesPanel editId={tabParam === 'sources' ? editId : null} onEditOpened={clearEdit} />}
-        {activeTab === 'gateways' && <GatewaysPanel />}
-        {activeTab === 'storage' && <StoragePanel editId={tabParam === 'storage' ? editId : null} onEditOpened={clearEdit} />}
-        {activeTab === 'intercom' && <IntercomPanel />}
-        {activeTab === 'graphics' && <GraphicsPanel />}
-        {activeTab === 'outputs' && <OutputsPanel onOpenStorage={() => setActiveTab('storage')} editId={tabParam === 'outputs' ? editId : null} onEditOpened={clearEdit} />}
-        {activeTab === 'recordings' && <RecordingsPanel initialProductionId={recordingsProductionId} />}
+        {classicTab(activeTab)}
       </div>
 
-      {saveOpen && <SaveIoConfigDialog onClose={() => setSaveOpen(false)} />}
-      {restoreOpen && <RestoreConfigDialog onClose={() => setRestoreOpen(false)} />}
+      {dialogs}
     </div>
   )
+
+  const newLook = (
+    <>
+      <NlInputsOutputsPage
+        tabs={TABS}
+        activeTab={activeTab}
+        onTab={setActiveTab}
+        isPhone={isPhone}
+        onSave={() => setSaveOpen(true)}
+        onRestore={() => setRestoreOpen(true)}
+      >
+        {activeTab === 'sources'
+          ? <NlSourcesTab isPhone={isPhone} editId={tabParam === 'sources' ? editId : null} onEditOpened={clearEdit} />
+          : classicTab(activeTab)}
+      </NlInputsOutputsPage>
+      {dialogs}
+    </>
+  )
+
+  return <ByLook classic={classic} newLook={newLook} />
 }
