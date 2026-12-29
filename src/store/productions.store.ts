@@ -4,6 +4,7 @@ import { devtools } from 'zustand/middleware'
 import { productionsApi, type ApiProduction, type OutputError, type InputRecordMode, type InputRecordingState, type SourceRecordResult, type ProductionSourceAssignment, type OutputFeeds, type OutputFeedsResult, type ProductionGraphicAssignment, type ProductionOutputAssignment, type RecordingUploadSummary } from '@/lib/api'
 import type { ActivationWarning } from '@/lib/activation-warnings'
 import { isOutputFeeds } from '@/lib/outputFeeds'
+import type { MultiviewGrid } from '@/lib/controller-grid'
 
 /**
  * `ended` = ran a broadcast that has finished (open-live#255); like `inactive`
@@ -58,6 +59,12 @@ export interface Production {
   outputErrors?: OutputError[]
   /** When the current run went on air (open-live#748); only while `active`. */
   startedAt?: string
+  /**
+   * The multiviewer's tile grid of the running activation, from REST (OL-121).
+   * The live `MULTIVIEW_GRID` frame in the production store takes over once it
+   * arrives (see `useMultiviewGrid`). Cleared when the production stops.
+   */
+  multiviewGrid?: MultiviewGrid | null
 }
 
 interface ProductionsState {
@@ -144,6 +151,7 @@ function fromApi(p: ApiProduction): Production {
     endedError: p.endedError,
     outputErrors: p.outputErrors,
     startedAt: p.startedAt,
+    multiviewGrid: p.multiviewGrid,
   }
 }
 
@@ -157,6 +165,7 @@ function clearRuntime(prod: Production): void {
   prod.inputRecordings = undefined
   prod.outputErrors = undefined
   prod.startedAt = undefined
+  prod.multiviewGrid = undefined
 }
 
 /** Copies the lifecycle fields of a REST response onto the stored production. */
@@ -234,8 +243,11 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
               prod.pgmWhepEndpoint = updated.pgmWhepEndpoint
               // Set on activate, cleared on deactivate (OL-32).
               prod.inputRecordings = updated.inputRecordings
-              if (updated.status === 'active') prod.activationWarnings = updated.activationWarnings
               prod.startedAt = updated.startedAt
+              if (updated.status === 'active') {
+                prod.activationWarnings = updated.activationWarnings
+                prod.multiviewGrid = updated.multiviewGrid
+              }
               applyEnded(prod, updated)
               if (updated.status === 'inactive' || updated.status === 'ended') {
                 prod.whipEndpoints = undefined
@@ -266,8 +278,11 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
                     prod.whipEndpoints = polled.whipEndpoints
                     prod.whepOutputUrls = polled.whepOutputUrls
                     prod.inputRecordings = polled.inputRecordings
-                    if (polled.status === 'active') prod.activationWarnings = polled.activationWarnings
                     prod.startedAt = polled.startedAt
+                    if (polled.status === 'active') {
+                      prod.activationWarnings = polled.activationWarnings
+                      prod.multiviewGrid = polled.multiviewGrid
+                    }
                     applyEnded(prod, polled)
                   }
                 })
@@ -457,6 +472,7 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
             prod.whepOutputUrls = updated.whepOutputUrls
             prod.outputErrors = updated.outputErrors
             prod.startedAt = updated.startedAt
+            prod.multiviewGrid = updated.multiviewGrid
           }
           applyEnded(prod, updated)
         })

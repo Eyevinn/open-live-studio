@@ -3,7 +3,9 @@
  * New-look controller (OL-109a, #334), rendered as the real ControllerPage:
  * one set of source buttons, Shift+click and the PGM row with the same command
  * as Shift+number, the transition button, the hold for Fade to black, DSK names,
- * the settings, and Classic's controller unchanged.
+ * the settings, and Classic's controller unchanged. The buttons and the PGM
+ * row follow the multiviewer's grid when the production reports one (OL-109b,
+ * #335).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
@@ -17,6 +19,7 @@ import { useOutputsStore } from '@/store/outputs.store'
 import { useGuestsStore } from '@/store/guests.store'
 import { useKeymapStore } from '@/store/keymap.store'
 import { DEFAULT_KEYMAP, type Keymap } from '@/lib/keymap'
+import type { MultiviewGrid, MultiviewLayout } from '@/lib/controller-grid'
 import { CONTROLLER_SETTINGS_KEY, TRANSITION_NAMES } from './controller-settings'
 import { TRANSITION_TYPES } from '../TransitionPanel'
 import { ControllerPage } from '../index'
@@ -152,6 +155,132 @@ describe('source buttons', () => {
     renderPage()
     expect(within(sourceButton('Cam 2')).getByTitle('Key 2')).toBeTruthy()
     expect(within(sourceButton('Cam 10')).queryByTitle(/^Key/)).toBeNull()
+  })
+})
+
+/** A grid as open-live reports it (OL-121): the inputs in tile order, then `pips` PiP tiles. */
+function mvGrid(layout: MultiviewLayout, rows: number, cols: number, count: number, pips = 0): MultiviewGrid {
+  return {
+    layout,
+    rows,
+    cols,
+    inputs: count,
+    pips,
+    order: 'inputs-then-pips',
+    tiles: [
+      ...Array.from({ length: count }, (_, i) => ({ kind: 'input' as const, mixerInput: `video_in_${i}` })),
+      ...Array.from({ length: pips }, (_, pip) => ({ kind: 'pip' as const, pip })),
+    ],
+  }
+}
+
+/** Row and column of the button named `name` in a button row, counting empty cells. */
+function cellOf(row: HTMLElement, name: string): [number, number] {
+  const cols = Number(row.getAttribute('data-cols'))
+  // Not \b: a PiP's name runs into its badge ("PiP 1No background").
+  const button = within(row).getByRole('button', { name: new RegExp(`^${name}(?!\\d)`) })
+  const i = Array.from(row.children).indexOf(button)
+  return [Math.floor(i / cols), i % cols]
+}
+const gridOf = (row: HTMLElement) => [row.getAttribute('data-rows'), row.getAttribute('data-cols')]
+const names = (count: number, pips: number) => [
+  ...Array.from({ length: count }, (_, i) => `Cam ${i + 1}`),
+  ...Array.from({ length: pips }, (_, i) => `PiP ${i + 1}`),
+]
+
+describe('the multiviewer\'s grid (OL-109b)', () => {
+  const cases: Array<{ name: string; count: number; pips: number; layout: MultiviewLayout; rows: number; cols: number }> = [
+    { name: '3 sources, Standard', count: 3, pips: 0, layout: 'standard', rows: 1, cols: 3 },
+    { name: '3 sources, Large', count: 3, pips: 0, layout: 'large', rows: 2, cols: 2 },
+    { name: '12 sources, Standard', count: 12, pips: 0, layout: 'standard', rows: 2, cols: 8 },
+    { name: '12 sources, Large', count: 12, pips: 0, layout: 'large', rows: 3, cols: 4 },
+    { name: '12 sources and a PiP, Standard', count: 12, pips: 1, layout: 'standard', rows: 2, cols: 7 },
+    { name: '12 sources and a PiP, Large', count: 12, pips: 1, layout: 'large', rows: 4, cols: 4 },
+  ]
+
+  it.each(cases)('$name: the buttons and the PGM row have the tiles\' rows, columns and order', ({ count, pips, layout, rows, cols }) => {
+    localStorage.setItem(CONTROLLER_SETTINGS_KEY, JSON.stringify({ showPgmRow: true }))
+    setup(count, { multiviewGrid: mvGrid(layout, rows, cols, count, pips) })
+    if (pips > 0) useProductionStore.setState({ pips: Array.from({ length: pips }, () => noBgPip) })
+    renderPage()
+    const pgmRow = screen.getByTestId('nl-pgm-row')
+    expect(sourceRow().getAttribute('data-placement')).toBe('multiview')
+    expect(gridOf(sourceRow())).toEqual([String(rows), String(cols)])
+    expect(gridOf(pgmRow)).toEqual([String(rows), String(cols)])
+    expect(sourceRow().style.gridTemplateColumns).toBe(`repeat(${cols}, minmax(0, 1fr))`)
+    expect(pgmRow.style.gridTemplateRows).toBe(`repeat(${rows}, minmax(0, 1fr))`)
+    names(count, pips).forEach((name, tile) => {
+      const at: [number, number] = [Math.floor(tile / cols), tile % cols]
+      expect(cellOf(sourceRow(), name)).toEqual(at)
+      expect(cellOf(pgmRow, name)).toEqual(at)
+    })
+  })
+
+  it('places the buttons in the tiles\' order and leaves an unassigned tile empty', () => {
+    const grid: MultiviewGrid = {
+      layout: 'large', rows: 2, cols: 2, inputs: 4, pips: 0, order: 'inputs-then-pips',
+      tiles: [
+        { kind: 'input', mixerInput: 'video_in_2' },
+        { kind: 'input', mixerInput: null },
+        { kind: 'input', mixerInput: 'video_in_0' },
+        { kind: 'input', mixerInput: 'video_in_1' },
+      ],
+    }
+    setup(3, { multiviewGrid: grid })
+    renderPage()
+    expect(cellOf(sourceRow(), 'Cam 3')).toEqual([0, 0])
+    expect(cellOf(sourceRow(), 'Cam 1')).toEqual([1, 0])
+    expect(cellOf(sourceRow(), 'Cam 2')).toEqual([1, 1])
+    expect(sourceRow().children[1]?.getAttribute('aria-hidden')).toBe('true')
+    // The number keys stay in bus order.
+    expect(within(sourceButton('Cam 3')).getByTitle('Key 3')).toBeTruthy()
+  })
+
+  it('falls back to its own placement when the production reports no grid', () => {
+    setup(12, { multiviewGrid: null })
+    useProductionStore.setState({ pips: [noBgPip] })
+    renderPage()
+    expect(sourceRow().getAttribute('data-placement')).toBe('own')
+    expect(gridOf(sourceRow())).toEqual(['3', '5'])
+    expect(cellOf(sourceRow(), 'PiP 1')).toEqual([2, 2])
+  })
+
+  it('falls back when a source has no tile in the grid', () => {
+    setup(4, { multiviewGrid: mvGrid('large', 2, 2, 3) })
+    renderPage()
+    expect(sourceRow().getAttribute('data-placement')).toBe('own')
+    expect(gridOf(sourceRow())).toEqual(['1', '4'])
+  })
+
+  it('follows a MULTIVIEW_GRID update without a reload, and falls back on grid: null', () => {
+    localStorage.setItem(CONTROLLER_SETTINGS_KEY, JSON.stringify({ showPgmRow: true }))
+    setup(3)
+    renderPage()
+    expect(gridOf(sourceRow())).toEqual(['1', '3'])
+    act(() => useProductionStore.getState().applyMultiviewGrid(mvGrid('large', 2, 2, 3)))
+    expect(gridOf(sourceRow())).toEqual(['2', '2'])
+    expect(gridOf(screen.getByTestId('nl-pgm-row'))).toEqual(['2', '2'])
+    expect(cellOf(screen.getByTestId('nl-pgm-row'), 'Cam 3')).toEqual([1, 0])
+    act(() => useProductionStore.getState().applyMultiviewGrid(mvGrid('standard', 1, 3, 3)))
+    expect(gridOf(sourceRow())).toEqual(['1', '3'])
+    expect(cellOf(sourceRow(), 'Cam 3')).toEqual([0, 2])
+    act(() => useProductionStore.getState().applyMultiviewGrid(null))
+    expect(sourceRow().getAttribute('data-placement')).toBe('own')
+  })
+
+  it('prefers the live frame to the grid from REST', () => {
+    setup(3, { multiviewGrid: mvGrid('large', 2, 2, 3) })
+    renderPage()
+    expect(gridOf(sourceRow())).toEqual(['2', '2'])
+    act(() => useProductionStore.getState().applyMultiviewGrid(null))
+    expect(gridOf(sourceRow())).toEqual(['1', '3'])
+  })
+
+  it('ignores a grid once the production is no longer active', () => {
+    setup(3, { multiviewGrid: mvGrid('large', 2, 2, 3) })
+    renderPage()
+    act(() => useProductionsStore.setState({ productions: [production(3, { status: 'inactive' })] }))
+    expect(sourceRow().getAttribute('data-placement')).toBe('own')
   })
 })
 
@@ -448,5 +577,16 @@ describe('Classic', () => {
     expect(screen.getByRole('button', { name: 'AUTO' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'FTB' }))
     expect(lastSent()).toEqual({ type: 'FTB', durationMs: 1000 })
+  })
+
+  it('does not change with a reported multiviewer grid', () => {
+    setup(3)
+    const before = renderPage('classic').container.innerHTML
+    cleanup()
+    setup(3, { multiviewGrid: mvGrid('large', 2, 2, 3) })
+    useProductionStore.getState().applyMultiviewGrid(mvGrid('large', 2, 2, 3))
+    const after = renderPage('classic').container.innerHTML
+    expect(after).toBe(before)
+    expect(screen.queryByTestId('nl-source-buttons')).toBeNull()
   })
 })

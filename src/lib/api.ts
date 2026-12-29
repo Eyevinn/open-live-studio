@@ -5,6 +5,7 @@ import type { ActivationWarning } from './activation-warnings.js'
 import type { ConfigFile } from './configFile'
 import type { ConfigImportApplyRequest, ConfigImportApplyResult, ConfigImportPlan } from './configImport'
 import { parseOutputErrors } from './production-ended'
+import { parseMultiviewGrid, type MultiviewGrid } from './controller-grid'
 
 // Paths that manage their own error toasts — skip global handler
 const SILENT_PATHS = ['/api/v1/status', '/api/v1/reconnect']
@@ -475,6 +476,13 @@ export interface ApiProduction {
    * `active`; absent on an older open-live, which then shows no duration.
    */
   startedAt?: string
+  /**
+   * The multiviewer's tile grid of the running activation (OL-121,
+   * open-live#735). Absent while not active or not read yet; `null` when Strom
+   * reports none (older Strom) or one that does not match the built mixer.
+   * Malformed grids are normalised to `null`.
+   */
+  multiviewGrid?: MultiviewGrid | null
 }
 
 export interface ProductionConfig {
@@ -512,6 +520,7 @@ type RawProduction = {
   endedError?: string
   outputErrors?: unknown
   startedAt?: unknown
+  multiviewGrid?: unknown
 }
 
 function normalizeProduction(d: RawProduction): ApiProduction {
@@ -542,6 +551,7 @@ function normalizeProduction(d: RawProduction): ApiProduction {
     endedError: typeof d.endedError === 'string' ? d.endedError : undefined,
     outputErrors: parseOutputErrors(d) ?? undefined,
     startedAt: d.status === 'active' && typeof d.startedAt === 'string' && Number.isFinite(Date.parse(d.startedAt)) ? d.startedAt : undefined,
+    multiviewGrid: d.multiviewGrid === undefined ? undefined : parseMultiviewGrid(d.multiviewGrid),
   }
 }
 
