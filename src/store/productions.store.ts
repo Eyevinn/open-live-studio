@@ -57,6 +57,8 @@ export interface Production {
    * the production stops.
    */
   outputErrors?: OutputError[]
+  /** When the current run went on air (open-live#748); only while `active`. */
+  startedAt?: string
   /**
    * The multiviewer's tile grid of the running activation, from REST (OL-121).
    * The live `MULTIVIEW_GRID` frame in the production store takes over once it
@@ -148,6 +150,7 @@ function fromApi(p: ApiProduction): Production {
     endedReason: p.endedReason,
     endedError: p.endedError,
     outputErrors: p.outputErrors,
+    startedAt: p.startedAt,
     multiviewGrid: p.multiviewGrid,
   }
 }
@@ -161,6 +164,7 @@ function clearRuntime(prod: Production): void {
   prod.whepOutputUrls = undefined
   prod.inputRecordings = undefined
   prod.outputErrors = undefined
+  prod.startedAt = undefined
   prod.multiviewGrid = undefined
 }
 
@@ -239,6 +243,7 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
               prod.pgmWhepEndpoint = updated.pgmWhepEndpoint
               // Set on activate, cleared on deactivate (OL-32).
               prod.inputRecordings = updated.inputRecordings
+              prod.startedAt = updated.startedAt
               if (updated.status === 'active') {
                 prod.activationWarnings = updated.activationWarnings
                 prod.multiviewGrid = updated.multiviewGrid
@@ -273,6 +278,7 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
                     prod.whipEndpoints = polled.whipEndpoints
                     prod.whepOutputUrls = polled.whepOutputUrls
                     prod.inputRecordings = polled.inputRecordings
+                    prod.startedAt = polled.startedAt
                     if (polled.status === 'active') {
                       prod.activationWarnings = polled.activationWarnings
                       prod.multiviewGrid = polled.multiviewGrid
@@ -465,6 +471,7 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
             prod.whipEndpoints = updated.whipEndpoints
             prod.whepOutputUrls = updated.whepOutputUrls
             prod.outputErrors = updated.outputErrors
+            prod.startedAt = updated.startedAt
             prod.multiviewGrid = updated.multiviewGrid
           }
           applyEnded(prod, updated)
