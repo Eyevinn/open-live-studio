@@ -1,0 +1,72 @@
+/**
+ * Audio fader taper and dB scale, shared by Classic's AudioPanel and the
+ * new-look audio panel (OL-111a, #337) so both looks map a fader position to
+ * the same Strom level and show the same dB marks.
+ *
+ * Broadcast log taper with +20 dB headroom (Strom volume_N range: 0–10).
+ * UNITY_POS (0.875) is the 0 dB position — just below the top of travel.
+ * Below unity: log curve (0 dB at UNITY_POS, -∞ at floor).
+ * Above unity: also log (linear in dB), covering 0 → +20 dB in the top 12.5%.
+ */
+
+// MAX_VOL = 10.0 (+20 dB) — full Strom builtin.mixer volume_N range (0–10 linear amplitude).
+// The UI fader deliberately covers 0 → +20 dB; the Strom developer confirmed the 0–10 range.
+export const MAX_VOL = 10.0
+export const UNITY_POS = 0.875 // fader position that maps to 0 dB (1.0 amplitude)
+
+/**
+ * dB-calibrated tick marks; pixel y = (1 − pos) × fader height.
+ * Above unity: pos = UNITY_POS + log10(vol) × (1 − UNITY_POS), so:
+ *   +20 dB (vol=10): pos = 1.000, +10 dB (vol≈3.16): pos = 0.9375
+ * `db` is intentionally NOT named `label` to avoid shadowing strip `label` props.
+ */
+export const FADER_TICKS: ReadonlyArray<{ pos: number; db: string; major?: boolean; infinity?: boolean }> = [
+  { pos: 1.0,       db: '+20', major: true },
+  { pos: 0.9375,    db: '+10' },
+  { pos: UNITY_POS, db: '0',   major: true },
+  { pos: 0.656,     db: '-10' },
+  { pos: 0.438,     db: '-20' },
+  { pos: 0.219,     db: '-30' },
+  { pos: 0,         db: '-∞',  major: true, infinity: true },
+]
+
+export function faderToVolume(pos: number): number {
+  if (pos <= 0) return 0
+  if (pos >= 1.0) return MAX_VOL
+  if (pos >= UNITY_POS) {
+    // Log-in-dB taper above unity: 0 dB (1.0) → +20 dB (10.0)
+    return Math.pow(10, (pos - UNITY_POS) / (1.0 - UNITY_POS))
+  }
+  // Log taper below unity, scaled to [0, UNITY_POS]
+  const normalPos = pos / UNITY_POS
+  return Math.min(Math.pow(0.01, 1 - normalPos), 0.9999)
+}
+
+export function volumeToFader(vol: number): number {
+  if (vol <= 0) return 0
+  if (vol >= MAX_VOL) return 1.0
+  if (vol >= 1.0) {
+    // Log inverse above unity: vol ∈ [1, 10] → pos ∈ [UNITY_POS, 1.0]
+    return UNITY_POS + Math.log10(vol) * (1.0 - UNITY_POS)
+  }
+  const normalPos = Math.max(0, 1 + Math.log10(vol) / 2)
+  return normalPos * UNITY_POS
+}
+
+/** Snap a raw slider position to the ends, as Classic does (0.995 → 1, 0.005 → 0). */
+export function snapFaderPos(faderPos: number): number {
+  return faderPos >= 0.995 ? 1 : faderPos <= 0.005 ? 0 : faderPos
+}
+
+/** A linear level (0–10) as dB; 0 is −∞. */
+export function volumeToDb(vol: number): number {
+  return vol <= 0 ? -Infinity : 20 * Math.log10(vol)
+}
+
+/** A level for screen readers and readouts, e.g. "-6.0 dB", "+3.5 dB", "-∞ dB". */
+export function formatVolumeDb(vol: number): string {
+  const db = volumeToDb(vol)
+  if (!Number.isFinite(db)) return '-∞ dB'
+  const rounded = Math.round(db * 10) / 10
+  return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)} dB`
+}
