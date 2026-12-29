@@ -238,6 +238,23 @@ describe('ControlRoomPicture', () => {
     vi.advanceTimersByTime(60_000); await flush()
     expect(clients).toHaveLength(5)
   })
+
+  it('shows "connecting", not "paused", while waiting out the POST limit and not watchable', async () => {
+    const { picture, clients, last } = setup()
+    picture.setWatchable(true)
+    for (let i = 0; i < 5; i++) {
+      picture.setTarget(`p${i % 2}`, `https://whep/p${i % 2}`)
+      await flush()
+    }
+    expect(clients).toHaveLength(4)
+    expect(last()?.status).toBe('connecting')
+    picture.setWatchable(false)
+    expect(last()?.status).toBe('connecting')
+    picture.setWatchable(true)
+    expect(last()?.status).toBe('connecting')
+    vi.advanceTimersByTime(60_000); await flush()
+    expect(clients).toHaveLength(5)
+  })
 })
 
 /** Just enough of MediaStream for the controller (node has none). */

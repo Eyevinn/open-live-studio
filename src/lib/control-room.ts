@@ -182,7 +182,9 @@ export class ControlRoomPicture {
     this.watchable = watchable
     if (!this.productionId) return
     if (!watchable) {
-      if (this.status === 'playing' || this.status === 'connecting') this.setStatus('paused')
+      // Only an open stream is "paused". Waiting out the rate limit (no client
+      // yet) stays "connecting": the retry opens it once watchable again.
+      if (this.client && (this.status === 'playing' || this.status === 'connecting')) this.setStatus('paused')
       if (this.client && !this.closeTimer) {
         this.closeTimer = setTimeout(() => {
           this.closeTimer = null

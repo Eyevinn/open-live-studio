@@ -37,6 +37,11 @@ const ICE_CONNECT_TIMEOUT_MS = 15_000
 export class WhepClient {
   private pc: RTCPeerConnection | null = null
   private resourceUrl: string | null = null
+  /** The resource of a session this client closed itself after a failure (ICE
+   *  timeout, an error after the POST). close() drops `resourceUrl`, so it is
+   *  kept here for the caller's following disconnect(), which sends the DELETE.
+   *  Callers that only close() (e.g. PgmPreview's warm reconnect) are unchanged. */
+  private failedResourceUrl: string | null = null
   private iceConnectTimer: ReturnType<typeof setTimeout> | null = null
   private connectingInProgress = false
   private wasConnected = false
@@ -162,14 +167,14 @@ export class WhepClient {
       if (!alreadyUp) {
         this.iceConnectTimer = setTimeout(() => {
           this.callbacks.onError?.(`ICE connection timed out after ${ICE_CONNECT_TIMEOUT_MS}ms`)
-          this.close()
+          this._closeAfterFailure()
         }, ICE_CONNECT_TIMEOUT_MS)
       }
 
       return true
     } catch (err) {
       this.callbacks.onError?.((err as Error).message)
-      this.close()
+      this._closeAfterFailure()
       return false
     } finally {
       this.connectingInProgress = false
@@ -177,11 +182,19 @@ export class WhepClient {
   }
 
   async disconnect(): Promise<void> {
-    const resourceUrl = this.resourceUrl
+    const resourceUrl = this.resourceUrl ?? this.failedResourceUrl
+    this.failedResourceUrl = null
     this.close()  // tear down PC immediately; don't block on the DELETE
     if (resourceUrl) {
       try { await fetch(resourceUrl, { method: 'DELETE' }) } catch { /* ignore */ }
     }
+  }
+
+  /** close(), but keep the session's resource for a following disconnect(). */
+  private _closeAfterFailure(): void {
+    const resourceUrl = this.resourceUrl
+    this.close()
+    if (resourceUrl) this.failedResourceUrl = resourceUrl
   }
 
   close(): void {
