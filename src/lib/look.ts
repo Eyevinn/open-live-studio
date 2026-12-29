@@ -4,9 +4,9 @@
  * it lives in `localStorage` only and is never sent anywhere, so two people on
  * the same production can use different looks.
  *
- * Classic is the default. Until OL-118 (#321) the new look is only reached
- * with `?look=new` (and left with `?look=classic`); the URL choice is saved so
- * it survives a reload.
+ * Classic is the default. Since OL-118 (#321) the "Try the new look" /
+ * "Back to Classic" button switches; `?look=new` and `?look=classic` still
+ * work too, and the URL choice is saved so it survives a reload.
  *
  * The active look is exposed on `<html data-look="…">`. Only `new` sets the
  * attribute; Classic leaves the document exactly as it was, so every
@@ -22,10 +22,10 @@ export const LOOK_QUERY_PARAM = 'look'
 export const LOOK_ATTRIBUTE = 'data-look'
 
 /**
- * Whether the "Try the new look" / "Back to Classic" button is shown.
- * Stays `false` until the new look is complete (OL-118, #321).
+ * Whether the "Try the new look" / "Back to Classic" button is shown. On since
+ * the new look is complete (OL-118b, #372). Classic is still the default.
  */
-export const LOOK_TOGGLE_VISIBLE = false
+export const LOOK_TOGGLE_VISIBLE = true
 
 /** Where the "what was missing?" answer is filed (OL-118a, #371). */
 export const LOOK_FEEDBACK_NEW_ISSUE_URL = 'https://github.com/Eyevinn/open-live-studio/issues/new'

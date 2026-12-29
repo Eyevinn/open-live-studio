@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { LookToggle } from '@/components/look/LookToggle'
 import { NlButton, NlPageHeader, NlSurface, NlTabs, nlTabPanelProps, type NlTab } from '@/components/new-look'
 
 /**
@@ -37,6 +38,8 @@ export function NlInputsOutputsPage<T extends string>({ tabs, activeTab, onTab, 
               ? <p className="m-0 text-xs text-[var(--nl-text-muted)]">{PHONE_READ_ONLY_NOTE}</p>
               : <NlButton onClick={onRestore}>Restore from file</NlButton>}
             <NlButton onClick={onSave}>Save to file</NlButton>
+            {/* Back to Classic (OL-118b, #372). */}
+            <LookToggle />
           </>
         }
       />

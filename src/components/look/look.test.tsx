@@ -30,14 +30,21 @@ afterEach(() => {
 })
 
 describe('LookToggle', () => {
-  it('is hidden by default until OL-118 (#321)', () => {
-    const { container } = render(<LookToggle />)
+  it('is shown by default since OL-118b (#372), and Classic is still the look', () => {
+    render(<LookToggle />)
+    expect(useLookStore.getState().look).toBe('classic')
+    expect(screen.getByRole('button', { name: 'Try the new look' })).toBeTruthy()
+  })
+
+  it('can still be hidden', () => {
+    const { container } = render(<LookToggle visible={false} />)
     expect(container.innerHTML).toBe('')
   })
 
-  it('is not shown in the top bar', () => {
+  it('is in the page header, in both looks', () => {
     render(<PageHeader title="Productions" />)
-    expect(screen.queryByRole('button', { name: /new look|classic/i })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try the new look' }))
+    expect(screen.getByRole('button', { name: 'Back to Classic' })).toBeTruthy()
   })
 
   it('switches both ways, remembers the choice and sends nothing', () => {

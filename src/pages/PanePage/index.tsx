@@ -22,6 +22,7 @@ import type { PipConfig } from '@/store/production.store'
 import { useKeymapStore } from '@/store/keymap.store'
 import { useKeymapDispatcher, type ActionHandlers } from '@/lib/keymap'
 import { useLook } from '@/store/look.store'
+import { LookToggle } from '@/components/look/LookToggle'
 import { isPopOutPanel } from '@/lib/pop-out'
 import type { PanelKey } from '@/lib/panel-layout'
 import { ControllerPage } from '@/pages/ControllerPage'
@@ -168,6 +169,10 @@ function PaneBar({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex items-center gap-2 shrink-0 px-2 py-1 border-b border-zinc-800 text-[--color-text-muted]">
       {children}
+      {/* Try the new look (OL-118b, #372), and where "what was missing?" shows after Back to Classic in a pop-out. */}
+      <div className="ml-auto flex items-center">
+        <LookToggle />
+      </div>
     </div>
   )
 }
@@ -405,8 +410,13 @@ function ClassicPanePage() {
   }
   useKeymapDispatcher({ enabled: pane === 'controller', keymap, handlers: keymapHandlers })
 
-  if (!pane) return <Navigate to="/" replace />
   if (rawProductionId !== null && productionId === null) return <Navigate to="/" replace />
+  // Looks, Clips and Guests pop out only in the new look. After Back to Classic
+  // in such a window (OL-118b, #372), keep the production: open its Studio page.
+  if (!pane && productionId !== null && isPopOutPanel(rawPane)) {
+    return <Navigate to={`/studio?production=${encodeURIComponent(productionId)}`} replace />
+  }
+  if (!pane) return <Navigate to="/" replace />
 
   return (
     <>
