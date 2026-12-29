@@ -11,13 +11,15 @@ import { inputCls, labelCls } from '@/components/ui/SrtDirectionFields'
  * stream" field had (`idPrefix`), so a source with one track looks as before;
  * labels appear once a second track is added or a label is stored.
  */
-export function AudioTracksFields({ idPrefix, rows, onChange, streams, tracksLocked = false, error, hint }: {
+export function AudioTracksFields({ idPrefix, rows, onChange, streams, streamsSaved = false, tracksLocked = false, error, hint }: {
   /** Id of the first row's stream control, e.g. `edit-audio-stream`. */
   idPrefix: string
   rows: AudioTrackRow[]
   onChange: (rows: AudioTrackRow[]) => void
   /** Discovered streams, or `null` for manual entry. */
   streams: AudioStreamInfo[] | null
+  /** `streams` is the list saved from when the source was last live (open-live#736): each option says so. */
+  streamsSaved?: boolean
   /** The source is live: the stream list cannot change, labels can. */
   tracksLocked?: boolean
   error?: string | null
@@ -50,7 +52,7 @@ export function AudioTracksFields({ idPrefix, rows, onChange, streams, tracksLoc
                   )}
                   {streams.map((st) => (
                     <option key={st.index} value={String(st.index)}>
-                      {audioStreamLabel(st)}
+                      {audioStreamLabel(st)}{streamsSaved ? ' (saved)' : ''}
                     </option>
                   ))}
                 </select>

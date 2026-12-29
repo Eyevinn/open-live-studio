@@ -4,9 +4,9 @@ import { cn } from '@/lib/cn'
 
 /**
  * The new-look Inputs and outputs page (OL-117a, studio#346): Classic's I/O
- * page with the same seven tabs, and no numbers on them. The Sources tab is
- * built in the new look; the other tabs show their Classic content inside
- * this layout until OL-117b and OL-117c.
+ * page with the same seven tabs, and no numbers on them. The Sources and
+ * Outputs (OL-117b) tabs are built in the new look; the other tabs show their
+ * Classic content inside this layout until OL-117c.
  */
 
 export const INPUTS_OUTPUTS_TITLE = 'Inputs and outputs'
