@@ -141,7 +141,7 @@ commands are shared by both looks; only what is shown differs.
 | Talkback (hold, latch, listen, devices) | `GuestTalkback.tsx` | `NlGuestPanel` talkback | present |
 | **PiP editor panel** | `PipPanel.tsx` | `new-look/NlPipPanel.tsx` (same editor hooks) | present |
 | **Audio panel**: faders, On, AFV, PFL, AFL, groups, monitor, AUX, meters, loudness | `AudioPanel.tsx` | `new-look/NlAudioPanel.tsx` (same commands) | present |
-| Shorter faders on tablet | `AudioPanel faderHeight` | none | missing → own issue (#3 above) |
+| Shorter faders on tablet | `AudioPanel faderHeight` | `NlAudioPanel faderHeight` (#384) | present |
 | Audio processing (gain, HPF, gate, compressor, EQ, limiter) | `ProcessingPanel.tsx` (slide-over) | `new-look/NlEffectsPanel.tsx` | present |
 | Audio options dialog (AFV ramp up/down) | `index.tsx` Audio Options modal | `NlAudioPanel` settings, AFV fade times | present |
 | Toasts (e.g. PiP without background on take) | `index.tsx` | Same | present |
