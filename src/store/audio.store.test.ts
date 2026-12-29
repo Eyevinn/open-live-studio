@@ -72,3 +72,22 @@ describe('audio store AFV for multi-track sources (studio#286)', () => {
     expect(byId.ch3!.label).toBe('Guest Anna')
   })
 })
+
+describe('audio store METER_DATA with decay (OL-126b, #377)', () => {
+  beforeEach(() => { useAudioStore.setState({ meters: {} }) })
+
+  it('stores decay when it is sent', () => {
+    useAudioStore.getState().applyMeter('ch1', [-20, -30], [-25, -35], [-8, -12])
+    expect(useAudioStore.getState().meters['ch1']).toMatchObject({ peak: [-20, -30], rms: [-25, -35], decay: [-8, -12] })
+  })
+
+  it('without decay, keeps none (not the last one) and keeps the loudness', () => {
+    useAudioStore.getState().applyMeter('main', [-20], [-25], [-8])
+    useAudioStore.getState().applyLoudness('main', -23, -22, -24, [0.5])
+    useAudioStore.getState().applyMeter('main', [-21], [-26])
+    const m = useAudioStore.getState().meters['main']!
+    expect(m.decay).toBeUndefined()
+    expect(m.peak).toEqual([-21])
+    expect(m.lufs_m).toBe(-23)
+  })
+})
