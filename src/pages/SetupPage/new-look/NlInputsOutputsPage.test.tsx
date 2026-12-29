@@ -26,6 +26,8 @@ vi.mock('../StoragePanel', () => ({ StoragePanel: () => <p>Classic storage conte
 vi.mock('../IntercomPanel', () => ({ IntercomPanel: () => <p>Classic intercom content</p> }))
 vi.mock('../GraphicsPanel', () => ({ GraphicsPanel: () => <p>Classic graphics content</p> }))
 vi.mock('../OutputsPanel', () => ({ OutputsPanel: () => <p>Classic outputs content</p>, NewOutputDialog: () => null }))
+// The new-look Outputs tab (OL-117b) has its own tests in NlOutputsTab.test.tsx.
+vi.mock('./NlOutputsTab', () => ({ NlOutputsTab: () => <p>New-look outputs table</p> }))
 vi.mock('../RecordingsPanel', () => ({ RecordingsPanel: () => <p>Classic recordings content</p> }))
 
 type UpdateFields = Parameters<ReturnType<typeof useSourcesStore.getState>['updateSource']>[1]
@@ -110,8 +112,12 @@ describe('Inputs and outputs page (OL-117a)', () => {
 
   it('shows the Classic content of the other tabs inside the new layout, and the arrow keys move between tabs', () => {
     setup()
-    fireEvent.click(screen.getByRole('tab', { name: 'Outputs' }))
-    expect(within(screen.getByRole('tabpanel')).getByText('Classic outputs content')).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'Graphics' }))
+    expect(within(screen.getByRole('tabpanel')).getByText('Classic graphics content')).toBeTruthy()
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Graphics' }), { key: 'ArrowRight' })
+    // Outputs is built in the new look (OL-117b).
+    expect(within(screen.getByRole('tabpanel')).getByText('New-look outputs table')).toBeTruthy()
+    expect(within(screen.getByRole('tabpanel')).queryByText('Classic outputs content')).toBeNull()
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Outputs' }), { key: 'ArrowRight' })
     expect(within(screen.getByRole('tabpanel')).getByText('Classic recordings content')).toBeTruthy()
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Recordings' }))

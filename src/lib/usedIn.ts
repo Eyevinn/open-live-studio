@@ -12,6 +12,13 @@ export function productionsUsingSource(sourceId: string, productions: readonly P
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
+/** The productions that use an output (OL-117b, studio#347), each once, in name order. */
+export function productionsUsingOutput(outputId: string, productions: readonly Production[]): Production[] {
+  return productions
+    .filter((p) => p.outputAssignments.some((a) => a.outputId === outputId))
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
+
 /** "Evening News", "Evening News and Morning Show", "A, B and C". */
 export function joinNames(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? ''
@@ -19,13 +26,13 @@ export function joinNames(names: readonly string[]): string {
 }
 
 /**
- * What the delete question says about the productions that use the source.
- * Empty when no production uses it.
+ * What the delete question says about the productions that use the source
+ * (or the output, OL-117b). Empty when no production uses it.
  */
-export function deleteUsedInMessage(productions: readonly Pick<Production, 'name'>[]): string {
+export function deleteUsedInMessage(productions: readonly Pick<Production, 'name'>[], thing: 'source' | 'output' = 'source'): string {
   if (productions.length === 0) return ''
   const names = joinNames(productions.map((p) => p.name))
   return productions.length === 1
-    ? `It is used in ${names}. That production will lose this source.`
-    : `It is used in ${names}. Those productions will lose this source.`
+    ? `It is used in ${names}. That production will lose this ${thing}.`
+    : `It is used in ${names}. Those productions will lose this ${thing}.`
 }

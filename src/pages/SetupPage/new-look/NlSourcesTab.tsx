@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NlButton, NlStatus } from '@/components/new-look'
 import { InlineCopyButton } from '@/components/ui/InlineCopyButton'
 import { useEditFromLink } from '@/hooks/useEditFromLink'
@@ -16,6 +16,7 @@ import { AudioStreamsModal } from '../AudioStreamsModal'
 import {
   NewSourceDialog, STREAM_TYPE_HAS_ADDRESS, STREAM_TYPE_LABELS, isSrt, mixerInputBySourceOf, sourceRowState, timeSince, useSourceEditor,
 } from '../SourcesPanel'
+import { NlDeleteDialog } from './NlDeleteDialog'
 import { NlSourceEditPanel } from './NlSourceEditPanel'
 import { SourceCheckButton, SourceCheckStatus, useSourceChecks } from './NlSourceCheck'
 
@@ -261,7 +262,7 @@ export function NlSourcesTab({ isPhone, editId: linkEditId, onEditOpened }: NlSo
       {streamsSource && <AudioStreamsModal source={streamsSource} onClose={() => setStreamsSourceId(null)} />}
 
       {deleteTarget && (
-        <DeleteSourceDialog
+        <NlDeleteDialog
           name={deleteTarget.name}
           message={deleteUsedInMessage(productionsUsingSource(deleteTarget.id, productions))}
           onCancel={() => setDeleteTargetId(null)}
@@ -274,38 +275,6 @@ export function NlSourcesTab({ isPhone, editId: linkEditId, onEditOpened }: NlSo
       )}
 
       <NewSourceDialog open={addOpen} onClose={() => setAddOpen(false)} />
-    </div>
-  )
-}
-
-/** Delete question; it names the productions that use the source. "Cancel" has focus. */
-function DeleteSourceDialog({ name, message, onCancel, onDelete }: { name: string; message: string; onCancel: () => void; onDelete: () => void }) {
-  const titleId = useId()
-  const descId = useId()
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') onCancel() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onCancel])
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descId}
-        className="w-full max-w-sm flex flex-col gap-3 p-4 rounded-[var(--nl-radius-panel)] bg-[var(--nl-popover)] text-[var(--nl-text)] font-[family-name:var(--nl-font-sans)]"
-      >
-        <h2 id={titleId} className="m-0 text-[15px] font-semibold normal-case tracking-normal">Delete {name}?</h2>
-        <div id={descId} className="flex flex-col gap-2 text-[13px] text-[var(--nl-text-muted)]">
-          {message && <p className="m-0 text-[var(--nl-text)]">{message}</p>}
-          <p className="m-0">This cannot be undone.</p>
-        </div>
-        <div className="flex flex-wrap justify-end gap-2">
-          <NlButton autoFocus onClick={onCancel}>Cancel</NlButton>
-          <NlButton variant="primary" onClick={onDelete}>Delete</NlButton>
-        </div>
-      </div>
     </div>
   )
 }
