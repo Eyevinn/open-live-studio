@@ -169,12 +169,29 @@ describe('NlAudioPanel — commands (same as Classic)', () => {
     expect(send).toHaveBeenLastCalledWith({ type: 'AFL_SET', elementId: 'ch1', enabled: true })
   })
 
-  it('Settings opens the AFV fade times', () => {
-    const onOpenFadeTimes = vi.fn()
-    renderPanel({ onOpenFadeTimes })
+  it('AFV fade times are set in Settings and sent as Classic sends them', () => {
+    useProductionStore.setState({ afvRampUpMs: 300, afvRampDownMs: 50 })
+    const send = renderPanel()
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    fireEvent.click(screen.getByRole('button', { name: 'AFV fade times' }))
-    expect(onOpenFadeTimes).toHaveBeenCalled()
+    const fades = within(screen.getByRole('group', { name: 'Audio follows video' }))
+    const fadeIn = fades.getByLabelText('Fade in (ms)') as HTMLInputElement
+    const fadeOut = fades.getByLabelText('Fade out (ms)') as HTMLInputElement
+    expect(fadeIn.value).toBe('300')
+    expect(fadeOut.value).toBe('50')
+    fireEvent.focus(fadeIn)
+    fireEvent.change(fadeIn, { target: { value: '1200' } })
+    fireEvent.blur(fadeIn)
+    expect(send).toHaveBeenLastCalledWith({ type: 'AFV_RAMP_SET', rampUpMs: 1200, rampDownMs: 50 })
+    // Out of range is clamped to 0–5000 ms, as in Classic.
+    fireEvent.focus(fadeOut)
+    fireEvent.change(fadeOut, { target: { value: '9000' } })
+    fireEvent.blur(fadeOut)
+    expect(send).toHaveBeenLastCalledWith({ type: 'AFV_RAMP_SET', rampUpMs: 1200, rampDownMs: 5000 })
+    expect(fadeOut.value).toBe('5000')
+    // The server's answer (AFV_RAMP_STATE) shows here too.
+    act(() => { useProductionStore.getState().applyAfvRamp(400, 100) })
+    expect(fadeIn.value).toBe('400')
+    expect(fadeOut.value).toBe('100')
   })
 })
 
@@ -264,6 +281,183 @@ describe('NlAudioPanel — heard in the program', () => {
     expect(heard('Cam 1')).toBe(false)
     act(() => useProductionStore.setState({ pgmInput: 'video_in_0' }))
     expect(heard('Cam 1')).toBe(true)
+  })
+})
+
+describe('NlAudioPanel — AUX tabs (OL-111b)', () => {
+  const tab = (name: string) => screen.getByRole('tab', { name })
+
+  it('has a tab for Main and one per AUX; Main is open first', () => {
+    renderPanel({ numAuxBuses: 3 })
+    expect(within(screen.getByRole('tablist', { name: 'Audio mix' })).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Main', 'AUX 1', 'AUX 2', 'AUX 3'])
+    expect(tab('Main').getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(tab('Main').id)
+  })
+
+  it('an AUX tab has the AUX master and a send level and On per channel, sending what Classic sends', () => {
+    vi.useFakeTimers()
+    const send = renderPanel({ auxBusPre: { 1: true, 2: false } })
+    fireEvent.click(tab('AUX 1'))
+    expect(tab('AUX 1').getAttribute('aria-selected')).toBe('true')
+    // Only the AUX and the channels: no Main, MON or group strips in an AUX mix.
+    expect(screen.queryByRole('group', { name: 'Main' })).toBeNull()
+    expect(screen.queryByRole('group', { name: 'MON' })).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Group 1' })).toBeNull()
+
+    const cam = within(strip('Cam 1'))
+    expect(cam.getByLabelText('Cam 1 send to AUX 1').getAttribute('aria-valuetext')).toBe('-∞ dB')
+    expect(cam.getByRole('button', { name: 'Cam 1 in AUX 1' }).getAttribute('aria-pressed')).toBe('false')
+
+    fireEvent.click(cam.getByRole('button', { name: 'Cam 1 in AUX 1' }))
+    expect(send).toHaveBeenLastCalledWith({ type: 'AUX_SEND_SET', elementId: 'ch1', auxBus: 1, level: 0, enabled: true, pre: true })
+    expect(cam.getByRole('button', { name: 'Cam 1 in AUX 1' }).getAttribute('aria-pressed')).toBe('true')
+
+    fireEvent.change(cam.getByLabelText('Cam 1 send to AUX 1'), { target: { value: '0.875' } })
+    act(() => { vi.advanceTimersByTime(100) })
+    expect(send).toHaveBeenLastCalledWith({ type: 'AUX_SEND_SET', elementId: 'ch1', auxBus: 1, level: 1, enabled: true, pre: true })
+
+    const aux = within(strip('AUX 1'))
+    expect(aux.getByText('Before fader')).toBeTruthy()
+    fireEvent.click(aux.getByRole('button', { name: 'AUX 1 on' }))
+    expect(send).toHaveBeenLastCalledWith({ type: 'AUX_MASTER_SET', auxBus: 1, volume: 1, muted: true })
+    fireEvent.change(aux.getByLabelText('AUX 1 fader'), { target: { value: '0' } })
+    act(() => { vi.advanceTimersByTime(100) })
+    expect(send).toHaveBeenLastCalledWith({ type: 'AUX_MASTER_SET', auxBus: 1, volume: 0, muted: true })
+
+    fireEvent.click(tab('AUX 2'))
+    expect(within(strip('AUX 2')).getByText('After fader')).toBeTruthy()
+    fireEvent.click(within(strip('Cam 2')).getByRole('button', { name: 'Cam 2 in AUX 2' }))
+    expect(send).toHaveBeenLastCalledWith({ type: 'AUX_SEND_SET', elementId: 'ch2', auxBus: 2, level: 0, enabled: true, pre: true })
+  })
+
+  it('AUX sends and masters follow the shared state (another operator or Companion)', () => {
+    renderPanel()
+    fireEvent.click(tab('AUX 1'))
+    act(() => {
+      useAudioStore.getState().applyAuxSend('ch1', 1, 1, true)
+      useAudioStore.getState().applyAuxMaster(1, 1, true)
+    })
+    expect(within(strip('Cam 1')).getByRole('button', { name: 'Cam 1 in AUX 1' }).getAttribute('aria-pressed')).toBe('true')
+    expect(within(strip('Cam 1')).getByLabelText('Cam 1 send to AUX 1').getAttribute('aria-valuetext')).toBe('0.0 dB')
+    expect(within(strip('AUX 1')).getByRole('button', { name: 'AUX 1 on' }).getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('tabs work with the arrow keys', () => {
+    renderPanel()
+    tab('Main').focus()
+    fireEvent.keyDown(tab('Main'), { key: 'ArrowRight' })
+    expect(tab('AUX 1').getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(tab('AUX 1'))
+    fireEvent.keyDown(tab('AUX 1'), { key: 'End' })
+    expect(tab('AUX 2').getAttribute('aria-selected')).toBe('true')
+    fireEvent.keyDown(tab('AUX 2'), { key: 'ArrowRight' })
+    expect(tab('Main').getAttribute('aria-selected')).toBe('true')
+    expect(tab('AUX 1').getAttribute('tabindex')).toBe('-1')
+  })
+
+  it('keeps the tracks of one source together in an AUX tab too', () => {
+    useAudioStore.getState().setElements([
+      ...ELEMENTS,
+      el('ch3', 'Venue · Mics', 'video_in_2', { track: 0, trackLabel: 'Mics' }),
+      el('ch4', 'Venue · Band', 'video_in_2', { track: 1, trackLabel: 'Band' }),
+    ], PID)
+    renderPanel()
+    fireEvent.click(tab('AUX 1'))
+    const venue = within(screen.getByRole('group', { name: 'Venue audio tracks' }))
+    expect(venue.getByLabelText('Venue · Band send to AUX 1')).toBeTruthy()
+  })
+
+  it('without AUX buses there are no tabs', () => {
+    renderPanel({ numAuxBuses: 0 })
+    expect(screen.queryByRole('tablist')).toBeNull()
+    expect(strip('Main')).toBeTruthy()
+  })
+})
+
+describe('NlAudioPanel — what MON plays (OL-111b)', () => {
+  const monText = () => within(strip('MON')).getByTitle('What you hear on MON').textContent
+
+  it('says "= Main", the channel name, or "2 channels"', () => {
+    renderPanel()
+    expect(monText()).toBe('= Main')
+    act(() => { useAudioStore.getState().applyPfl('ch1', true) })
+    expect(monText()).toBe('Cam 1')
+    act(() => { useAudioStore.getState().applyAfl('ch2', true) })
+    expect(monText()).toBe('2 channels')
+    act(() => {
+      useAudioStore.getState().applyPfl('ch1', false)
+      useAudioStore.getState().applyAfl('ch2', false)
+    })
+    expect(monText()).toBe('= Main')
+  })
+
+  it('follows Listen in Simple, and shows in Full too', () => {
+    renderPanel()
+    fireEvent.click(within(strip('Cam 2')).getByRole('button', { name: 'Listen' }))
+    expect(monText()).toBe('Cam 2')
+    fireEvent.click(screen.getByRole('button', { name: 'Full' }))
+    expect(monText()).toBe('Cam 2')
+    expect(within(strip('MON')).getByRole('status', { name: 'MON plays: Cam 2' })).toBeTruthy()
+  })
+})
+
+describe('NlAudioPanel — loudness on Main (OL-111b)', () => {
+  const loudness = () => within(strip('Main')).getByRole('button', { name: /Average loudness/ })
+
+  it('with loudness off for the production, nothing about loudness is shown', () => {
+    act(() => { useAudioStore.getState().applyLoudness('main', -22, -23, -23.4, [0.5, 0.5]) })
+    renderPanel({ loudnessOn: false })
+    expect(screen.queryByText(/LUFS/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /loudness/i })).toBeNull()
+    expect(screen.queryByRole('img', { name: /Loudness right now/ })).toBeNull()
+  })
+
+  it('shows the average as a number, a bar for right now, and details with the last 3 s, the highest true peak and Start again', () => {
+    const send = renderPanel({ loudnessOn: true })
+    expect(loudness().textContent).toBe('---LUFS')
+    act(() => { useAudioStore.getState().applyLoudness('main', -21.04, -22.5, -23.44, [0.5, 0.25]) })
+    expect(loudness().textContent).toBe('-23.4LUFS')
+    expect(loudness().getAttribute('aria-label')).toMatch(/On target/)
+    expect(within(strip('Main')).getByRole('img', { name: /Loudness right now: -21.0 LUFS/ })).toBeTruthy()
+
+    fireEvent.click(loudness())
+    expect(loudness().getAttribute('aria-expanded')).toBe('true')
+    const details = within(screen.getByRole('region', { name: 'Loudness of the program' }))
+    expect(details.getByText('-23.4')).toBeTruthy()
+    expect(details.getByText('On target')).toBeTruthy()
+    expect(details.getByText('-21.0 LUFS')).toBeTruthy()
+    expect(details.getByText('-22.5 LUFS')).toBeTruthy()
+    expect(details.getByText('-6.0 dBTP')).toBeTruthy()
+    expect(details.queryByText(/above -1 dBTP/)).toBeNull()
+
+    fireEvent.click(details.getByRole('button', { name: 'Start again' }))
+    expect(send).toHaveBeenLastCalledWith({ type: 'LOUDNESS_RESET' })
+
+    fireEvent.click(details.getByRole('button', { name: 'Done' }))
+    expect(screen.queryByRole('region', { name: 'Loudness of the program' })).toBeNull()
+  })
+
+  it('has the same limits and peak warning as Classic', () => {
+    renderPanel({ loudnessOn: true })
+    act(() => { useAudioStore.getState().applyLoudness('main', -18, -18, -19.5, [0.5]) })
+    expect(loudness().getAttribute('aria-label')).toMatch(/Too loud/)
+    act(() => { useAudioStore.getState().applyLoudness('main', -30, -30, -30, [0.5]) })
+    expect(loudness().getAttribute('aria-label')).toMatch(/Too quiet/)
+    expect(loudness().getAttribute('data-peak-over')).toBe('false')
+    // Above −1 dBTP (linear 0.891), as Classic's red border.
+    act(() => { useAudioStore.getState().applyLoudness('main', -30, -30, -30, [0.5, 0.95]) })
+    expect(loudness().getAttribute('data-peak-over')).toBe('true')
+    expect(loudness().getAttribute('aria-label')).toMatch(/Peak above -1 dBTP/)
+    fireEvent.click(loudness())
+    expect(within(screen.getByRole('region', { name: 'Loudness of the program' })).getByText(/The peak has been above -1 dBTP/)).toBeTruthy()
+  })
+
+  it('is on Main only, not in an AUX tab', () => {
+    renderPanel({ loudnessOn: true })
+    fireEvent.click(loudness())
+    fireEvent.click(screen.getByRole('tab', { name: 'AUX 1' }))
+    expect(screen.queryByRole('region', { name: 'Loudness of the program' })).toBeNull()
+    expect(screen.queryByText(/LUFS/)).toBeNull()
   })
 })
 
