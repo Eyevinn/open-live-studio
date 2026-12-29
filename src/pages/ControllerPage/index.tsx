@@ -1260,10 +1260,11 @@ export function ControllerPage() {
   ) : undefined
   const loudnessOn = activeProduction?.values?.ebu_main === true
   const openAudioPane = activeProductionId ? () => { window.open(`/pane/audio?production=${activeProductionId}`, '_blank', 'noopener') } : undefined
-  // New-look audio (OL-111a, #337; OL-111b, #338): same store and commands as Classic's AudioPanel.
+  // New-look audio (OL-111a, #337; OL-111b, #338; OL-111c, #339): same store and commands as Classic's AudioPanel.
+  // Starts in Full in the Audio layout.
   const audioContent = (
     <ByLook
-      newLook={<NlAudioPanel send={send} numGroups={numGroups} numAuxBuses={numAuxBuses} auxBusPre={auxBusPre} loudnessOn={loudnessOn} onHide={() => togglePanel('audio')} onPopOut={openAudioPane} />}
+      newLook={<NlAudioPanel send={send} numGroups={numGroups} numAuxBuses={numAuxBuses} auxBusPre={auxBusPre} loudnessOn={loudnessOn} audioLayout={newLookLayout.layout.layoutId === 'audio'} onHide={() => togglePanel('audio')} onPopOut={openAudioPane} />}
       classic={<>
       <SectionLabel icon={<AudioIcon />} tooltip="Audio mixer. Drag faders or click the level to adjust channel volume. Toggle On/Off to mute a channel. Use AUX sends to route audio to commentary or recording feeds. Group channels together to control them as one. Adjust the monitor level with the master fader. Press the gear icon to set AFV ramp times." onPopOut={activeProductionId ? () => { window.open(`/pane/audio?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('audio')} actions={
         <button type="button" onClick={() => setAudioOptionsOpen(true)} title="Audio options" className="cursor-pointer hover:text-[--color-text-primary] transition-colors"><GearIcon /></button>
