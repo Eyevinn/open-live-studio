@@ -24,7 +24,7 @@ import {
   RECORD_LIVE_NOTE, RECORD_NO_OUTPUT_WARNING, RECORD_UNSUPPORTED_SOURCE, isRecordableSource, recordingOutputMissing,
   publishedS3Cap, s3CapFromRefusal, s3CapNote, sourceRecordErrorMessage,
 } from '@/lib/input-recording'
-import { CaptureFlowIndicator, RecordTargets } from './RecordTargets'
+import { CaptureFlowIndicator, RecordTargets, type RecordTarget } from './RecordTargets'
 import { useTamsStatus } from '@/hooks/useTamsStatus'
 import { useTamsDefaults } from '@/hooks/useTamsDefaults'
 import {
@@ -449,6 +449,29 @@ interface OptionsModalProps {
   onClose: () => void
 }
 
+/** The S3 and TAMS record boxes of one feed; null where the production has no such output. */
+export interface RecordTargetPair {
+  s3: RecordTarget | null
+  tams: RecordTarget | null
+}
+
+/** One recording output of a production and how many sources it records against the backend's limit. */
+export interface RecordingColumn {
+  outputName: string
+  /** Sources currently set to be recorded to this output, guest places included (as the backend counts them). */
+  used: number
+  /** How many of `used` are guest places, whose boxes are under Guests rather than in the Sources grid. */
+  guestUsed: number
+  /** The limit the backend reports; null when it reports none (or not yet). */
+  max: number | null
+}
+
+/** The production's recording outputs: today at most one S3 (Recording) and one TAMS output. */
+export interface RecordingColumns {
+  s3: RecordingColumn | null
+  tams: RecordingColumn | null
+}
+
 /**
  * State and saving for Production Options on an existing production (shared by
  * Classic's modal and the new look's page, OL-116a #327), so both looks write
@@ -546,6 +569,10 @@ export function useProductionOptions(production: Production) {
   const tamsStatus = useTamsStatus(production.id, isActive && !!tamsOutputId)
   const tamsDefaults = useTamsDefaults(!!tamsOutputId)
   const tamsFeeds = tamsFeedsOf(tamsAssignment?.feeds)
+  // The TAMS sources still on a pad: a removed source's id can linger in the
+  // stored feeds, but it is never sent again (see the TAMS onChange below), so
+  // it neither counts towards the limit nor shows in the limit hint.
+  const tamsFeedSources = tamsFeeds.sources.filter((id) => stored.sources.some((s) => s.sourceId === id))
   const tamsMaxInputs = tamsStatus?.defaults.maxInputs ?? tamsDefaults?.defaults.maxInputs
   const tamsFlows = tamsStatus?.outputId === tamsOutputId ? tamsStatus?.status.flows : undefined
   const recordedNow = new Set((production.inputRecordings ?? []).map((r) => r.mixerInput))
@@ -558,6 +585,7 @@ export function useProductionOptions(production: Production) {
   const [learnedS3Cap, setS3Cap] = useState<number | null>(null)
   const s3Cap = publishedS3Cap(serverInfo) ?? learnedS3Cap
   const s3RecordedCount = stored.sources.filter((a) => a.record === 'transcode').length
+  const guestSourceIds = new Set(stored.sources.filter(isGuestSlotAssignment).map((a) => a.sourceId))
   const hasRecordTargets = !!recordingAssignment || !!tamsAssignment
 
   function saveFeeds(outputId: string, feeds: Partial<OutputFeeds>) {
@@ -569,28 +597,29 @@ export function useProductionOptions(production: Production) {
     return flow ? <CaptureFlowIndicator flow={flow} name={name} /> : null
   }
 
-  function programRecordRow() {
-    return (
-      <RecordTargets
-        idPrefix={`record-${production.id}-program`}
-        name="Program"
-        s3={recordingAssignment ? {
-          checked: recordsProgram(recordingAssignment),
-          onChange: (next) => saveFeeds(recordingAssignment.outputId, { program: next }),
-          errorMessage: (err) => assignErrorMessage(err),
-        } : null}
-        tams={tamsAssignment ? {
-          checked: tamsFeeds.program,
-          onChange: (next) => saveFeeds(tamsAssignment.outputId, { program: next }),
-          errorMessage: (err) => assignErrorMessage(err),
-          status: captureIndicator({ role: 'pgm' }, 'Program', tamsFeeds.program),
-        } : null}
-      />
-    )
+  /** The S3 and TAMS boxes of Program (null when the output is not assigned). */
+  function programTargets(): RecordTargetPair {
+    return {
+      s3: recordingAssignment ? {
+        checked: recordsProgram(recordingAssignment),
+        onChange: (next) => saveFeeds(recordingAssignment.outputId, { program: next }),
+        errorMessage: (err) => assignErrorMessage(err),
+      } : null,
+      tams: tamsAssignment ? {
+        checked: tamsFeeds.program,
+        onChange: (next) => saveFeeds(tamsAssignment.outputId, { program: next }),
+        errorMessage: (err) => assignErrorMessage(err),
+        status: captureIndicator({ role: 'pgm' }, 'Program', tamsFeeds.program),
+      } : null,
+    }
   }
 
-  function recordToggle(pad: string, sourceId: string, label?: string) {
-    if (!sourceId) return null
+  function programRecordRow() {
+    return <RecordTargets idPrefix={`record-${production.id}-program`} name="Program" {...programTargets()} />
+  }
+
+  /** The S3 and TAMS boxes of the source `sourceId` on `pad`, with the name they are labelled by. */
+  function sourceTargets(pad: string, sourceId: string, label?: string): RecordTargetPair & { name: string } {
     const assignment = stored.sources.find((s) => s.mixerInput === pad)
     // Disabled until the assignment for this source is stored.
     const isStored = !!assignment && assignment.sourceId === sourceId
@@ -598,47 +627,67 @@ export function useProductionOptions(production: Production) {
     const recordable = isRecordableSource(sourceId, sources)
     const name = label ?? sourceName(sourceId)
     const tamsOn = tamsFeeds.sources.includes(sourceId)
-    const tamsCapped = feedSourceCapped(tamsFeeds, sourceId, tamsMaxInputs)
+    const tamsCapped = feedSourceCapped({ ...tamsFeeds, sources: tamsFeedSources }, sourceId, tamsMaxInputs)
     const onSeveralPads = stored.sources.filter((s) => s.sourceId === sourceId).length > 1
-    return (
-      <RecordTargets
-        key={`${pad}:${sourceId}`}
-        idPrefix={`record-${production.id}-${pad}`}
-        name={name}
-        s3={recordingAssignment ? {
-          checked: s3On,
-          pending: !isStored,
-          blockedReason: !recordable
-            ? RECORD_UNSUPPORTED_SOURCE
-            : s3Cap !== null && s3RecordedCount >= s3Cap ? s3CapNote(s3Cap) : null,
-          onChange: async (next) => {
-            try {
-              await setSourceRecord(production.id, pad, next ? 'transcode' : 'off')
-            } catch (err) {
-              const cap = s3CapFromRefusal(err, s3RecordedCount)
-              if (cap !== null) setS3Cap(cap)
-              throw err
-            }
-          },
-          errorMessage: sourceRecordErrorMessage,
-          status: isActive && recordedNow.has(pad)
-            ? <span className="text-[9px] font-bold uppercase tracking-wider text-red-400">Recording now</span>
-            : null,
-        } : null}
-        tams={tamsAssignment ? {
-          checked: tamsOn,
-          pending: !isStored,
-          blockedReason: tamsCapped && tamsMaxInputs !== undefined ? maxInputsNote(tamsMaxInputs) : null,
-          hint: onSeveralPads ? TAMS_LOWEST_INPUT_NOTE : undefined,
-          onChange: (next) => saveFeeds(tamsAssignment.outputId, {
-            // Defensive: never send a source id that is no longer on a pad.
-            sources: toggleFeedSource(tamsFeeds.sources.filter((id) => stored.sources.some((s) => s.sourceId === id)), sourceId, next),
-          }),
-          errorMessage: (err) => assignErrorMessage(err),
-          status: captureIndicator({ role: 'iso', sourceId }, name, tamsOn),
-        } : null}
-      />
-    )
+    return {
+      name,
+      s3: recordingAssignment ? {
+        checked: s3On,
+        pending: !isStored,
+        blockedReason: !recordable
+          ? RECORD_UNSUPPORTED_SOURCE
+          : s3Cap !== null && s3RecordedCount >= s3Cap ? s3CapNote(s3Cap) : null,
+        onChange: async (next) => {
+          try {
+            await setSourceRecord(production.id, pad, next ? 'transcode' : 'off')
+          } catch (err) {
+            const cap = s3CapFromRefusal(err, s3RecordedCount)
+            if (cap !== null) setS3Cap(cap)
+            throw err
+          }
+        },
+        errorMessage: sourceRecordErrorMessage,
+        status: isActive && recordedNow.has(pad)
+          ? <span className="text-[9px] font-bold uppercase tracking-wider text-red-400">Recording now</span>
+          : null,
+      } : null,
+      tams: tamsAssignment ? {
+        checked: tamsOn,
+        pending: !isStored,
+        blockedReason: tamsCapped && tamsMaxInputs !== undefined ? maxInputsNote(tamsMaxInputs) : null,
+        hint: onSeveralPads ? TAMS_LOWEST_INPUT_NOTE : undefined,
+        onChange: (next) => saveFeeds(tamsAssignment.outputId, {
+          // Defensive: never send a source id that is no longer on a pad.
+          sources: toggleFeedSource(tamsFeedSources, sourceId, next),
+        }),
+        errorMessage: (err) => assignErrorMessage(err),
+        status: captureIndicator({ role: 'iso', sourceId }, name, tamsOn),
+      } : null,
+    }
+  }
+
+  function recordToggle(pad: string, sourceId: string, label?: string) {
+    if (!sourceId) return null
+    const { name, s3, tams } = sourceTargets(pad, sourceId, label)
+    return <RecordTargets key={`${pad}:${sourceId}`} idPrefix={`record-${production.id}-${pad}`} name={name} s3={s3} tams={tams} />
+  }
+
+  // The recording outputs and the limits the backend reports for them
+  // (OL-116d): S3 input recording from server-info `recording.maxInputs`
+  // (or a refusal), TAMS sources from `tams-defaults`/`tams-status`.
+  const recordingColumns: RecordingColumns = {
+    s3: recordingAssignment ? {
+      outputName: catalogueOutputs.find((o) => o.id === recordingAssignment.outputId)?.name ?? recordingAssignment.outputId,
+      used: s3RecordedCount,
+      guestUsed: stored.sources.filter((a) => isGuestSlotAssignment(a) && a.record === 'transcode').length,
+      max: s3Cap,
+    } : null,
+    tams: tamsAssignment ? {
+      outputName: catalogueOutputs.find((o) => o.id === tamsAssignment.outputId)?.name ?? tamsAssignment.outputId,
+      used: tamsFeedSources.length,
+      guestUsed: tamsFeedSources.filter((id) => guestSourceIds.has(id)).length,
+      max: tamsMaxInputs ?? null,
+    } : null,
   }
 
   const guestSlotPad = (i: number) => guestSlotAssignments(production.sources)[i]?.mixerInput ?? guestSlotMixerInput(i)
@@ -829,7 +878,7 @@ export function useProductionOptions(production: Production) {
   return {
     isActive, minInputsNoteId, graphics, catalogueOutputs,
     prodName, setProdName, handleNameBlur, airTimeLocal, handleAirTimeChange,
-    sourceMoveError, hasRecordTargets, programRecordRow, recordToggle,
+    sourceMoveError, hasRecordTargets, programRecordRow, recordToggle, programTargets, sourceTargets, recordingColumns,
     slotCount, setSlotCount, assignments, handleChange, handleRemove,
     gfxAssignments, handleGfxChange,
     guestSlotSources, guestSlotCount, guestSlotsMax, guestSlotPad, handleGuestSlotChange, handleGuestSlotSourceChange,

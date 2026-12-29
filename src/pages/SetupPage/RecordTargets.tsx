@@ -79,13 +79,11 @@ export function RecordTargets({ idPrefix, name, s3, tams }: Props) {
   )
 }
 
-function TargetBox({ id, label, ariaLabel, accent, target }: {
-  id: string
-  label: string
-  ariaLabel: string
-  accent: string
-  target: RecordTarget
-}) {
+/**
+ * State of one record box, shared by Classic's row and the new look's grid
+ * (OL-116d): saving, the last error, and whether it is blocked or disabled.
+ */
+export function useRecordTarget(target: RecordTarget) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const blocked = !!target.blockedReason && !target.checked
@@ -102,6 +100,18 @@ function TargetBox({ id, label, ariaLabel, accent, target }: {
       setBusy(false)
     }
   }
+
+  return { busy, error, blocked, disabled, change }
+}
+
+function TargetBox({ id, label, ariaLabel, accent, target }: {
+  id: string
+  label: string
+  ariaLabel: string
+  accent: string
+  target: RecordTarget
+}) {
+  const { busy, error, blocked, disabled, change } = useRecordTarget(target)
 
   return (
     <span className="inline-flex items-center gap-1.5">
