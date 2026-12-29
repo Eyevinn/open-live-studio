@@ -64,6 +64,7 @@ import { ShortcutsHelpOverlay } from './ShortcutsHelpOverlay'
 import { useKeymapStore } from '@/store/keymap.store'
 import { useKeymapDispatcher, BUS_SLOTS, previewSelectActionId, programCutActionId, type ActionHandlers } from '@/lib/keymap'
 import { compareMixerInput } from '@/lib/mixer-input-order'
+import { PANEL_HELP } from './panelHelp'
 
 // ─── Panel layout persistence ─────────────────────────────────────────────────
 
@@ -1063,7 +1064,7 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
           <div className="flex-none">
             <SectionLabel
               icon={<MultiviewerIcon />}
-              tooltip="Shows all camera sources in a grid. Use the audio track selector to switch between PGM, monitor, and AUX mixes. Click the speaker to toggle monitor audio. Pop out into a separate window for a dedicated confidence monitor. The position of the multiviewer relative to PGM can be swapped in the production config."
+              tooltip={PANEL_HELP.multiviewer}
               onPopOut={activeProductionId ? () => { window.open(`/pane/multiviewer?production=${activeProductionId}`, '_blank', 'noopener') } : undefined}
               onHide={() => togglePanel('multiviewer')}
               actions={
@@ -1152,7 +1153,7 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
           <div className="flex-none">
             <SectionLabel
               icon={<MonitorIcon />}
-              tooltip="Live programme output — exactly what is going to air. Use the audio track selector to monitor PGM, monitor bus, or AUX. Pop out into a separate window for a dedicated programme monitor."
+              tooltip={PANEL_HELP.pgm}
               onPopOut={activeProductionId ? () => { window.open(`/pane/pgm?production=${activeProductionId}`, '_blank', 'noopener') } : undefined}
               onHide={() => togglePanel('pgm')}
               actions={
@@ -1229,7 +1230,7 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
   const openControllerPane = nlPopOut('controller')
   const classicControllerContent = (
     <>
-      <SectionLabel icon={<ControllerIcon />} tooltip="Vision mixer controls. Click a source to set it on preview, then press Cut or Auto to take it to programme. Toggle FTB to fade to black. Use DSK to layer graphics over programme. Press the gear icon to set transition types and source timing offsets." onPopOut={activeProductionId ? () => { window.open(`/pane/controller?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('controller')} actions={
+      <SectionLabel icon={<ControllerIcon />} tooltip={PANEL_HELP.controller} onPopOut={activeProductionId ? () => { window.open(`/pane/controller?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('controller')} actions={
         <>
           <button type="button" onClick={() => setHelpOpen(true)} title="Shortcuts cheat sheet (press ?)" className="cursor-pointer hover:text-[--color-text-primary] transition-colors text-sm font-bold leading-none">?</button>
           <button type="button" onClick={() => setShortcutsOpen(true)} title="Keyboard shortcuts" className="cursor-pointer hover:text-[--color-text-primary] transition-colors"><KeyboardIcon /></button>
@@ -1284,7 +1285,7 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
     <ByLook
       newLook={<NlLooksPanel sources={looksSources} send={send} onHide={() => togglePanel('fx')} onPopOut={nlPopOut('fx')} />}
       classic={<>
-      <SectionLabel icon={<LooksIcon />} tooltip="Per-source GPU shader effects. Select a source tab, then pick an effect type and adjust its parameters. Changes apply live to the programme output. Requires a GPU node — a note is shown if unavailable." onHide={() => togglePanel('fx')}>Looks</SectionLabel>
+      <SectionLabel icon={<LooksIcon />} tooltip={PANEL_HELP.looks} onHide={() => togglePanel('fx')}>Looks</SectionLabel>
       <div className="border border-zinc-800 overflow-y-auto flex-1 min-h-0" style={{ background: '#0d0d0d' }}>
         <LooksPanel
           sources={looksSources}
@@ -1298,7 +1299,7 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
     <ByLook
       newLook={<NlClipPanel clips={clipSources} library={clipLibrary} send={send} onHide={() => togglePanel('clip')} onPopOut={nlPopOut('clip')} />}
       classic={<>
-      <SectionLabel icon={<ClipIcon />} tooltip="Clip bin. Pick a clip for each slot and Cue to preload it (preview-ready, does not go to air), then Play, Pause, Stop, or scrub. Live state and playhead come from the server. Take a cued clip to programme with the vision-mixer controls." onHide={() => togglePanel('clip')}>Clips</SectionLabel>
+      <SectionLabel icon={<ClipIcon />} tooltip={PANEL_HELP.clips} onHide={() => togglePanel('clip')}>Clips</SectionLabel>
       <div className="border border-zinc-800 overflow-y-auto flex-1 min-h-0 p-1.5" style={{ background: '#0d0d0d' }}>
         <ClipPanel clips={clipSources} library={clipLibrary} send={send} />
       </div>
@@ -1309,7 +1310,7 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
     <ByLook
       newLook={<NlGuestPanel production={activeProduction} send={send} onHide={() => togglePanel('guests')} onPopOut={nlPopOut('guests')} />}
       classic={<>
-      <SectionLabel icon={<GuestsIcon />} tooltip="Guest calling. Invite a guest into a reserved slot (configured in Production Options → Guest Slots) and share the guest-page link. Joined guests appear here and in the vision-mixer tiles — take them to air with the vision-mixer controls. A muted-mic badge shows when a guest has muted, emphasized while they're on PVW/PGM. Switch a guest's return-feed mode between full program (PGM) and mix-minus (PGM-N1, program without the guest's own audio). When a guest has an intercom line, click Talkback to open operator talkback: hold Talk to speak to that guest (Latch keeps it on, one guest at a time), Listen plays their line. Pick the talkback mic above the slots." onHide={() => togglePanel('guests')}>Guests</SectionLabel>
+      <SectionLabel icon={<GuestsIcon />} tooltip={PANEL_HELP.guests} onHide={() => togglePanel('guests')}>Guests</SectionLabel>
       <div className="border border-zinc-800 overflow-y-auto flex-1 min-h-0 p-1.5" style={{ background: '#0d0d0d' }}>
         <GuestPanel production={activeProduction} send={send} />
       </div>
@@ -1321,7 +1322,7 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
     <ByLook
       newLook={<NlPipPanel onApply={handleApplyPip} onPopOut={openPipPane} onHide={() => togglePanel('pip')} />}
       classic={<>
-      <SectionLabel icon={<PipIcon />} tooltip="Picture-in-Picture editor. Select a PiP slot, then drag zones on the canvas to position them. Assign sources to zones by clicking the source chips. Use Crop / Zoom to pan and zoom individual sources within a zone. Set a border colour and width per zone. Click Take to bring the PiP to programme." onPopOut={activeProductionId ? () => { window.open(`/pane/pip?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('pip')}>PiP Editor</SectionLabel>
+      <SectionLabel icon={<PipIcon />} tooltip={PANEL_HELP.pip} onPopOut={activeProductionId ? () => { window.open(`/pane/pip?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('pip')}>PiP Editor</SectionLabel>
       <PipPanel onApply={handleApplyPip} className="flex-1 overflow-y-auto min-h-0" />
     </>}
     />
@@ -1340,7 +1341,7 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
     <ByLook
       newLook={<NlAudioPanel send={send} numGroups={numGroups} numAuxBuses={numAuxBuses} auxBusPre={auxBusPre} loudnessOn={loudnessOn} audioLayout={newLookLayout.layout.layoutId === 'audio'} onHide={() => togglePanel('audio')} onPopOut={openAudioPane} />}
       classic={<>
-      <SectionLabel icon={<AudioIcon />} tooltip="Audio mixer. Drag faders or click the level to adjust channel volume. Toggle On/Off to mute a channel. Use AUX sends to route audio to commentary or recording feeds. Group channels together to control them as one. Adjust the monitor level with the master fader. Press the gear icon to set AFV ramp times." onPopOut={activeProductionId ? () => { window.open(`/pane/audio?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('audio')} actions={
+      <SectionLabel icon={<AudioIcon />} tooltip={PANEL_HELP.audio} onPopOut={activeProductionId ? () => { window.open(`/pane/audio?production=${activeProductionId}`, '_blank', 'noopener') } : undefined} onHide={() => togglePanel('audio')} actions={
         <button type="button" onClick={() => setAudioOptionsOpen(true)} title="Audio options" className="cursor-pointer hover:text-[--color-text-primary] transition-colors"><GearIcon /></button>
       }>Audio</SectionLabel>
       <AudioPanel

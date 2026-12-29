@@ -60,6 +60,7 @@ import { useChannelStripCommands } from '../useChannelStripCommands'
 import { useAuxMasterCommands, useAuxSendCommands } from '../useAuxCommands'
 import { HideButton } from './panel-parts'
 import { NlEffectsPanel, type FxChannel } from './NlEffectsPanel'
+import { NEW_LOOK_PANEL_HELP } from '../panelHelp'
 
 /**
  * New-look audio panel (OL-111a, #337), shown with `?look=new`.
@@ -1228,6 +1229,7 @@ export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, 
   return (
     <NlPanel
       title="Audio"
+      help={NEW_LOOK_PANEL_HELP.audio}
       className="flex-1"
       actions={<>
         {tabs.length > 1 && elements.length > 0 && <AudioTabs tabs={tabs} active={tab} onChange={changeTab} panelId={tabsId} />}
