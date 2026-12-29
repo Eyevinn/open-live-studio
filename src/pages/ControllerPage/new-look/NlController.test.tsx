@@ -211,7 +211,9 @@ describe('the multiviewer\'s grid (OL-109b)', () => {
     expect(gridOf(sourceRow())).toEqual([String(rows), String(cols)])
     expect(gridOf(pgmRow)).toEqual([String(rows), String(cols)])
     expect(sourceRow().style.gridTemplateColumns).toBe(`repeat(${cols}, minmax(0, 1fr))`)
-    expect(pgmRow.style.gridTemplateRows).toBe(`repeat(${rows}, minmax(0, 1fr))`)
+    expect(pgmRow.style.gridTemplateColumns).toBe(`repeat(${cols}, minmax(0, 1fr))`)
+    expect(sourceRow().style.gridTemplateRows).toBe(`repeat(${rows}, minmax(2.75rem, 1fr))`)
+    expect(pgmRow.style.gridTemplateRows).toBe(`repeat(${rows}, 32px)`)
     names(count, pips).forEach((name, tile) => {
       const at: [number, number] = [Math.floor(tile / cols), tile % cols]
       expect(cellOf(sourceRow(), name)).toEqual(at)
@@ -284,6 +286,92 @@ describe('the multiviewer\'s grid (OL-109b)', () => {
     renderPage()
     act(() => useProductionsStore.setState({ productions: [production(3, { status: 'inactive' })] }))
     expect(sourceRow().getAttribute('data-placement')).toBe('own')
+  })
+})
+
+describe('room for Take with the PGM row on (OL-122, #364)', () => {
+  const scrollArea = () => screen.getByTestId('nl-controller-sources')
+  const fixedArea = () => screen.getByTestId('nl-controller-actions')
+  const classes = (el: Element) => el.className.split(/\s+/)
+
+  const cases = [
+    { name: '4 sources and a PiP', count: 4, pips: 1, showPgmRow: true },
+    { name: '4 sources and a PiP', count: 4, pips: 1, showPgmRow: false },
+    { name: '12 sources and a PiP', count: 12, pips: 1, showPgmRow: true },
+    { name: '12 sources and a PiP', count: 12, pips: 1, showPgmRow: false },
+  ]
+
+  it.each(cases)('$name, PGM row $showPgmRow: the buttons scroll, Take, the transition button and FTB stay outside', ({ count, pips, showPgmRow }) => {
+    localStorage.setItem(CONTROLLER_SETTINGS_KEY, JSON.stringify({ showPgmRow }))
+    setup(count, { multiviewGrid: null })
+    useProductionStore.setState({ pips: Array.from({ length: pips }, () => noBgPip) })
+    renderPage()
+
+    // The source buttons (and the PGM row) are in the area that scrolls.
+    expect(classes(scrollArea())).toEqual(expect.arrayContaining(['flex-1', 'min-h-0', 'overflow-y-auto']))
+    expect(scrollArea().contains(sourceRow())).toBe(true)
+    if (showPgmRow) expect(scrollArea().contains(screen.getByTestId('nl-pgm-row'))).toBe(true)
+    else expect(screen.queryByTestId('nl-pgm-row')).toBeNull()
+    expect(within(sourceRow()).getAllByRole('button')).toHaveLength(count + pips)
+
+    // Take, the transition button, the chooser, FTB and DSK are in a fixed area after it, never inside it.
+    expect(classes(fixedArea())).toContain('shrink-0')
+    expect(classes(fixedArea())).not.toContain('overflow-y-auto')
+    expect(scrollArea().contains(fixedArea())).toBe(false)
+    expect(fixedArea().contains(scrollArea())).toBe(false)
+    expect(scrollArea().compareDocumentPosition(fixedArea()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const controls = [
+      screen.getByRole('button', { name: /^Take/ }),
+      screen.getByTestId('nl-transition-button'),
+      screen.getByTestId('nl-ftb'),
+      screen.getByRole('group', { name: 'Transition type' }),
+      screen.getByRole('group', { name: 'DSK' }),
+    ]
+    controls.forEach((el) => {
+      expect(fixedArea().contains(el)).toBe(true)
+      expect(scrollArea().contains(el)).toBe(false)
+    })
+
+    // Rows with a real minimum: a source row is never lower than a source button, a PGM row keeps 32 px.
+    const rows = sourceRow().getAttribute('data-rows')
+    expect(sourceRow().style.gridTemplateRows).toBe(`repeat(${rows}, minmax(2.75rem, 1fr))`)
+    if (showPgmRow) {
+      const pgmRow = screen.getByTestId('nl-pgm-row')
+      expect(pgmRow.style.gridTemplateRows).toBe(`repeat(${rows}, 32px)`)
+      expect(pgmRow.style.gridTemplateColumns).toBe(sourceRow().style.gridTemplateColumns)
+      expect(gridOf(pgmRow)).toEqual(gridOf(sourceRow()))
+      names(count, pips).forEach((name) => expect(cellOf(pgmRow, name)).toEqual(cellOf(sourceRow(), name)))
+    }
+  })
+
+  it('keeps the area that scrolls when there are no sources', () => {
+    setup(0)
+    renderPage()
+    expect(within(scrollArea()).getByText('No sources in this production.')).toBeTruthy()
+    expect(fixedArea().contains(screen.getByRole('button', { name: /^Take/ }))).toBe(true)
+  })
+
+  it('lets both lines of Fade to black and Black on air wrap instead of being cut off', () => {
+    vi.useFakeTimers()
+    setup()
+    renderPage()
+    const check = () => {
+      for (const id of ['nl-ftb-label', 'nl-ftb-hint']) {
+        const line = screen.getByTestId(id)
+        expect(classes(line)).toEqual(expect.arrayContaining(['text-center', 'max-w-full']))
+        expect(classes(line)).not.toContain('truncate')
+        expect(classes(line)).not.toContain('whitespace-nowrap')
+        expect(classes(line)).not.toContain('leading-none')
+      }
+    }
+    expect(screen.getByTestId('nl-ftb-label').textContent).toBe('Fade to black')
+    check()
+    fireEvent.pointerDown(screen.getByTestId('nl-ftb'), { button: 0 })
+    act(() => { vi.advanceTimersByTime(500) })
+    fireEvent.pointerUp(screen.getByTestId('nl-ftb'))
+    expect(screen.getByTestId('nl-ftb-label').textContent).toBe('Black on air')
+    expect(screen.getByTestId('nl-ftb-hint').textContent).toBe('Click to bring back')
+    check()
   })
 })
 
@@ -501,6 +589,42 @@ describe('Fade to black', () => {
     expect(screen.getByTestId('nl-ftb').textContent).toContain('Black on air')
     act(() => { useProductionStore.getState().applyFtbState(false) })
     expect(screen.getByTestId('nl-ftb').textContent).toContain('Fade to black')
+  })
+
+  // OL-123b (#367): after a reload the store starts empty; the page picks the
+  // production, then the server's connect-time FTB_STATE says the program is black.
+  function reload(look: 'classic' | 'new') {
+    setup()
+    useProductionStore.setState(initialProduction, true)
+    renderPage(look)
+    expect(useProductionStore.getState().activeProductionId).toBe('p1')
+  }
+
+  it('shows Black on air after a reload while black, and keeps it when the productions refresh', () => {
+    reload('new')
+    expect(screen.getByTestId('nl-ftb').textContent).toContain('Fade to black')
+    act(() => { useProductionStore.getState().applyFtbState(true) })
+    expect(screen.getByTestId('nl-ftb').textContent).toContain('Black on air')
+    // The 5 s productions poll must not run setActiveProduction again and wipe it.
+    act(() => { useProductionsStore.setState({ productions: [production(3)] }) })
+    expect(useProductionStore.getState().ftbActive).toBe(true)
+    expect(screen.getByTestId('nl-ftb').textContent).toContain('Black on air')
+  })
+
+  it('shows Fade to black after a reload while the picture is on air', () => {
+    reload('new')
+    act(() => { useProductionStore.getState().applyFtbState(false) })
+    expect(screen.getByTestId('nl-ftb').textContent).toContain('Fade to black')
+  })
+
+  it('highlights Classic\'s FTB after a reload while black, and still sends FTB without active', () => {
+    reload('classic')
+    const ftb = screen.getByRole('button', { name: 'FTB' })
+    expect(ftb.getAttribute('aria-pressed')).toBe('false')
+    act(() => { useProductionStore.getState().applyFtbState(true) })
+    expect(ftb.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(ftb)
+    expect(lastSent()).toEqual({ type: 'FTB', durationMs: 1000 })
   })
 })
 
