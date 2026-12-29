@@ -8,6 +8,13 @@ export function HideButton({ panelName, onHide }: { panelName: string; onHide: (
   )
 }
 
+/** Pop out button for a new-look panel header (OL-114, #317). */
+export function PopOutButton({ panelName, onPopOut }: { panelName: string; onPopOut: () => void }) {
+  return (
+    <NlButton size="sm" variant="ghost" onClick={onPopOut} aria-label={`Pop out the ${panelName} panel`} title="Open in its own window">Pop out</NlButton>
+  )
+}
+
 /**
  * On air (red) / Preview (green) mark for a source shown in a panel (OL-107
  * colours). Always with text, never colour alone. Renders nothing otherwise.

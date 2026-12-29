@@ -18,6 +18,8 @@ interface NlTopBarProps {
   /** Layout picker, and Lock layout / Reset where the panels can be resized. */
   layoutControls?: ReactNode
   isOnAir: boolean
+  /** Panels open in a pop-out window (OL-114, #317): their buttons say so. */
+  poppedOut?: ReadonlySet<PanelKey>
 }
 
 /**
@@ -27,7 +29,7 @@ interface NlTopBarProps {
  * the Live mark. A panel button shows whether its panel is on in its pressed
  * state and accent bar, not only by colour.
  */
-export function NlTopBar({ productionName, panelButtons, panels, onTogglePanel, layoutControls, isOnAir }: NlTopBarProps) {
+export function NlTopBar({ productionName, panelButtons, panels, onTogglePanel, layoutControls, isOnAir, poppedOut }: NlTopBarProps) {
   return (
     <header
       data-testid="nl-top-bar"
@@ -39,17 +41,24 @@ export function NlTopBar({ productionName, panelButtons, panels, onTogglePanel, 
       </h1>
       {panelButtons.length > 0 && (
         <div role="group" aria-label="Panels" className="flex items-center gap-0.5 p-0.5 rounded-[var(--nl-radius-control)] bg-[var(--nl-page)] shrink-0">
-          {panelButtons.map(({ key, label }) => (
-            <NlButton
-              key={key}
-              size="sm"
-              variant="ghost"
-              selected={panels[key]}
-              onClick={() => onTogglePanel(key)}
-            >
-              {label}
-            </NlButton>
-          ))}
+          {panelButtons.map(({ key, label }) => {
+            const elsewhere = poppedOut?.has(key) ?? false
+            return (
+              <NlButton
+                key={key}
+                size="sm"
+                variant="ghost"
+                selected={panels[key]}
+                onClick={() => onTogglePanel(key)}
+                title={elsewhere ? `${label} is open in another window` : undefined}
+                data-popped-out={elsewhere || undefined}
+              >
+                {label}
+                {/* Open in another window: a mark and words, not colour alone. */}
+                {elsewhere && <PoppedOutMark />}
+              </NlButton>
+            )
+          })}
         </div>
       )}
       {layoutControls}
@@ -58,6 +67,49 @@ export function NlTopBar({ productionName, panelButtons, panels, onTogglePanel, 
         <LiveMark isOnAir={isOnAir} />
         {/* Renders nothing until OL-118 (#321) shows the button. */}
         <LookToggle />
+      </div>
+    </header>
+  )
+}
+
+function PoppedOutMark() {
+  return (
+    <>
+      <svg aria-hidden="true" width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="ml-1 shrink-0">
+        <path d="M7 1.5h3.5V5M10.5 1.5 6 6M9 7.5v3H1.5V3h3" />
+      </svg>
+      <span className="sr-only"> (open in another window)</span>
+    </>
+  )
+}
+
+interface NlPopOutBarProps {
+  productionName: string
+  panelLabel: string
+  /** Keyboard shortcuts work in this window (the controller pop-out) or not (every other pop-out). */
+  shortcutsActive: boolean
+  isOnAir: boolean
+}
+
+/**
+ * The bar of a new-look pop-out window (OL-114, #317): the production, the
+ * panel, whether keyboard shortcuts work here, and the Live mark.
+ */
+export function NlPopOutBar({ productionName, panelLabel, shortcutsActive, isOnAir }: NlPopOutBarProps) {
+  return (
+    <header
+      data-testid="nl-pop-out-bar"
+      className="font-[family-name:var(--nl-font-sans)] normal-case tracking-normal relative z-20 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 min-h-9 shrink-0 bg-[var(--nl-panel)] text-[var(--nl-text)]"
+    >
+      <h1 className="m-0 min-w-0 truncate text-sm font-semibold normal-case tracking-normal" title={`${productionName}: ${panelLabel}`}>
+        {productionName}
+        <span className="font-normal text-[var(--nl-text-muted)]"> · {panelLabel}</span>
+      </h1>
+      <div className="ml-auto flex items-center gap-2 shrink-0">
+        <span data-testid="nl-shortcuts-note" className="text-xs text-[var(--nl-text-muted)]">
+          {shortcutsActive ? 'Keyboard shortcuts work here' : 'Keyboard shortcuts are not active in this window'}
+        </span>
+        <LiveMark isOnAir={isOnAir} />
       </div>
     </header>
   )
