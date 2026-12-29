@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { audioStreamWarningsByInput, inputRecordingWarningsByInput, type ActivationWarning } from './activation-warnings'
+import { audioStreamWarningsByInput, inputRecordingWarningsByInput, multiviewLayoutWarnings, type ActivationWarning } from './activation-warnings'
 
 const noAudio: ActivationWarning = {
   type: 'recording-no-audio',
@@ -132,5 +132,31 @@ describe('inputRecordingWarningsByInput (OL-32)', () => {
     const malformed = { type: 'input-recording-no-output', mixerInputs: 'video_in_0', message: 'x' } as unknown as ActivationWarning
     expect(inputRecordingWarningsByInput({ status: 'active', activationWarnings: [audioWarning('video_in_0'), malformed] }).size).toBe(0)
     expect(inputRecordingWarningsByInput({ status: 'inactive', activationWarnings: [noOutput] }).size).toBe(0)
+  })
+})
+
+describe('multiviewLayoutWarnings (OL-121 §2.4)', () => {
+  const notApplied: ActivationWarning = {
+    type: 'multiview-layout-not-applied',
+    requestedLayout: 'large',
+    appliedLayout: 'standard',
+    reason: 'strom-capability-missing',
+    message: 'This Strom cannot show large multiviewer tiles yet; the standard layout is used.',
+  }
+
+  it('returns the message of an active production', () => {
+    expect(multiviewLayoutWarnings({ status: 'active', activationWarnings: [noAudio, notApplied, audioWarning('video_in_0')] }))
+      .toEqual([notApplied.message])
+  })
+
+  it('returns nothing when the production is not active (warnings of the last run do not linger)', () => {
+    expect(multiviewLayoutWarnings({ status: 'inactive', activationWarnings: [notApplied] })).toEqual([])
+    expect(multiviewLayoutWarnings(undefined)).toEqual([])
+  })
+
+  it('returns nothing without the warning, and skips malformed items', () => {
+    expect(multiviewLayoutWarnings({ status: 'active' })).toEqual([])
+    const malformed = [null, { type: 'multiview-layout-not-applied' }] as unknown as ActivationWarning[]
+    expect(multiviewLayoutWarnings({ status: 'active', activationWarnings: malformed })).toEqual([])
   })
 })

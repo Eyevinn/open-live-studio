@@ -106,6 +106,19 @@ export const PRODUCTION_PROPERTIES: TemplateProperty[] = [
     default: false,
   },
   {
+    // Multiviewer tiles (OL-121, open-live docs/specs/multiviewer-tile-layout.md
+    // §2.2): `values.multiview_layout`, applied from the next activation. Any
+    // other value is a 400 from open-live. Absent means Standard.
+    id: 'multiview_layout',
+    label: 'Multiviewer Tiles',
+    type: 'select',
+    default: 'standard',
+    options: [
+      { value: 'standard', label: 'Standard' },
+      { value: 'large',    label: 'Large' },
+    ],
+  },
+  {
     id: 'num_aux_buses',
     label: 'AUX Buses',
     type: 'select',
