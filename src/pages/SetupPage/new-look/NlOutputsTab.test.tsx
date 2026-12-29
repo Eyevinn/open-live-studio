@@ -46,11 +46,11 @@ function outputError(outputId: string, error: string, part: Partial<OutputError>
   }
 }
 
-function setup({ outputs = [CALLER, LISTENER, RTMP, TAMS, SPARE], productions = [] as Production[], phone = false } = {}) {
+function setup({ outputs = [CALLER, LISTENER, RTMP, TAMS, SPARE], productions = [] as Production[], phone = false, focusId = null as string | null } = {}) {
   useOutputsStore.setState({ outputs, isLoading: false, lastFetchedAt: Date.now(), fetchAll: vi.fn(async () => {}), updateOutput, removeOutput })
   useProductionsStore.setState({ productions, fetchAll: vi.fn(async () => {}) })
   useStorageStore.setState({ connections: [], loaded: true, loadError: null, fetchAll: vi.fn(async () => {}) })
-  return render(<NlOutputsTab isPhone={phone} />)
+  return render(<NlOutputsTab isPhone={phone} focusId={focusId} />)
 }
 
 function rowOf(name: string): HTMLElement {
@@ -114,6 +114,16 @@ describe('Outputs table (OL-117b)', () => {
 })
 
 describe('Problem in the side panel', () => {
+  it('opens the focused output read-only with its error from the control room link (?focus=, OL-115)', () => {
+    setup({
+      focusId: 'o-caller',
+      productions: [production('p1', 'Evening News', ['o-caller'], 'active', [outputError('o-caller', 'Cannot connect to the receiver')])],
+    })
+    expect(rowOf('Partner feed').getAttribute('aria-current')).toBe('true')
+    const panel = screen.getByRole('dialog', { name: 'Partner feed' })
+    expect(within(panel).getByTestId('output-problem').textContent).toContain('Cannot connect to the receiver')
+  })
+
   it('a live output with an error opens read-only and shows the error; Escape closes and gives focus back', async () => {
     setup({
       productions: [production('p1', 'Evening News', ['o-caller'], 'active', [

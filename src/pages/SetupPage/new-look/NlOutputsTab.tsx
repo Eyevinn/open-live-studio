@@ -61,9 +61,15 @@ interface NlOutputsTabProps {
   /** Open this output in the side panel once it is loaded (`?edit=<id>`, studio#266). */
   editId?: string | null
   onEditOpened?: () => void
+  /**
+   * Show this output and its error (`?focus=<id>`): the control room's link
+   * on "1 of N has a problem" (OL-115, studio#318). Opens it read-only in the
+   * side panel (on a phone the error is read in the row) and scrolls to it.
+   */
+  focusId?: string | null
 }
 
-export function NlOutputsTab({ isPhone, onOpenStorage, editId: linkEditId, onEditOpened }: NlOutputsTabProps) {
+export function NlOutputsTab({ isPhone, onOpenStorage, editId: linkEditId, onEditOpened, focusId }: NlOutputsTabProps) {
   const { outputs, isLoading, lastFetchedAt, removeOutput, fetchAll } = useOutputsStore()
   const productions = useProductionsStore((s) => s.productions)
   const fetchProductions = useProductionsStore((s) => s.fetchAll)
@@ -107,6 +113,16 @@ export function NlOutputsTab({ isPhone, onOpenStorage, editId: linkEditId, onEdi
   useEditFromLink(linkEditId, outputs, (o) => {
     if (!isPhone && (!activeOutputIds.has(o.id) || !editLockedWhileLive(o))) { setDetailsId(null); openEdit(o) }
   }, onEditOpened)
+
+  // `?focus=<id>`: once that output is in the list, show it read-only (once per id).
+  const focusLoaded = !!focusId && outputs.some((o) => o.id === focusId)
+  const focusShown = useRef<string | null>(null)
+  useEffect(() => {
+    if (!focusLoaded || !focusId || focusShown.current === focusId) return
+    focusShown.current = focusId
+    if (!isPhone) setDetailsId(focusId)
+    document.getElementById(`output-row-${focusId}`)?.scrollIntoView?.({ block: 'center' })
+  }, [focusLoaded, focusId, isPhone])
 
   const panelOpenId = editTarget?.id ?? detailsId
   const prevPanelOpenId = useRef<string | null>(null)
@@ -209,7 +225,9 @@ export function NlOutputsTab({ isPhone, onOpenStorage, editId: linkEditId, onEdi
                 return (
                   <tr
                     key={o.id}
+                    id={`output-row-${o.id}`}
                     data-testid={`output-row-${o.id}`}
+                    aria-current={o.id === focusId || undefined}
                     className={cn(
                       'border-t border-[var(--nl-line)] align-top',
                       selected && 'bg-[var(--nl-accent-tint)] shadow-[inset_3px_0_0_var(--nl-accent)]',

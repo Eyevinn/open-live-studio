@@ -40,6 +40,7 @@ export function SetupPage() {
   // production row (studio#220).
   // `?tab=<tab>&edit=<id>` opens that item's edit dialog: the restore summary
   // links each item that still needs a secret (studio#266).
+  // `?tab=outputs&focus=<id>` shows that output and its error (control room, OL-115).
   const [searchParams, setSearchParams] = useSearchParams()
   // `?tab=tams[&edit=<id>]` (the removed OL-81 TAMS tab) opens Storage, where
   // TAMS gateways now live (OL-83 §8.2). Read through the rewrite on the first
@@ -80,7 +81,7 @@ export function SetupPage() {
       case 'storage': return <StoragePanel editId={tabParam === 'storage' ? editId : null} onEditOpened={clearEdit} />
       case 'intercom': return <IntercomPanel />
       case 'graphics': return <GraphicsPanel />
-      case 'outputs': return <OutputsPanel onOpenStorage={() => setActiveTab('storage')} editId={tabParam === 'outputs' ? editId : null} onEditOpened={clearEdit} />
+      case 'outputs': return <OutputsPanel onOpenStorage={() => setActiveTab('storage')} editId={tabParam === 'outputs' ? editId : null} onEditOpened={clearEdit} focusId={tabParam === 'outputs' ? effectiveParams.get('focus') : null} />
       case 'recordings': return <RecordingsPanel initialProductionId={recordingsProductionId} />
     }
   }
@@ -145,7 +146,7 @@ export function SetupPage() {
         {activeTab === 'sources'
           ? <NlSourcesTab isPhone={isPhone} editId={tabParam === 'sources' ? editId : null} onEditOpened={clearEdit} />
           : activeTab === 'outputs'
-            ? <NlOutputsTab isPhone={isPhone} onOpenStorage={() => setActiveTab('storage')} editId={tabParam === 'outputs' ? editId : null} onEditOpened={clearEdit} />
+            ? <NlOutputsTab isPhone={isPhone} onOpenStorage={() => setActiveTab('storage')} editId={tabParam === 'outputs' ? editId : null} onEditOpened={clearEdit} focusId={tabParam === 'outputs' ? effectiveParams.get('focus') : null} />
             : classicTab(activeTab)}
       </NlInputsOutputsPage>
       {dialogs}

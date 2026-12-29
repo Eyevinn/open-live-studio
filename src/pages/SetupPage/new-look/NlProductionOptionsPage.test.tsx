@@ -174,7 +174,7 @@ async function createInClassic(): Promise<string[]> {
 async function createInNewLook(): Promise<string[]> {
   useLookStore.setState({ look: 'new' })
   renderInRouter(<ProductionsPanel />)
-  fireEvent.click(screen.getByRole('button', { name: '+ New Production' }))
+  fireEvent.click(screen.getByRole('button', { name: 'New production' }))
   expect(screen.getByRole('heading', { name: 'New production' })).toBeTruthy()
   await screen.findByRole('option', { name: 'HD news' })
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Match' } })
@@ -217,7 +217,7 @@ describe('parity with Classic', () => {
     expect(update).toContain('"pgm_framerate":"50/1"')
     expect(update).toContain('"aux2_pre":false')
     // Back on the list afterwards.
-    expect(screen.getByRole('button', { name: '+ New Production' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'New production' })).toBeTruthy()
   })
 
   async function editInClassic(prod: Production) {
@@ -468,7 +468,7 @@ describe('unsaved changes', () => {
   it('the Configs tab asks before a new production is lost', async () => {
     useLookStore.setState({ look: 'new' })
     renderInRouter(<ProductionsPage />)
-    fireEvent.click(screen.getByRole('button', { name: '+ New Production' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New production' }))
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Match' } })
     fireEvent.click(screen.getByRole('button', { name: 'Configs' }))
     const dialog = await screen.findByRole('alertdialog')
@@ -485,7 +485,7 @@ describe('unsaved changes', () => {
   it('Create says what is missing instead of being greyed out', async () => {
     useLookStore.setState({ look: 'new' })
     renderInRouter(<ProductionsPanel />)
-    fireEvent.click(screen.getByRole('button', { name: '+ New Production' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New production' }))
     openSection('Outputs')
     const create = screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement
     expect(create.disabled).toBe(false)
@@ -516,12 +516,12 @@ describe('unsaved changes', () => {
   it('a new production asks before what was entered is lost, and offers no save', async () => {
     useLookStore.setState({ look: 'new' })
     renderInRouter(<ProductionsPanel />)
-    fireEvent.click(screen.getByRole('button', { name: '+ New Production' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New production' }))
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     // Nothing entered: straight back to the list.
-    expect(screen.getByRole('button', { name: '+ New Production' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'New production' })).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: '+ New Production' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New production' }))
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Match' } })
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     const dialog = screen.getByRole('alertdialog')
@@ -531,7 +531,7 @@ describe('unsaved changes', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Leave without saving' })) })
-    expect(screen.getByRole('button', { name: '+ New Production' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'New production' })).toBeTruthy()
     expect(vi.mocked(productionsApi.create)).not.toHaveBeenCalled()
   })
 })
