@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { LOOK_ATTRIBUTE, LOOK_STORAGE_KEY } from '@/lib/look'
+import { LOOK_ATTRIBUTE, LOOK_STORAGE_KEY, missingFeatureIssueUrl } from '@/lib/look'
 import { useLookStore } from '@/store/look.store'
 import { NavBar } from '@/components/layout/NavBar'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -19,7 +19,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
 function reset() {
   localStorage.clear()
   document.documentElement.removeAttribute(LOOK_ATTRIBUTE)
-  useLookStore.setState({ look: 'classic' })
+  useLookStore.setState({ look: 'classic', askingWhatWasMissing: false })
 }
 
 beforeEach(reset)
@@ -55,6 +55,117 @@ describe('LookToggle', () => {
     expect(localStorage.getItem(LOOK_STORAGE_KEY)).toBe('classic')
 
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('Back to Classic: what was missing? (OL-118a, #371)', () => {
+  /** Every way Studio could send something by itself. */
+  function spyOnNetwork() {
+    const sendBeacon = vi.fn(() => true)
+    Object.defineProperty(navigator, 'sendBeacon', { value: sendBeacon, configurable: true })
+    return {
+      fetch: vi.spyOn(globalThis, 'fetch'),
+      xhr: vi.spyOn(XMLHttpRequest.prototype, 'send'),
+      sendBeacon,
+    }
+  }
+  function expectNoNetwork(net: ReturnType<typeof spyOnNetwork>) {
+    expect(net.fetch).not.toHaveBeenCalled()
+    expect(net.xhr).not.toHaveBeenCalled()
+    expect(net.sendBeacon).not.toHaveBeenCalled()
+  }
+
+  function goBack() {
+    useLookStore.setState({ look: 'new' })
+    render(<LookToggle visible />)
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Classic' }))
+  }
+
+  it('switches to Classic at once, then asks', () => {
+    goBack()
+    expect(useLookStore.getState().look).toBe('classic')
+    expect(localStorage.getItem(LOOK_STORAGE_KEY)).toBe('classic')
+    expect(screen.getByRole('dialog', { name: 'What was missing in the new look?' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try the new look' })).toBeTruthy()
+  })
+
+  it('goes back without an answer: No thanks closes the question and opens nothing', () => {
+    const net = spyOnNetwork()
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    goBack()
+    fireEvent.click(screen.getByRole('button', { name: 'No thanks' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(useLookStore.getState().look).toBe('classic')
+    expect(open).not.toHaveBeenCalled()
+    expectNoNetwork(net)
+  })
+
+  it('goes back without an answer: Escape closes the question', () => {
+    goBack()
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(useLookStore.getState().look).toBe('classic')
+  })
+
+  it('goes back without an answer: an unanswered question does not block anything', () => {
+    goBack()
+    expect((screen.getByRole('button', { name: 'Open a GitHub issue' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Try the new look' }))
+    expect(useLookStore.getState().look).toBe('new')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('opens a pre-filled new issue for the user to send, and sends nothing itself', () => {
+    const net = spyOnNetwork()
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    goBack()
+    const answer = 'The clip list & cue #2\nwas not there'
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: answer } })
+    fireEvent.click(screen.getByRole('button', { name: 'Open a GitHub issue' }))
+
+    const expectedTitle = 'New look: The clip list & cue #2'
+    const expectedBody = [
+      '**What was missing in the new look?**',
+      '',
+      answer,
+      '',
+      '---',
+      '_Written in the question after "Back to Classic" in Open Live Studio._',
+    ].join('\n')
+    const expectedUrl = 'https://github.com/Eyevinn/open-live-studio/issues/new'
+      + `?title=${encodeURIComponent(expectedTitle)}&body=${encodeURIComponent(expectedBody)}`
+    expect(open).toHaveBeenCalledOnce()
+    expect(open).toHaveBeenCalledWith(expectedUrl, '_blank', 'noopener')
+
+    const url = new URL(open.mock.calls[0]![0] as string)
+    expect([...url.searchParams.keys()]).toEqual(['title', 'body'])
+    expect(url.searchParams.get('title')).toBe(expectedTitle)
+    expect(url.searchParams.get('body')).toBe(expectedBody)
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(useLookStore.getState().look).toBe('classic')
+    expectNoNetwork(net)
+  })
+
+  it('does not ask when switching to the new look', () => {
+    render(<LookToggle visible />)
+    fireEvent.click(screen.getByRole('button', { name: 'Try the new look' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('missingFeatureIssueUrl', () => {
+  it('builds nothing for an empty answer', () => {
+    expect(missingFeatureIssueUrl('')).toBeNull()
+    expect(missingFeatureIssueUrl('  \n ')).toBeNull()
+  })
+
+  it('keeps the title short', () => {
+    const url = new URL(missingFeatureIssueUrl('x'.repeat(200))!)
+    const title = url.searchParams.get('title')!
+    expect(title.startsWith('New look: ')).toBe(true)
+    expect(title.length).toBeLessThanOrEqual('New look: '.length + 60)
+    expect(url.searchParams.get('body')).toContain('x'.repeat(200))
   })
 })
 

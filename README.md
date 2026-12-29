@@ -29,6 +29,17 @@ Visit **[openlive.apps.osaas.io](https://openlive.apps.osaas.io)** to spin up a 
 - **REMI / remote production** — crews work from anywhere via browser; eliminates travel and equipment shipping
 - **Self-hostable** on any Kubernetes cluster, zero vendor lock-in
 
+## Two looks: Classic and the new look
+
+Studio has two looks for the same functions:
+
+- **Classic** is today's look and the default. It stays for a limited time and only gets bug fixes.
+- **The new look** is where new work happens. [docs/new-look-parity.md](docs/new-look-parity.md) lists every Classic function and where it is in the new look.
+
+**How to switch:** use the **Try the new look** / **Back to Classic** button in the page header. Until the button is shown, add `?look=new` or `?look=classic` to the address, for example `/studio?production=<id>&look=new`.
+
+Switching only changes your own screen, so it is safe during a live production. The choice is saved per browser (in `localStorage`) and is never sent to the production, so two people on the same production can each use their own look. After **Back to Classic**, Studio asks one optional question: what was missing? An answer opens a new GitHub issue, filled in for you to send. Studio sends nothing by itself.
+
 ## Requirements
 
 - Node.js 23+
