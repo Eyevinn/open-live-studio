@@ -7,6 +7,7 @@ vi.mock('./sat.js', () => ({ authenticateWithOpenLive: vi.fn(), getApiToken: vi.
 
 import { ApiError, type ApiIntercomConnectionStatus, type IntercomConnectionTestResult } from './api'
 import {
+  intercomTestHeadline,
   INTERCOM_NOT_CONFIGURED_TEXT,
   INTERCOM_SOURCE_ENV_TEXT,
   INTERCOM_SOURCE_STORED_TEXT,
@@ -191,5 +192,24 @@ describe('errors', () => {
   it('detects the TRUSTED_INTERCOM_HOSTS refusal', () => {
     expect(isUntrustedHostError(new ApiError('private address; add it to TRUSTED_INTERCOM_HOSTS', 400))).toBe(true)
     expect(isUntrustedHostError(new ApiError('other', 400))).toBe(false)
+  })
+})
+
+describe('intercomTestHeadline (new look, OL-117c)', () => {
+  const base = { message: 'x', source: 'unsaved' as const }
+  it('reads differently for a working address, a wrong address and a wrong key', () => {
+    const working = intercomTestHeadline({ ...base, ok: true, status: 'ok', mode: 'direct' })
+    const wrongAddress = intercomTestHeadline({ ...base, ok: false, status: 'unreachable' })
+    const wrongKey = intercomTestHeadline({ ...base, ok: false, status: 'auth-failed', mode: 'direct', httpStatus: 401 })
+    expect(working).toBe('The connection works')
+    expect(wrongAddress).toMatch(/Cannot reach the manager\. Check the address\./)
+    expect(wrongKey).toMatch(/refused the key\. Check the API key\./)
+    expect(new Set([working, wrongAddress, wrongKey]).size).toBe(3)
+  })
+
+  it('names the key for a missing credential only when the manager takes one', () => {
+    expect(intercomTestHeadline({ ...base, ok: false, status: 'missing-credential', mode: 'direct' })).toMatch(/needs a key/)
+    expect(intercomTestHeadline({ ...base, ok: false, status: 'missing-credential', mode: 'osc' })).toMatch(/no access token/)
+    expect(intercomTestHeadline({ ...base, ok: false, status: 'unexpected-response' })).toMatch(/Check the address/)
   })
 })

@@ -3,8 +3,8 @@
  * New-look Inputs and outputs page (OL-117a, open-live-studio#346): the page
  * with seven tabs and no numbers, the Sources table with "Used in", editing in
  * a side panel with every Classic field, delete naming the productions, audio
- * tracks from the list or by number, Classic content in the other tabs, and
- * read-only below 768 px (ADR-001). Classic stays as it was.
+ * tracks from the list or by number, the other tabs in the new look too
+ * (OL-117b/c), and read-only below 768 px (ADR-001). Classic stays as it was.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -20,7 +20,7 @@ import { SetupPage } from '../index'
 vi.mock('@/hooks/useServerInfo', () => ({ refreshServerInfo: async () => {}, useServerInfo: () => ({ info: { stromHost: 'strom.example.com' }, loaded: true }) }))
 let phone = false
 vi.mock('@/hooks/usePhoneLayout', () => ({ useIsPhone: () => phone }))
-// The other tabs keep their Classic content (OL-117b/c build them); stand-ins show which one is open.
+// Classic's I/O page; stand-ins show which tab is open.
 vi.mock('../GatewaysPanel', () => ({ GatewaysPanel: () => <p>Classic gateways content</p> }))
 vi.mock('../StoragePanel', () => ({ StoragePanel: () => <p>Classic storage content</p> }))
 vi.mock('../IntercomPanel', () => ({ IntercomPanel: () => <p>Classic intercom content</p> }))
@@ -29,6 +29,12 @@ vi.mock('../OutputsPanel', () => ({ OutputsPanel: () => <p>Classic outputs conte
 // The new-look Outputs tab (OL-117b) has its own tests in NlOutputsTab.test.tsx.
 vi.mock('./NlOutputsTab', () => ({ NlOutputsTab: () => <p>New-look outputs table</p> }))
 vi.mock('../RecordingsPanel', () => ({ RecordingsPanel: () => <p>Classic recordings content</p> }))
+// The other new-look tabs (OL-117c) have their own tests in NlIoTabs.test.tsx.
+vi.mock('./NlGatewaysTab', () => ({ NlGatewaysTab: () => <p>New-look gateways tab</p> }))
+vi.mock('./NlStorageTab', () => ({ NlStorageTab: () => <p>New-look storage tab</p> }))
+vi.mock('./NlIntercomTab', () => ({ NlIntercomTab: () => <p>New-look intercom tab</p> }))
+vi.mock('./NlGraphicsTab', () => ({ NlGraphicsTab: () => <p>New-look graphics tab</p> }))
+vi.mock('./NlRecordingsTab', () => ({ NlRecordingsTab: () => <p>New-look recordings tab</p> }))
 
 type UpdateFields = Parameters<ReturnType<typeof useSourcesStore.getState>['updateSource']>[1]
 const updateSource = vi.fn<(id: string, fields: UpdateFields, opts?: { quiet?: boolean }) => Promise<void>>()
@@ -110,24 +116,29 @@ describe('Inputs and outputs page (OL-117a)', () => {
     expect(screen.getByRole('button', { name: 'Save to file' })).toBeTruthy()
   })
 
-  it('shows the Classic content of the other tabs inside the new layout, and the arrow keys move between tabs', () => {
+  it('shows every tab in the new look, none with Classic content, and the arrow keys move between tabs', () => {
     setup()
     fireEvent.click(screen.getByRole('tab', { name: 'Graphics' }))
-    expect(within(screen.getByRole('tabpanel')).getByText('Classic graphics content')).toBeTruthy()
+    expect(within(screen.getByRole('tabpanel')).getByText('New-look graphics tab')).toBeTruthy()
+    expect(within(screen.getByRole('tabpanel')).queryByText('Classic graphics content')).toBeNull()
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Graphics' }), { key: 'ArrowRight' })
     // Outputs is built in the new look (OL-117b).
     expect(within(screen.getByRole('tabpanel')).getByText('New-look outputs table')).toBeTruthy()
     expect(within(screen.getByRole('tabpanel')).queryByText('Classic outputs content')).toBeNull()
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Outputs' }), { key: 'ArrowRight' })
-    expect(within(screen.getByRole('tabpanel')).getByText('Classic recordings content')).toBeTruthy()
+    expect(within(screen.getByRole('tabpanel')).getByText('New-look recordings tab')).toBeTruthy()
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Recordings' }))
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Recordings' }), { key: 'Home' })
     expect(screen.getByRole('table', { name: 'Sources' })).toBeTruthy()
+    for (const [tab, text] of [['Gateways', 'New-look gateways tab'], ['Storage', 'New-look storage tab'], ['Intercom', 'New-look intercom tab']] as const) {
+      fireEvent.click(screen.getByRole('tab', { name: tab }))
+      expect(within(screen.getByRole('tabpanel')).getByText(text)).toBeTruthy()
+    }
   })
 
   it('opens the tab named in the link', () => {
     setup({ url: '/setup?tab=storage' })
-    expect(screen.getByText('Classic storage content')).toBeTruthy()
+    expect(screen.getByText('New-look storage tab')).toBeTruthy()
   })
 
   it('Classic keeps its own I/O page', () => {

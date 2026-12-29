@@ -94,17 +94,17 @@ function TestResultView({ result }: { result: IntercomConnectionTestResult }) {
 }
 
 /**
- * Setup → Intercom (studio#254, OL-48). Shows the status of the Open Intercom
+ * The Intercom tab's state (studio#254, OL-48): the status of the Open Intercom
  * manager connection in effect, tests unsaved values, saves and clears it.
  *
  * The auth mode is never inferred here: until a status read or Test returned a
  * `mode` for the URL in the form, only the URL field is shown. The API key
  * (and, under Advanced, the WHIP key) appear only in `direct` mode. Both keys
- * are write-only: they live in this component's state only while typed, are
+ * are write-only: they live in this hook's state only while typed, are
  * sent only when non-empty, and are cleared on save. Errors are shown inline
  * once (the API calls are `quiet`).
  */
-export function IntercomPanel() {
+export function useIntercomConnectionForm() {
   const { status, isLoading, loadError, fetchStatus, save, clear } = useIntercomConnectionStore()
 
   const [form, setForm] = useState<IntercomConnectionForm>(() => formFromStatus(status))
@@ -215,6 +215,31 @@ export function IntercomPanel() {
       setClearing(false)
     }
   }
+
+  return {
+    status, isLoading, loadError, loadStatus,
+    form, patchForm, mode, apiKeyStored, whipKeyStored,
+    saving, saveError, untrusted, handleSave,
+    testing, testResult, testError, handleTest,
+    confirmClear, setConfirmClear, clearing, clearError, setClearError, handleClear,
+  }
+}
+
+/** The intercom form's state and actions, shared by Classic and the new look (OL-117c). */
+export type IntercomConnectionEditor = ReturnType<typeof useIntercomConnectionForm>
+
+/**
+ * Setup → Intercom (studio#254, OL-48): Classic's layout of the form; the
+ * state and the requests are in `useIntercomConnectionForm`.
+ */
+export function IntercomPanel() {
+  const {
+    status, isLoading, loadError, loadStatus,
+    form, patchForm, mode, apiKeyStored, whipKeyStored,
+    saving, saveError, untrusted, handleSave,
+    testing, testResult, testError, handleTest,
+    confirmClear, setConfirmClear, clearing, clearError, setClearError, handleClear,
+  } = useIntercomConnectionForm()
 
   return (
     <div className="flex flex-col gap-4 max-w-2xl">
