@@ -716,9 +716,15 @@ interface OutputsPanelProps {
   editId?: string | null
   /** Called once the `editId` dialog has opened (or the output cannot be edited now). */
   onEditOpened?: () => void
+  /**
+   * Show this output and its error (`?focus=<id>`): the control room's link
+   * on "1 of N has a problem" (OL-115, studio#318). A running output cannot be
+   * edited, so the row is shown instead of the edit dialog.
+   */
+  focusId?: string | null
 }
 
-export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPanelProps = {}) {
+export function OutputsPanel({ onOpenStorage, editId, onEditOpened, focusId }: OutputsPanelProps = {}) {
   const { outputs, isLoading, lastFetchedAt, removeOutput, fetchAll } = useOutputsStore()
   const productions = useProductionsStore((s) => s.productions)
   const { info } = useServerInfo()
@@ -737,6 +743,13 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
 
   // Error text per output, for the DEGRADED badge's tooltip.
   const outputErrorText = outputErrorTextOf(productions)
+
+  // Scroll the focused output into view once it is in the list.
+  const focusLoaded = !!focusId && outputs.some((o) => o.id === focusId)
+  useEffect(() => {
+    if (!focusLoaded || !focusId) return
+    document.getElementById(`output-row-${focusId}`)?.scrollIntoView?.({ block: 'center' })
+  }, [focusLoaded, focusId])
 
   const [addOpen, setAddOpen] = useState(false)
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
@@ -786,10 +799,14 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
           const inActiveProd = activeOutputIds.has(o.id)
           const editLocked = inActiveProd && editLockedWhileLive(o)
           const viewer = o.url ? dialInAddress(o.url, o.connect, info?.stromHost) : null
+          const focused = o.id === focusId
+          const problem = focused ? outputErrorText.get(o.id) : undefined
           return (
             <div
               key={o.id}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded bg-[--color-surface-3] border transition-colors ${
+              id={`output-row-${o.id}`}
+              aria-current={focused || undefined}
+              className={`flex items-center gap-3 px-3 py-2.5 rounded bg-[--color-surface-3] border transition-colors ${focused ? 'ring-2 ring-amber-400 ' : ''}${
                 editLocked
                   ? 'border-[--color-border] hover:border-zinc-600 cursor-not-allowed'
                   : 'border-[--color-border] hover:border-orange-500 cursor-pointer'
@@ -828,6 +845,11 @@ export function OutputsPanel({ onOpenStorage, editId, onEditOpened }: OutputsPan
                   </span>
                 )}
                 {o.url && <SrtWarning text={srtConnectWarningText(o.connect)} />}
+                {problem && (
+                  <div role="alert" className="mt-1.5 px-2 py-1.5 rounded border border-amber-500/40 bg-amber-500/10 text-xs text-amber-300 whitespace-pre-line">
+                    <span className="font-semibold">Problem: </span>{problem}
+                  </div>
+                )}
               </div>
               <Button
                 size="sm"

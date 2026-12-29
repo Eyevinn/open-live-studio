@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AUDIO_VIEW_STORAGE_KEY, DEFAULT_AUDIO_VIEW_PREFS, loadAudioViewPrefs, saveAudioViewPrefs } from './audio-view'
+import { AUDIO_VIEW_STORAGE_KEY, DEFAULT_AUDIO_VIEW_PREFS, loadAudioViewPrefs, saveAudioViewPrefs, viewFor, withView } from './audio-view'
 import { faderToVolume, formatVolumeDb, snapFaderPos, volumeToFader } from './audio-fader'
 
 function memoryStorage(initial: Record<string, string> = {}): Storage {
@@ -14,23 +14,45 @@ function memoryStorage(initial: Record<string, string> = {}): Storage {
   }
 }
 
-describe('audio view prefs (OL-111a)', () => {
-  it('defaults to Simple with Listen = PFL', () => {
-    expect(DEFAULT_AUDIO_VIEW_PREFS).toEqual({ view: 'simple', listen: 'pfl' })
+describe('audio view prefs (OL-111a, OL-111c)', () => {
+  it('defaults to Simple, Full in the Audio layout, Listen = PFL and nothing hidden', () => {
+    expect(DEFAULT_AUDIO_VIEW_PREFS).toEqual({
+      view: 'simple', audioLayoutView: 'full', listen: 'pfl', hidden: { mon: false, groups: false, channels: false },
+    })
     expect(loadAudioViewPrefs(memoryStorage())).toEqual(DEFAULT_AUDIO_VIEW_PREFS)
     expect(loadAudioViewPrefs(undefined)).toEqual(DEFAULT_AUDIO_VIEW_PREFS)
   })
 
   it('remembers the choice in this browser', () => {
     const storage = memoryStorage()
-    saveAudioViewPrefs(storage, { view: 'full', listen: 'afl' })
-    expect(loadAudioViewPrefs(storage)).toEqual({ view: 'full', listen: 'afl' })
+    const prefs = { view: 'full', audioLayoutView: 'simple', listen: 'afl', hidden: { mon: true, groups: false, channels: true } } as const
+    saveAudioViewPrefs(storage, prefs)
+    expect(loadAudioViewPrefs(storage)).toEqual(prefs)
   })
 
   it('falls back field by field on bad data', () => {
-    expect(loadAudioViewPrefs(memoryStorage({ [AUDIO_VIEW_STORAGE_KEY]: '{"view":"full","listen":"x"}' }))).toEqual({ view: 'full', listen: 'pfl' })
+    expect(loadAudioViewPrefs(memoryStorage({ [AUDIO_VIEW_STORAGE_KEY]: '{"view":"full","listen":"x","hidden":{"mon":1,"groups":true}}' })))
+      .toEqual({ view: 'full', audioLayoutView: 'full', listen: 'pfl', hidden: { mon: false, groups: true, channels: false } })
     expect(loadAudioViewPrefs(memoryStorage({ [AUDIO_VIEW_STORAGE_KEY]: 'not json' }))).toEqual(DEFAULT_AUDIO_VIEW_PREFS)
     expect(loadAudioViewPrefs(memoryStorage({ [AUDIO_VIEW_STORAGE_KEY]: '[1]' }))).toEqual(DEFAULT_AUDIO_VIEW_PREFS)
+  })
+
+  it('keeps a choice saved before OL-111c (view and listen only)', () => {
+    expect(loadAudioViewPrefs(memoryStorage({ [AUDIO_VIEW_STORAGE_KEY]: '{"view":"full","listen":"afl"}' })))
+      .toEqual({ ...DEFAULT_AUDIO_VIEW_PREFS, view: 'full', listen: 'afl' })
+  })
+
+  it('the Audio layout starts in Full, the others in Simple, and each remembers its own choice', () => {
+    const prefs = DEFAULT_AUDIO_VIEW_PREFS
+    expect(viewFor(prefs, true)).toBe('full')
+    expect(viewFor(prefs, false)).toBe('simple')
+    const inAudio = withView(prefs, true, 'simple')
+    expect(viewFor(inAudio, true)).toBe('simple')
+    expect(viewFor(inAudio, false)).toBe('simple')
+    const elsewhere = withView(prefs, false, 'full')
+    expect(viewFor(elsewhere, false)).toBe('full')
+    expect(viewFor(elsewhere, true)).toBe('full')
+    expect(viewFor(withView(elsewhere, true, 'simple'), false)).toBe('full')
   })
 })
 

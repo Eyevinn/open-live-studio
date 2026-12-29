@@ -12,7 +12,7 @@ function timeSince(ts: number): string {
   return `${Math.floor(secs / 60)}m ago`
 }
 
-function isValidGraphicUrl(s: string): boolean {
+export function isValidGraphicUrl(s: string): boolean {
   if (s.startsWith('data:')) {
     // Only allow safe raster image formats. Reject svg+xml (can carry inline
     // scripts / SMIL handlers) and text/html to avoid XSS.

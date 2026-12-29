@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Production } from '@/store/productions.store'
-import { deleteUsedInMessage, joinNames, productionsUsingOutput, productionsUsingSource } from './usedIn'
+import { deleteUsedInMessage, joinNames, productionsUsingGraphic, productionsUsingOutput, productionsUsingSource } from './usedIn'
 
 function production(id: string, name: string, sourceIds: string[]): Production {
   return {
@@ -58,5 +58,21 @@ describe('productionsUsingOutput and the output delete message (OL-117b)', () =>
 
   it('says the productions will lose this output', () => {
     expect(deleteUsedInMessage([{ name: 'Evening News' }], 'output')).toBe('It is used in Evening News. That production will lose this output.')
+  })
+})
+
+describe('productionsUsingGraphic and the graphic delete message (OL-117c)', () => {
+  const withGraphics = (id: string, name: string, graphicIds: string[]) =>
+    ({ ...production(id, name, []), graphicAssignments: graphicIds.map((graphicId, i) => ({ graphicId, dskInput: `dsk_in_${i}` })) }) as unknown as Production
+  const productions = [withGraphics('p1', 'Morning Show', ['g1', 'g2']), withGraphics('p2', 'Evening News', ['g1', 'g1']), withGraphics('p3', 'Football', [])]
+
+  it('is right for a graphic in no, one and two productions, each named once in name order', () => {
+    expect(productionsUsingGraphic('spare', productions)).toEqual([])
+    expect(productionsUsingGraphic('g2', productions).map((p) => p.name)).toEqual(['Morning Show'])
+    expect(productionsUsingGraphic('g1', productions).map((p) => p.name)).toEqual(['Evening News', 'Morning Show'])
+  })
+
+  it('says the productions will lose this graphic', () => {
+    expect(deleteUsedInMessage([{ name: 'Evening News' }, { name: 'Football' }], 'graphic')).toBe('It is used in Evening News and Football. Those productions will lose this graphic.')
   })
 })

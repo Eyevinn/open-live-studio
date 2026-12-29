@@ -7,6 +7,8 @@ import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 import { useProductionStore } from '@/store/production.store'
+import { useLook } from '@/store/look.store'
+import { CONTROL_ROOM_TITLE } from './control-room/NlControlRoom'
 
 type Tab = 'productions' | 'configs'
 
@@ -20,6 +22,8 @@ export function ProductionsPage() {
   const deactivatedExternally = useProductionStore((s) => s.deactivatedExternally)
   const deactivationReason = useProductionStore((s) => s.deactivationReason)
   const setDeactivatedExternally = useProductionStore((s) => s.setDeactivatedExternally)
+  // The new look calls this page the control room (OL-115, #318 item 10).
+  const isNewLook = useLook() === 'new'
 
   // The tabs are local state, not router navigation: a page below with unsaved
   // changes (new-look Production options, #327) registers here so switching
@@ -47,8 +51,8 @@ export function ProductionsPage() {
   return (
     <div className="flex flex-col h-full">
       <PageHeader
-        title="Productions"
-        subtitle="Manage productions and configurations"
+        title={isNewLook ? CONTROL_ROOM_TITLE : 'Productions'}
+        subtitle={isNewLook ? 'What is running comes first' : 'Manage productions and configurations'}
       />
 
       <div className="flex border-b border-[--color-border] px-5 pt-2 gap-1">

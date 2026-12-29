@@ -22,14 +22,14 @@ const FLOW_STATE_VARIANT: Record<GatewayInputFlowState, 'running' | 'idle'> = {
   idle: 'idle',
 }
 
-const FLOW_STATE_LABEL: Record<GatewayInputFlowState, string> = {
+export const FLOW_STATE_LABEL: Record<GatewayInputFlowState, string> = {
   playing: 'Running',
   paused: 'Paused',
   idle: 'Idle',
 }
 
 /** Uplink summary line for one input: bitrate + RTT, or the "no receiver" fallback. */
-function uplinkSummary(input: GatewayInputStatus): string {
+export function uplinkSummary(input: GatewayInputStatus): string {
   if (!input.uplink) return 'no receiver'
   const { bitrateKbps, rtt_ms, dropped } = input.uplink
   const mbps = (bitrateKbps / 1000).toFixed(1)

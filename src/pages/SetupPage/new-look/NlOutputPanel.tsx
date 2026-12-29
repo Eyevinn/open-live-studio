@@ -1,5 +1,4 @@
-import { useId, type KeyboardEvent, type ReactNode } from 'react'
-import { NlButton, NlPanel, NlStatus, NlTextField } from '@/components/new-look'
+import { NlButton, NlStatus, NlTextField } from '@/components/new-look'
 import { InlineCopyButton } from '@/components/ui/InlineCopyButton'
 import { DirectionToggle, ListenerFields, RELAY_LABEL, RelayFields, RemovePassphraseButton, RunWithoutPassphrase, SrtWarning } from '@/components/ui/SrtDirectionFields'
 import { RtmpFields } from '@/components/ui/RtmpDestinationFields'
@@ -11,6 +10,7 @@ import type { NlState } from '@/components/new-look'
 import type { Output } from '@/store/outputs.store'
 import { TamsOutputFields } from '../TamsOutputFields'
 import { CALLER_LABEL, LISTENER_LABEL, OUTPUT_TYPE_LABELS, RecordingStorageField, type OutputEditor } from '../OutputsPanel'
+import { ErrorText, Fact, Hint, NlSidePanel as PanelFrame } from './NlSidePanel'
 
 /**
  * The side panel of the new-look Outputs tab (OL-117b, studio#347). Editing
@@ -58,60 +58,6 @@ export function OutputProblem({ view }: { view: OutputStatusView }) {
         </ul>
       )}
     </div>
-  )
-}
-
-function ErrorText({ children }: { children: ReactNode }) {
-  return <p role="alert" className="m-0 text-xs text-[var(--nl-warning)]">{children}</p>
-}
-
-function Hint({ children }: { children: ReactNode }) {
-  return <p className="m-0 text-[11px] text-[var(--nl-text-muted)]">{children}</p>
-}
-
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-0.5 min-w-0">
-      <span className="text-xs font-medium text-[var(--nl-text-muted)]">{label}</span>
-      <div className="text-[13px] min-w-0">{children}</div>
-    </div>
-  )
-}
-
-interface PanelFrameProps {
-  title: string
-  subtitle: ReactNode
-  onClose: () => void
-  /** Focus the close button on open (the read-only view has no field to focus). */
-  focusClose?: boolean
-  children: ReactNode
-}
-
-function PanelFrame({ title, subtitle, onClose, focusClose, children }: PanelFrameProps) {
-  const titleId = useId()
-  function onKeyDown(e: KeyboardEvent<HTMLElement>) {
-    if (e.key === 'Escape') {
-      e.stopPropagation()
-      onClose()
-    }
-  }
-  return (
-    <NlPanel
-      role="dialog"
-      aria-labelledby={titleId}
-      onKeyDown={onKeyDown}
-      className="gap-4 p-4 max-h-full overflow-y-auto"
-      data-testid="nl-output-panel"
-    >
-      <header className="flex items-start gap-2">
-        <div className="mr-auto min-w-0">
-          <h2 id={titleId} className="m-0 text-[15px] font-semibold normal-case tracking-normal truncate">{title}</h2>
-          <div className="m-0 mt-1 text-xs text-[var(--nl-text-muted)]">{subtitle}</div>
-        </div>
-        <NlButton variant="ghost" size="sm" aria-label="Close" autoFocus={focusClose} onClick={onClose}>✕</NlButton>
-      </header>
-      {children}
-    </NlPanel>
   )
 }
 
