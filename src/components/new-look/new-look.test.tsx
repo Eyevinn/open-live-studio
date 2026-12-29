@@ -84,6 +84,67 @@ describe('NlPanel', () => {
   })
 })
 
+describe('NlPanel help (#382)', () => {
+  const helpButton = () => screen.getByRole('button', { name: 'About the Audio panel' })
+
+  it('shows no help button without help', () => {
+    render(<NlPanel title="Audio"><p>content</p></NlPanel>)
+    expect(screen.queryByRole('button', { name: /^About/ })).toBeNull()
+  })
+
+  it('shows a focusable "i" button named after the panel, closed at first', () => {
+    render(<NlPanel title="Audio" help="Drag a fader.">x</NlPanel>)
+    const button = helpButton()
+    expect(button.textContent).toBe('i')
+    expect(button.getAttribute('type')).toBe('button')
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(button.className).toContain('focus-visible:outline-2')
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  it('uses a generic name when the title is not text', () => {
+    render(<NlPanel title={<span>Audio</span>} help="Drag a fader.">x</NlPanel>)
+    expect(screen.getByRole('button', { name: 'About this panel' })).toBeTruthy()
+  })
+
+  it('opens on keyboard focus, describes the button, and closes on Escape', () => {
+    render(<NlPanel title="Audio" help="Drag a fader.">x</NlPanel>)
+    fireEvent.focus(helpButton())
+    const tip = screen.getByRole('tooltip')
+    expect(tip.textContent).toBe('Drag a fader.')
+    expect(helpButton().getAttribute('aria-expanded')).toBe('true')
+    expect(helpButton().getAttribute('aria-describedby')).toBe(tip.id)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  it('opens on hover and closes when the pointer leaves', () => {
+    render(<NlPanel title="Audio" help="Drag a fader.">x</NlPanel>)
+    fireEvent.mouseEnter(helpButton())
+    expect(screen.getByRole('tooltip').textContent).toBe('Drag a fader.')
+    fireEvent.mouseLeave(helpButton())
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  it('a tap keeps it open, a second tap or a tap elsewhere closes it', () => {
+    render(<NlPanel title="Audio" help="Drag a fader."><p>content</p></NlPanel>)
+    fireEvent.click(helpButton())
+    expect(screen.getByRole('tooltip').textContent).toBe('Drag a fader.')
+    fireEvent.click(helpButton())
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    fireEvent.click(helpButton())
+    fireEvent.pointerDown(screen.getByText('content'))
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  it('keeps the help button out of the panel actions, next to the title', () => {
+    render(<NlPanel title="Audio" help="Drag a fader." actions={<NlButton>More</NlButton>}>x</NlPanel>)
+    const heading = screen.getByRole('heading', { name: 'Audio' })
+    expect(heading.parentElement?.contains(helpButton())).toBe(true)
+    expect(heading.parentElement?.contains(screen.getByRole('button', { name: 'More' }))).toBe(false)
+  })
+})
+
 describe('NlTextField / NlSelectField', () => {
   it('ties the label and hint to the input', () => {
     const onChange = vi.fn()

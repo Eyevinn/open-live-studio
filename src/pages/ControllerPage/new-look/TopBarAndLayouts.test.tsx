@@ -15,6 +15,7 @@ import { useSourcesStore } from '@/store/sources.store'
 import { useGraphicsStore } from '@/store/graphics.store'
 import { useOutputsStore } from '@/store/outputs.store'
 import { ControllerPage } from '../index'
+import { NEW_LOOK_PANEL_HELP, type PanelHelpKey } from '../panelHelp'
 
 const send = vi.fn()
 vi.mock('@/hooks/useWebRTC', () => ({ useWebRTC: vi.fn() }))
@@ -156,7 +157,7 @@ describe('new-look top bar', () => {
 
   it('sets the program start time from the timer, as in Classic', () => {
     renderPage('new')
-    fireEvent.click(screen.getByRole('button', { name: /Program/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Program/ }))
     const input = screen.getByLabelText<HTMLInputElement>('Program start time')
     fireEvent.change(input, { target: { value: '2027-01-02T20:00' } })
     fireEvent.click(screen.getByRole('button', { name: 'Set' }))
@@ -218,6 +219,24 @@ describe('ready-made layouts', () => {
     first.unmount()
     renderPage('new')
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Layout' }).value).toBe('solo')
+  })
+
+  it('every panel has its new-look help text (#382)', () => {
+    useProductionsStore.setState({ productions: [production({ status: 'active' })] })
+    const { container } = renderPage('new')
+    chooseLayout('All panels')
+    expect(shownAreas(container)).toContain('pip')
+    const panels: Array<[string, PanelHelpKey]> = [
+      ['Multiviewer', 'multiviewer'], ['Program', 'pgm'], ['Controller', 'controller'], ['Looks', 'looks'],
+      ['Clips', 'clips'], ['Guests', 'guests'], ['PiP editor', 'pip'], ['Audio', 'audio'],
+    ]
+    for (const [name, key] of panels) {
+      const button = screen.getByRole('button', { name: `About the ${name} panel` })
+      fireEvent.focus(button)
+      expect(screen.getByRole('tooltip').textContent).toBe(NEW_LOOK_PANEL_HELP[key])
+      fireEvent.blur(button)
+      expect(screen.queryByRole('tooltip')).toBeNull()
+    }
   })
 
   it('the Audio layout opens the audio panel in Full; other layouts in Simple (OL-111c)', () => {
