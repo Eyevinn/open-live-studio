@@ -36,8 +36,8 @@ commands are shared by both looks; only what is shown differs.
 | Classic | Where in Classic | Where in the new look | Result |
 |---|---|---|---|
 | Routes `/` → `/productions`, `/productions`, `/setup/*`, `/studio`, `/pane/:pane` | `app.tsx` | Same routes; each page picks its look | present |
-| Left menu (logo, I/O, Productions, active page) | `layout/NavBar.tsx` | Same menu, purple mark, "Inputs and outputs" / "Control room" | present, restyle tracked in #365 |
-| Connection status (Open Live, Strom, database) | `ui/ConnectionStatus.tsx` in the menu | Same | present (Classic reused), restyle tracked in #365 |
+| Left menu (logo, I/O, Productions, active page) | `layout/NavBar.tsx` | Own menu (`NlNavBar`): purple mark, "Control room" / "Inputs and outputs" with icon and name, current page by tint, bar and `aria-current`; Control room always opens the list of productions (OL-124a, #368) | present |
+| Connection status (Open Live, Strom, database) | `ui/ConnectionStatus.tsx` in the menu | `NlConnectionStatus` in the same file: dot and word, same polling, details on hover or focus (OL-124a, #368) | present |
 | Page header | `layout/PageHeader.tsx` | Same header on Control room; Inputs and outputs and the production screen have their own | present (control room header restyle in #365) |
 | Idle warning across pages ("Open mixer") | `layout/GlobalIdleBanner.tsx` | Same, in `Shell` | present (Classic reused) |
 | Toasts | `ui/ToastContainer.tsx` | Same | present (Classic reused) |

@@ -36,7 +36,13 @@ export function NlTopBar({ productionName, panelButtons, panels, onTogglePanel, 
       // Wraps on narrow windows instead of scrolling, so the timer's start-time popover is never clipped.
       className="font-[family-name:var(--nl-font-sans)] normal-case tracking-normal relative z-20 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-1.5 min-h-12 shrink-0 bg-[var(--nl-panel)] text-[var(--nl-text)]"
     >
-      <h1 className="m-0 min-w-[6rem] max-w-[16rem] truncate text-sm font-semibold normal-case tracking-normal" title={productionName}>
+      {/*
+        The name is the item that gives way: flex-basis 0 (flex-1) means it counts as only its
+        6rem minimum when the bar decides whether to wrap, then grows up to 16rem into the room
+        that is left. So a long name truncates instead of pushing the bar onto a second row; the
+        bar wraps only when the buttons themselves do not fit (#368 AC3: one row at 1440 px).
+      */}
+      <h1 className="m-0 flex-1 min-w-[6rem] max-w-[16rem] truncate text-sm font-semibold normal-case tracking-normal" title={productionName}>
         {productionName}
       </h1>
       {panelButtons.length > 0 && (
