@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useId, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import { useBlocker } from 'react-router'
-import { NlButton } from '@/components/new-look'
+import { NlButton, NlDialog } from '@/components/new-look'
 
 /**
  * Unsaved changes on the new-look Production options page (OL-116a, #327):
@@ -86,15 +86,8 @@ export const UNSAVED_TITLE = 'You have unsaved changes'
 
 /** The question itself. "Keep editing" has focus, so Enter or Escape never throws changes away. */
 export function UnsavedChangesDialog({ choice, message }: { choice: LeaveChoice; message: string }) {
-  const titleId = useId()
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') choice.onStay() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [choice])
 
   async function save() {
     if (!choice.onSave) return
@@ -109,22 +102,17 @@ export function UnsavedChangesDialog({ choice, message }: { choice: LeaveChoice;
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="w-full max-w-sm flex flex-col gap-3 p-4 rounded-[var(--nl-radius-panel)] bg-[var(--nl-popover)] text-[var(--nl-text)] font-[family-name:var(--nl-font-sans)]"
-      >
-        <h2 id={titleId} className="m-0 text-[15px] font-semibold normal-case tracking-normal">{UNSAVED_TITLE}</h2>
-        <p className="m-0 text-[13px] text-[var(--nl-text-muted)]">{message}</p>
-        {error && <p role="alert" className="m-0 text-xs text-[var(--nl-warning)]">{error}</p>}
-        <div className="flex flex-wrap justify-end gap-2">
-          <NlButton autoFocus onClick={choice.onStay} disabled={saving}>Keep editing</NlButton>
-          <NlButton variant="ghost" onClick={choice.onLeave} disabled={saving}>Leave without saving</NlButton>
-          {choice.onSave && <NlButton variant="primary" onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save and leave'}</NlButton>}
-        </div>
-      </div>
-    </div>
+    <NlDialog
+      title={UNSAVED_TITLE}
+      onCancel={choice.onStay}
+      error={error}
+      actions={<>
+        <NlButton autoFocus onClick={choice.onStay} disabled={saving}>Keep editing</NlButton>
+        <NlButton variant="ghost" onClick={choice.onLeave} disabled={saving}>Leave without saving</NlButton>
+        {choice.onSave && <NlButton variant="primary" onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save and leave'}</NlButton>}
+      </>}
+    >
+      <p className="m-0">{message}</p>
+    </NlDialog>
   )
 }
