@@ -148,13 +148,16 @@ export function NlControllerPanel(props: NlControllerPanelProps) {
   // them (OL-109b, #335), otherwise OL-109a's own placement.
   const grid = layoutControllerButtons(buttons.map((b) => b.target), multiviewGrid)
   const cells = grid.cells.map((i) => (i === null ? null : buttons[i] ?? null))
-  // Same columns in both rows. The rows have a real minimum (OL-122, #364): a
-  // source button never gets less than its own height and a PGM button keeps
-  // its 32 px, so when the panel is low the buttons scroll instead of spilling
-  // out of 0-height rows onto Take and the transition button.
+  // Same columns in both rows. The rows have a real minimum (OL-122, #364), so
+  // when the panel is low the buttons scroll instead of spilling out of
+  // 0-height rows onto Take and the transition button. With the PGM row on, a
+  // PGM button and a source button have the same rows (OL-127, #374): the two
+  // rows share the free height equally and never go under 32 px. With it off,
+  // a source button never gets less than its own 44 px.
   const gridColumns = `repeat(${grid.cols}, minmax(0, 1fr))`
-  const sourceGridStyle: CSSProperties = { gridTemplateColumns: gridColumns, gridTemplateRows: `repeat(${grid.rows}, ${SOURCE_ROW_SIZE})` }
-  const pgmGridStyle: CSSProperties = { gridTemplateColumns: gridColumns, gridTemplateRows: `repeat(${grid.rows}, ${PGM_ROW_SIZE})` }
+  const gridRows = `repeat(${grid.rows}, ${settings.showPgmRow ? PAIRED_ROW_SIZE : SOURCE_ROW_SIZE})`
+  const sourceGridStyle: CSSProperties = { gridTemplateColumns: gridColumns, gridTemplateRows: gridRows }
+  const pgmGridStyle: CSSProperties = { gridTemplateColumns: gridColumns, gridTemplateRows: gridRows }
 
   return (
     <NlPanel
@@ -179,9 +182,9 @@ export function NlControllerPanel(props: NlControllerPanelProps) {
           ) : (
             <>
               {settings.showPgmRow && (
-                <div className="flex flex-col gap-1 shrink-0">
+                <div data-testid="nl-pgm-area" className="flex flex-col gap-1 flex-1">
                   <RowLabel id="nl-pgm-row-label">PGM: a click cuts to air</RowLabel>
-                  <div role="group" aria-labelledby="nl-pgm-row-label" data-testid="nl-pgm-row" data-rows={grid.rows} data-cols={grid.cols} className="grid gap-1.5" style={pgmGridStyle}>
+                  <div role="group" aria-labelledby="nl-pgm-row-label" data-testid="nl-pgm-row" data-rows={grid.rows} data-cols={grid.cols} className="grid gap-1.5 flex-1" style={pgmGridStyle}>
                     {cells.map((b, cell) => (b === null
                       ? <EmptyCell key={`empty-${cell}`} />
                       : <PgmButton key={b.id} model={b} onCut={() => onCutToAir(b.target)} />
@@ -189,7 +192,7 @@ export function NlControllerPanel(props: NlControllerPanelProps) {
                   </div>
                 </div>
               )}
-              <div className="flex flex-col gap-1 flex-1">
+              <div data-testid="nl-source-area" className="flex flex-col gap-1 flex-1">
                 {settings.showPgmRow && <RowLabel id="nl-source-row-label">Sources: a click chooses next, Shift+click cuts to air</RowLabel>}
                 <div
                   role="group"
@@ -209,6 +212,7 @@ export function NlControllerPanel(props: NlControllerPanelProps) {
                         key={b.id}
                         model={b}
                         cutTarget={shiftHeld && !b.onAir}
+                        paired={settings.showPgmRow}
                         onClick={(e) => (e.shiftKey ? onCutToAir(b.target) : onSelect(b.target))}
                       />
                     )
@@ -246,10 +250,10 @@ export function NlControllerPanel(props: NlControllerPanelProps) {
   )
 }
 
-/** A source row: never lower than a source button (`min-h-11`), and shares out any spare height. */
+/** A source row with the PGM row off: never lower than a source button (`min-h-11`), and shares out any spare height. */
 const SOURCE_ROW_SIZE = 'minmax(2.75rem, 1fr)'
-/** A PGM row: the PGM button's own height (`h-8`). */
-const PGM_ROW_SIZE = '32px'
+/** A row with the PGM row on, the same in both: never lower than 32 px (`min-h-8`), and shares out any spare height. */
+const PAIRED_ROW_SIZE = 'minmax(32px, 1fr)'
 
 const hintKey = (key: string | undefined) => (key ? ` · ${key}` : '')
 
@@ -269,7 +273,8 @@ function stateText(onAir: boolean, next: boolean): string | undefined {
   return undefined
 }
 
-function SourceButton({ model, cutTarget, onClick }: { model: SourceButtonModel; cutTarget: boolean; onClick: (e: MouseEvent<HTMLButtonElement>) => void }) {
+/** `paired`: the PGM row is on, so the button may get as low as a PGM button (32 px) instead of 44 px. */
+function SourceButton({ model, cutTarget, paired, onClick }: { model: SourceButtonModel; cutTarget: boolean; paired: boolean; onClick: (e: MouseEvent<HTMLButtonElement>) => void }) {
   const { name, onAir, next, keyLabel, title, marks } = model
   const state = stateText(onAir, next)
   return (
@@ -281,7 +286,8 @@ function SourceButton({ model, cutTarget, onClick }: { model: SourceButtonModel;
       data-state={onAir && next ? 'onAir next' : onAir ? 'onAir' : next ? 'next' : 'idle'}
       data-cut-target={cutTarget || undefined}
       className={cn(
-        'relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-11 px-1.5 py-1 rounded-[var(--nl-radius-control)] border-0',
+        'relative flex flex-col items-center justify-center gap-0.5 min-w-0 px-1.5 rounded-[var(--nl-radius-control)] border-0',
+        paired ? 'min-h-8 py-0' : 'min-h-11 py-1',
         'font-[family-name:var(--nl-font-sans)] normal-case tracking-normal text-[13px] font-semibold transition-colors',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nl-accent)]',
         onAir
@@ -319,7 +325,8 @@ function PgmButton({ model, onCut }: { model: SourceButtonModel; onCut: () => vo
       title={onAir ? `${name} is on air` : `Cut ${name} to air`}
       data-state={onAir ? 'onAir' : 'idle'}
       className={cn(
-        'relative flex items-center justify-center gap-1.5 min-w-0 h-8 px-1.5 rounded-[var(--nl-radius-control)] border-0',
+        // Fills its cell, so it is as high and wide as the source button below it (OL-127, #374).
+        'relative flex items-center justify-center gap-1.5 min-w-0 min-h-8 px-1.5 rounded-[var(--nl-radius-control)] border-0',
         'font-[family-name:var(--nl-font-sans)] normal-case tracking-normal text-xs font-semibold transition-colors',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nl-accent)]',
         onAir
