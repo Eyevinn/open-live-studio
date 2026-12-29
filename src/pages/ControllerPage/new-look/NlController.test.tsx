@@ -590,6 +590,42 @@ describe('Fade to black', () => {
     act(() => { useProductionStore.getState().applyFtbState(false) })
     expect(screen.getByTestId('nl-ftb').textContent).toContain('Fade to black')
   })
+
+  // OL-123b (#367): after a reload the store starts empty; the page picks the
+  // production, then the server's connect-time FTB_STATE says the program is black.
+  function reload(look: 'classic' | 'new') {
+    setup()
+    useProductionStore.setState(initialProduction, true)
+    renderPage(look)
+    expect(useProductionStore.getState().activeProductionId).toBe('p1')
+  }
+
+  it('shows Black on air after a reload while black, and keeps it when the productions refresh', () => {
+    reload('new')
+    expect(screen.getByTestId('nl-ftb').textContent).toContain('Fade to black')
+    act(() => { useProductionStore.getState().applyFtbState(true) })
+    expect(screen.getByTestId('nl-ftb').textContent).toContain('Black on air')
+    // The 5 s productions poll must not run setActiveProduction again and wipe it.
+    act(() => { useProductionsStore.setState({ productions: [production(3)] }) })
+    expect(useProductionStore.getState().ftbActive).toBe(true)
+    expect(screen.getByTestId('nl-ftb').textContent).toContain('Black on air')
+  })
+
+  it('shows Fade to black after a reload while the picture is on air', () => {
+    reload('new')
+    act(() => { useProductionStore.getState().applyFtbState(false) })
+    expect(screen.getByTestId('nl-ftb').textContent).toContain('Fade to black')
+  })
+
+  it('highlights Classic\'s FTB after a reload while black, and still sends FTB without active', () => {
+    reload('classic')
+    const ftb = screen.getByRole('button', { name: 'FTB' })
+    expect(ftb.getAttribute('aria-pressed')).toBe('false')
+    act(() => { useProductionStore.getState().applyFtbState(true) })
+    expect(ftb.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(ftb)
+    expect(lastSent()).toEqual({ type: 'FTB', durationMs: 1000 })
+  })
 })
 
 describe('keys and DSK', () => {
