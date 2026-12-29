@@ -5,6 +5,7 @@ import { useAudioStore } from './audio.store.js'
 import { usePipelineStore } from './pipeline.store.js'
 import { useGuestsStore } from './guests.store.js'
 import type { RecordingStateFrame } from '@/lib/input-recording'
+import type { MultiviewGrid } from '@/lib/controller-grid'
 import type { DeactivationKind } from '@/lib/production-ended'
 
 export type TransitionType =
@@ -171,6 +172,13 @@ interface ProductionState {
    * production's `inputRecordings` stands in until then.
    */
   recordingState: RecordingStateFrame | null
+  /**
+   * The multiviewer's tile grid from the last `MULTIVIEW_GRID` WS frame
+   * (OL-121). `undefined` until a frame arrives for this production (the REST
+   * `multiviewGrid` stands in until then); `null` = no grid, so the new-look
+   * controller places its buttons itself.
+   */
+  multiviewGrid: MultiviewGrid | null | undefined
 }
 
 interface ProductionActions {
@@ -215,6 +223,8 @@ interface ProductionActions {
   setIdleWarning: (warning: { deadlineMs: number } | null) => void
   /** Apply a `RECORDING_STATE` WS frame. */
   applyRecordingState: (frame: RecordingStateFrame) => void
+  /** Apply a `MULTIVIEW_GRID` WS frame's grid (`null` = no grid). */
+  applyMultiviewGrid: (grid: MultiviewGrid | null) => void
 }
 
 export const useProductionStore = create<ProductionState & ProductionActions>()(
@@ -248,6 +258,7 @@ export const useProductionStore = create<ProductionState & ProductionActions>()(
       deactivationError: null,
       idleWarning: null,
       recordingState: null,
+      multiviewGrid: undefined,
 
       // Actions
       cut: () =>
@@ -330,6 +341,7 @@ export const useProductionStore = create<ProductionState & ProductionActions>()(
           state.deactivationReason = null
           state.deactivationError = null
           state.recordingState = null
+          state.multiviewGrid = undefined
         })
         // Clear audio strips synchronously so the new production never renders with
         // a previous production's elements. React 18 batches these two store updates
@@ -422,6 +434,9 @@ export const useProductionStore = create<ProductionState & ProductionActions>()(
 
       applyRecordingState: (frame) =>
         set((state) => { state.recordingState = frame }),
+
+      applyMultiviewGrid: (grid) =>
+        set((state) => { state.multiviewGrid = grid }),
     })),
     { name: 'production', enabled: import.meta.env.DEV },
   ),
