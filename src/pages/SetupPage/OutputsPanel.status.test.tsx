@@ -72,4 +72,19 @@ describe('Outputs tab — status badge', () => {
     // No entry for the SRT output in this production: no tooltip.
     expect(rowOf('Venue SRT').querySelector('[title]')).toBeNull()
   })
+
+  it('shows the focused output and its error from the control room link (?focus=, OL-115)', async () => {
+    render(<OutputsPanel focusId="out-rec" />)
+    await screen.findByText('Archive')
+    const row = document.getElementById('output-row-out-rec')!
+    expect(row.getAttribute('aria-current')).toBe('true')
+    expect(screen.getByRole('alert').textContent).toBe('Problem: filesink: No space left on device')
+    expect(document.getElementById('output-row-out-srt')!.getAttribute('aria-current')).toBeNull()
+  })
+
+  it('shows no problem box without a focus', async () => {
+    render(<OutputsPanel />)
+    await screen.findByText('Archive')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })

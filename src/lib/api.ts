@@ -467,6 +467,12 @@ export interface ApiProduction {
    * (open-live#701). The backend sends it only while `active` and non-empty.
    */
   outputErrors?: OutputError[]
+  /**
+   * When the current run went on air (ISO 8601 UTC), set by the server
+   * (open-live#748, spec ol-115-control-room.md §2.1). Present only while
+   * `active`; absent on an older open-live, which then shows no duration.
+   */
+  startedAt?: string
 }
 
 export interface ProductionConfig {
@@ -503,6 +509,7 @@ type RawProduction = {
   endedReason?: string
   endedError?: string
   outputErrors?: unknown
+  startedAt?: unknown
 }
 
 function normalizeProduction(d: RawProduction): ApiProduction {
@@ -532,6 +539,7 @@ function normalizeProduction(d: RawProduction): ApiProduction {
     endedReason: typeof d.endedReason === 'string' ? d.endedReason : undefined,
     endedError: typeof d.endedError === 'string' ? d.endedError : undefined,
     outputErrors: parseOutputErrors(d) ?? undefined,
+    startedAt: d.status === 'active' && typeof d.startedAt === 'string' && Number.isFinite(Date.parse(d.startedAt)) ? d.startedAt : undefined,
   }
 }
 

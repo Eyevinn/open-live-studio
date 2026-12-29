@@ -56,6 +56,8 @@ export interface Production {
    * the production stops.
    */
   outputErrors?: OutputError[]
+  /** When the current run went on air (open-live#748); only while `active`. */
+  startedAt?: string
 }
 
 interface ProductionsState {
@@ -141,6 +143,7 @@ function fromApi(p: ApiProduction): Production {
     endedReason: p.endedReason,
     endedError: p.endedError,
     outputErrors: p.outputErrors,
+    startedAt: p.startedAt,
   }
 }
 
@@ -153,6 +156,7 @@ function clearRuntime(prod: Production): void {
   prod.whepOutputUrls = undefined
   prod.inputRecordings = undefined
   prod.outputErrors = undefined
+  prod.startedAt = undefined
 }
 
 /** Copies the lifecycle fields of a REST response onto the stored production. */
@@ -231,6 +235,7 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
               // Set on activate, cleared on deactivate (OL-32).
               prod.inputRecordings = updated.inputRecordings
               if (updated.status === 'active') prod.activationWarnings = updated.activationWarnings
+              prod.startedAt = updated.startedAt
               applyEnded(prod, updated)
               if (updated.status === 'inactive' || updated.status === 'ended') {
                 prod.whipEndpoints = undefined
@@ -262,6 +267,7 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
                     prod.whepOutputUrls = polled.whepOutputUrls
                     prod.inputRecordings = polled.inputRecordings
                     if (polled.status === 'active') prod.activationWarnings = polled.activationWarnings
+                    prod.startedAt = polled.startedAt
                     applyEnded(prod, polled)
                   }
                 })
@@ -450,6 +456,7 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
             prod.whipEndpoints = updated.whipEndpoints
             prod.whepOutputUrls = updated.whepOutputUrls
             prod.outputErrors = updated.outputErrors
+            prod.startedAt = updated.startedAt
           }
           applyEnded(prod, updated)
         })

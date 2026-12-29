@@ -50,10 +50,15 @@ const NAV_ITEMS = [
 ]
 
 export function NavBar() {
-  // The new look calls the I/O page "Inputs and outputs" (OL-117a, studio#346).
+  // The new look calls the I/O page "Inputs and outputs" (OL-117a, studio#346)
+  // and Productions "Control room" (OL-115, studio#318).
   const isNewLook = useLook() === 'new'
   const items = isNewLook
-    ? NAV_ITEMS.map((item) => (item.to === '/setup' ? { ...item, label: 'Inputs and outputs', description: 'Sources, outputs and the rest shared by all productions' } : item))
+    ? NAV_ITEMS.map((item) => (
+      item.to === '/setup' ? { ...item, label: 'Inputs and outputs', description: 'Sources, outputs and the rest shared by all productions' }
+      // "Control room", as on the Open Live site (OL-115, studio#318).
+      : item.to === '/productions' ? { ...item, label: 'Control room', description: 'What is running, and every production' }
+      : item))
     : NAV_ITEMS
   return (
     <nav className="flex flex-col items-stretch w-[60px] shrink-0 bg-[--color-surface-2] border-r border-[--color-border]">
