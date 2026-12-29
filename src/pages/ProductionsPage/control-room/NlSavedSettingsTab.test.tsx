@@ -10,6 +10,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { productionConfigsApi, type ProductionConfig } from '@/lib/api'
 import { PRODUCTION_PROPERTIES } from '@/lib/production-schema'
 import { useLookStore } from '@/store/look.store'
+import { MemoryRouter } from 'react-router'
 import { ProductionsPage } from '@/pages/ProductionsPage'
 import { SAVED_SETTINGS_EMPTY } from './NlSavedSettingsTab'
 
@@ -33,7 +34,7 @@ function panel(): HTMLElement {
 }
 
 async function openSavedSettings() {
-  render(<ProductionsPage />)
+  render(<MemoryRouter><ProductionsPage /></MemoryRouter>)
   fireEvent.click(screen.getByRole('tab', { name: 'Saved settings' }))
   await screen.findByText('HD news', { selector: 'td span' })
 }
@@ -63,7 +64,7 @@ describe('Saved settings in the control room (OL-117d)', () => {
 
   it('says when there are none', async () => {
     vi.mocked(productionConfigsApi.list).mockResolvedValue([])
-    render(<ProductionsPage />)
+    render(<MemoryRouter><ProductionsPage /></MemoryRouter>)
     fireEvent.click(screen.getByRole('tab', { name: 'Saved settings' }))
     expect(await screen.findByText(SAVED_SETTINGS_EMPTY)).toBeTruthy()
   })
@@ -134,7 +135,7 @@ describe('Saved settings in the control room (OL-117d)', () => {
 
   it('Classic keeps its Configs tab', () => {
     useLookStore.setState({ look: 'classic' })
-    render(<ProductionsPage />)
+    render(<MemoryRouter><ProductionsPage /></MemoryRouter>)
     expect(screen.queryByRole('button', { name: 'Saved settings' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Configs' }))
     expect(screen.getByText('Classic configs content')).toBeTruthy()

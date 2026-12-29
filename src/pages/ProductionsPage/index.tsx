@@ -11,6 +11,7 @@ import { cn } from '@/lib/cn'
 import { useProductionStore } from '@/store/production.store'
 import { useLook } from '@/store/look.store'
 import { useIsPhone } from '@/hooks/usePhoneLayout'
+import { useOnControlRoomList } from '@/lib/controlRoomList'
 import { CONTROL_ROOM_TITLE } from './control-room/NlControlRoom'
 import { NlSavedSettingsTab, SAVED_SETTINGS_LABEL } from './control-room/NlSavedSettingsTab'
 
@@ -49,6 +50,10 @@ export function ProductionsPage() {
     if (request) request(() => setActiveTab(tab))
     else setActiveTab(tab)
   }
+
+  // Control room in the new-look menu always opens the Productions list
+  // (OL-124a, #368). Unsaved changes were asked about before the navigation.
+  useOnControlRoomList(() => setActiveTab('productions'))
 
   // Attribute the deactivation to what actually happened (#130): an idle
   // auto-timeout must not be reported as another user deactivating it.

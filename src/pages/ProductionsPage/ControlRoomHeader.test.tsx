@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { productionConfigsApi } from '@/lib/api'
 import { useLookStore } from '@/store/look.store'
+import { MemoryRouter } from 'react-router'
 import { useProductionStore } from '@/store/production.store'
 import { InPageLeaveContext, type InPageLeaveRequest } from '@/pages/SetupPage/new-look/UnsavedChanges'
 import { ProductionsPage } from '.'
@@ -45,7 +46,7 @@ const tab = (name: string) => screen.getByRole('tab', { name })
 
 describe('Control room header and tabs in the new look (OL-124b)', () => {
   it('has a sentence-case title, a subtitle, the look toggle and two tabs', () => {
-    render(<ProductionsPage />)
+    render(<MemoryRouter><ProductionsPage /></MemoryRouter>)
     const header = screen.getByRole('banner')
     expect(within(header).getByRole('heading', { level: 1 }).textContent).toBe('Control room')
     expect(within(header).getByText('What is running comes first')).toBeTruthy()
@@ -57,7 +58,7 @@ describe('Control room header and tabs in the new look (OL-124b)', () => {
   })
 
   it('has no uppercase, mono font, white lines or orange', () => {
-    const { container } = render(<ProductionsPage />)
+    const { container } = render(<MemoryRouter><ProductionsPage /></MemoryRouter>)
     const chrome = [screen.getByRole('banner'), screen.getByRole('tablist'), ...screen.getAllByRole('tab')]
     for (const el of chrome) {
       const classes = [el, ...el.querySelectorAll('*')].map((e) => e.getAttribute('class') ?? '').join(' ')
@@ -67,7 +68,7 @@ describe('Control room header and tabs in the new look (OL-124b)', () => {
   })
 
   it('works with the arrow, Home and End keys', () => {
-    render(<ProductionsPage />)
+    render(<MemoryRouter><ProductionsPage /></MemoryRouter>)
     fireEvent.keyDown(tab('Productions'), { key: 'ArrowRight' })
     expect(tab('Saved settings').getAttribute('aria-selected')).toBe('true')
     expect(document.activeElement).toBe(tab('Saved settings'))
@@ -84,7 +85,7 @@ describe('Control room header and tabs in the new look (OL-124b)', () => {
   it('asks first when the page below has unsaved changes', () => {
     let proceed: (() => void) | null = null
     leaveRequest = (p) => { proceed = p }
-    render(<ProductionsPage />)
+    render(<MemoryRouter><ProductionsPage /></MemoryRouter>)
     fireEvent.click(tab('Saved settings'))
     expect(proceed).not.toBeNull()
     expect(tab('Productions').getAttribute('aria-selected')).toBe('true')
@@ -99,7 +100,7 @@ describe('Control room header and tabs in the new look (OL-124b)', () => {
 describe('Classic control room header (OL-124b)', () => {
   it('keeps its PageHeader and plain tab buttons', () => {
     useLookStore.setState({ look: 'classic' })
-    const { container } = render(<ProductionsPage />)
+    const { container } = render(<MemoryRouter><ProductionsPage /></MemoryRouter>)
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Productions')
     expect(screen.getByText('Manage productions and configurations')).toBeTruthy()
     expect(screen.queryByRole('tablist')).toBeNull()
@@ -112,7 +113,7 @@ describe('Classic control room header (OL-124b)', () => {
 describe('Production deactivated notice by look (OL-124c)', () => {
   it('is a new-look dialog in the new look: OK has focus, Escape closes it', () => {
     useProductionStore.setState({ deactivatedExternally: true, deactivationReason: 'idle' })
-    render(<ProductionsPage />)
+    render(<MemoryRouter><ProductionsPage /></MemoryRouter>)
     const dialog = screen.getByRole('alertdialog', { name: 'Production went idle' })
     expect(dialog.className).toContain('bg-[var(--nl-popover)]')
     expect(dialog.textContent).toContain('automatically deactivated after being idle')
@@ -125,7 +126,7 @@ describe('Production deactivated notice by look (OL-124c)', () => {
   it('keeps the Classic dialog in Classic', () => {
     useLookStore.setState({ look: 'classic' })
     useProductionStore.setState({ deactivatedExternally: true, deactivationReason: null })
-    render(<ProductionsPage />)
+    render(<MemoryRouter><ProductionsPage /></MemoryRouter>)
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(screen.getByText('Production deactivated')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'OK' }))

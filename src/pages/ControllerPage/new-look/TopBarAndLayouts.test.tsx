@@ -114,6 +114,22 @@ describe('new-look top bar', () => {
     expect(within(bar).getByTestId('nl-live-mark').textContent).toBe('Not live')
   })
 
+  it('keeps one row by letting the production name give way, not by wrapping the buttons (#368 AC3)', () => {
+    // Measured in Chromium at 1440 px with the 76 px menu: one 39 px row. This pins the structure
+    // that guarantees it: the name has flex-basis 0 with a 6rem minimum (it counts as 6rem when the
+    // bar decides whether to wrap, and grows to at most 16rem), truncates, and nothing else shrinks.
+    useProductionsStore.setState({ productions: [production({ name: 'Allsvenskan 2026: Malmö FF – AIK, Eleda Stadion' })] })
+    renderPage('new')
+    const bar = screen.getByTestId('nl-top-bar')
+    const name = within(bar).getByRole('heading', { name: 'Allsvenskan 2026: Malmö FF – AIK, Eleda Stadion' })
+    expect(name.getAttribute('title')).toBe('Allsvenskan 2026: Malmö FF – AIK, Eleda Stadion')
+    for (const cls of ['flex-1', 'min-w-[6rem]', 'max-w-[16rem]', 'truncate']) expect(name.classList).toContain(cls)
+    expect(bar.firstElementChild).toBe(name)
+    expect(screen.getByRole('group', { name: 'Panels' }).classList).toContain('shrink-0')
+    expect(bar.lastElementChild?.classList).toContain('shrink-0')
+    expect(bar.lastElementChild?.classList).toContain('ml-auto')
+  })
+
   it('a panel button shows and hides its panel, and says so in aria-pressed', () => {
     const { container } = renderPage('new')
     const pgm = panelButtons().getByRole('button', { name: 'PGM' })
