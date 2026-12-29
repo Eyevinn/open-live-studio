@@ -111,6 +111,13 @@ interface ProductionState {
   /** All mixer-input pads contributing to the preview output, from the TALLY `preview` array. */
   previewInputs: string[]
   isFtb: boolean
+  /**
+   * Fade to black as the server last reported it (`FTB_STATE`), or as this
+   * client last asked for it. Null until either happens. Read by the new-look
+   * controller (OL-109a, #334) so "Black on air" follows Companion and other
+   * clients too; Classic keeps its local `isFtb` toggle.
+   */
+  ftbActive: boolean | null
   transitionType: TransitionType
   transitionDurationMs: number
   tBarPosition: number // 0.0–1.0
@@ -170,6 +177,8 @@ interface ProductionActions {
   cut: () => void
   auto: () => void
   ftb: () => void
+  /** Server-authoritative fade-to-black setter — called by WS handler on FTB_STATE, and optimistically by the new-look controller. */
+  applyFtbState: (active: boolean) => void
   setPvw: (mixerInput: string) => void
   setPgm: (mixerInput: string) => void
   /** Server-authoritative contribution tally setter — called by WS handler on TALLY (open-live#492). */
@@ -217,6 +226,7 @@ export const useProductionStore = create<ProductionState & ProductionActions>()(
       programInputs: [],
       previewInputs: [],
       isFtb: false,
+      ftbActive: null,
       transitionType: 'fade',
       transitionDurationMs: 1000,
       tBarPosition: 1,
@@ -261,6 +271,11 @@ export const useProductionStore = create<ProductionState & ProductionActions>()(
           state.isFtb = !state.isFtb
         }),
 
+      applyFtbState: (active) =>
+        set((state) => {
+          state.ftbActive = active
+        }),
+
       setPvw: (mixerInput) =>
         set((state) => {
           state.pvwInput = mixerInput
@@ -300,6 +315,7 @@ export const useProductionStore = create<ProductionState & ProductionActions>()(
           state.programInputs = []
           state.previewInputs = []
           state.isFtb = false
+          state.ftbActive = null
           state.tBarPosition = 1
           state.dskState = {}
           state.sourceOffsets = {}
