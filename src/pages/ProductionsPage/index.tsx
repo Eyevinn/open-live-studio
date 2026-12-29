@@ -8,7 +8,9 @@ import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 import { useProductionStore } from '@/store/production.store'
 import { useLook } from '@/store/look.store'
+import { useIsPhone } from '@/hooks/usePhoneLayout'
 import { CONTROL_ROOM_TITLE } from './control-room/NlControlRoom'
+import { NlSavedSettingsTab, SAVED_SETTINGS_LABEL } from './control-room/NlSavedSettingsTab'
 
 type Tab = 'productions' | 'configs'
 
@@ -17,6 +19,11 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'configs', label: 'Configs' },
 ]
 
+/** The new look calls Classic's Configs "Saved settings" (OL-117d, #349). */
+function tabLabel(tab: Tab, isNewLook: boolean): string {
+  return tab === 'configs' && isNewLook ? SAVED_SETTINGS_LABEL : TABS.find((t) => t.id === tab)!.label
+}
+
 export function ProductionsPage() {
   const [activeTab, setActiveTab] = useState<Tab>('productions')
   const deactivatedExternally = useProductionStore((s) => s.deactivatedExternally)
@@ -24,6 +31,7 @@ export function ProductionsPage() {
   const setDeactivatedExternally = useProductionStore((s) => s.setDeactivatedExternally)
   // The new look calls this page the control room (OL-115, #318 item 10).
   const isNewLook = useLook() === 'new'
+  const isPhone = useIsPhone()
 
   // The tabs are local state, not router navigation: a page below with unsaved
   // changes (new-look Production options, #327) registers here so switching
@@ -67,7 +75,7 @@ export function ProductionsPage() {
                 : 'border-transparent text-[--color-text-muted] hover:text-orange-500',
             )}
           >
-            {tab.label}
+            {tabLabel(tab.id, isNewLook)}
           </button>
         ))}
       </div>
@@ -75,7 +83,7 @@ export function ProductionsPage() {
       <div className="flex-1 overflow-auto p-5">
         <InPageLeaveContext.Provider value={registerLeave}>
           {activeTab === 'productions' && <ProductionsPanel />}
-          {activeTab === 'configs' && <ConfigsPanel />}
+          {activeTab === 'configs' && (isNewLook ? <NlSavedSettingsTab isPhone={isPhone} /> : <ConfigsPanel />)}
         </InPageLeaveContext.Provider>
       </div>
 
