@@ -127,7 +127,12 @@ describe('initLook', () => {
 })
 
 describe('the look button', () => {
-  it('stays hidden until OL-118 (#321)', () => {
-    expect(LOOK_TOGGLE_VISIBLE).toBe(false)
+  it('is shown since OL-118b (#372), with Classic still the default', () => {
+    expect(LOOK_TOGGLE_VISIBLE).toBe(true)
+    expect(DEFAULT_LOOK).toBe('classic')
+    const storage = memoryStorage()
+    const root = fakeRoot()
+    expect(initLook({ search: '', storage, root })).toBe('classic')
+    expect(root.attrs.has(LOOK_ATTRIBUTE)).toBe(false)
   })
 })

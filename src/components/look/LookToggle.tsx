@@ -13,8 +13,8 @@ import { useLookStore } from '@/store/look.store'
  * what was missing (OL-118a, #371). An answer opens a pre-filled GitHub issue
  * for the user to send; Studio sends nothing by itself.
  *
- * Hidden until the new look is complete (OL-118, #321); until then use
- * `?look=new` / `?look=classic`.
+ * Shown since OL-118b (#372): in every page header, the production screen's
+ * top bar and every pop-out window's bar. `visible={false}` hides it.
  */
 interface LookToggleProps {
   visible?: boolean

@@ -71,7 +71,7 @@ export function NlTopBar({ productionName, panelButtons, panels, onTogglePanel, 
       <div className="ml-auto flex items-center gap-2 shrink-0">
         <TimerBar />
         <LiveMark isOnAir={isOnAir} />
-        {/* Renders nothing until OL-118 (#321) shows the button. */}
+        {/* Try the new look / Back to Classic (OL-118b, #372). */}
         <LookToggle />
       </div>
     </header>
@@ -99,7 +99,8 @@ interface NlPopOutBarProps {
 
 /**
  * The bar of a new-look pop-out window (OL-114, #317): the production, the
- * panel, whether keyboard shortcuts work here, and the Live mark.
+ * panel, whether keyboard shortcuts work here, the Live mark, and Back to
+ * Classic (OL-118b, #372), so every window can switch.
  */
 export function NlPopOutBar({ productionName, panelLabel, shortcutsActive, isOnAir }: NlPopOutBarProps) {
   return (
@@ -116,6 +117,7 @@ export function NlPopOutBar({ productionName, panelLabel, shortcutsActive, isOnA
           {shortcutsActive ? 'Keyboard shortcuts work here' : 'Keyboard shortcuts are not active in this window'}
         </span>
         <LiveMark isOnAir={isOnAir} />
+        <LookToggle />
       </div>
     </header>
   )

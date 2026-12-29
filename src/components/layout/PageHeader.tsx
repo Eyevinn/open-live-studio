@@ -28,7 +28,7 @@ export function PageHeader({ title, subtitle, center, actions, className }: Page
       </div>
       {center && <div className="flex items-center gap-6">{center}</div>}
       {actions && <div className="flex items-center gap-3 shrink-0">{actions}</div>}
-      {/* Renders nothing until OL-118 (#321) shows the button. */}
+      {/* Try the new look / Back to Classic (OL-118b, #372). */}
       <LookToggle />
     </div>
   )

@@ -9,7 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { useLookStore } from '@/store/look.store'
 import { useProductionStore } from '@/store/production.store'
 import { useProductionsStore, type Production } from '@/store/productions.store'
@@ -96,6 +96,11 @@ function renderMain() {
   return render(<MemoryRouter initialEntries={['/?production=p1']}><ControllerPage /></MemoryRouter>)
 }
 
+function StudioStandIn() {
+  const { search } = useLocation()
+  return <p>studio page {search}</p>
+}
+
 function renderPane(pane: string, look: 'classic' | 'new' = 'new') {
   useLookStore.setState({ look })
   const query = look === 'new' ? '?production=p1&look=new' : '?production=p1'
@@ -103,6 +108,7 @@ function renderPane(pane: string, look: 'classic' | 'new' = 'new') {
     <MemoryRouter initialEntries={[`/pane/${pane}${query}`]}>
       <Routes>
         <Route path="/pane/:pane" element={<PanePage />} />
+        <Route path="/studio" element={<StudioStandIn />} />
         <Route path="/" element={<p>home</p>} />
       </Routes>
     </MemoryRouter>,
@@ -154,13 +160,57 @@ describe('each panel in its own window', () => {
     expect(close).toHaveBeenCalled()
   })
 
-  it("Classic's pop-outs are unchanged: no new-look bar, and Looks, Clips and Guests do not pop out", () => {
+  it("Classic's pop-outs have no new-look bar, and Looks, Clips and Guests do not pop out", () => {
     renderPane('audio', 'classic')
     expect(screen.queryByTestId('nl-pop-out')).toBeNull()
     expect(screen.getByText('Audio')).toBeTruthy()
     cleanup()
+    // No Classic window for Looks: the production's Studio page instead (OL-118b, #372).
     renderPane('fx', 'classic')
-    expect(screen.getByText('home')).toBeTruthy()
+    expect(screen.getByText('studio page ?production=p1')).toBeTruthy()
+  })
+})
+
+describe('switching the look in a pop-out window (OL-118b, #372)', () => {
+  it.each(POP_OUT_PANELS)('the %s pop-out bar has Back to Classic', (panel) => {
+    renderPane(panel)
+    expect(within(screen.getByTestId('nl-pop-out-bar')).getByRole('button', { name: 'Back to Classic' })).toBeTruthy()
+  })
+
+  it.each(['multiviewer', 'pgm', 'controller', 'pip', 'audio'] as const)(
+    'Back to Classic in the %s pop-out keeps the same panel and production, and sends nothing',
+    (panel) => {
+      const fetchSpy = vi.mocked(globalThis.fetch)
+      fetchSpy.mockClear()
+      renderPane(panel)
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Classic' }))
+      expect(useLookStore.getState().look).toBe('classic')
+      expect(screen.queryByTestId('nl-pop-out')).toBeNull()
+      expect(screen.queryByText('home')).toBeNull()
+      expect(screen.queryByText(/studio page/)).toBeNull()
+      // The Classic window of the same panel, with the optional question and the way back.
+      expect(screen.getByRole('dialog', { name: 'What was missing in the new look?' })).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Try the new look' })).toBeTruthy()
+      expect(useProductionStore.getState().activeProductionId).toBe('p1')
+      expect(send).not.toHaveBeenCalled()
+      expect(fetchSpy.mock.calls.filter(([, init]) => (init?.method ?? 'GET') !== 'GET')).toEqual([])
+    },
+  )
+
+  it.each(['fx', 'clip', 'guests'] as const)('Back to Classic in the %s pop-out opens the same production in Classic', (panel) => {
+    renderPane(panel)
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Classic' }))
+    expect(screen.getByText('studio page ?production=p1')).toBeTruthy()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('Try the new look in a Classic pop-out opens the same panel in the new look', () => {
+    renderPane('audio', 'classic')
+    fireEvent.click(screen.getByRole('button', { name: 'Try the new look' }))
+    expect(useLookStore.getState().look).toBe('new')
+    expect(screen.getByTestId('nl-pop-out').dataset.panel).toBe('audio')
+    expect(screen.getByTestId('nl-pop-out-bar').textContent).toContain('Evening news')
+    expect(send).not.toHaveBeenCalled()
   })
 })
 

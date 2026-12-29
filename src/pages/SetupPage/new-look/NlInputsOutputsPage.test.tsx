@@ -161,6 +161,36 @@ describe('Inputs and outputs page (OL-117a)', () => {
   })
 })
 
+describe('switching the look on Inputs and outputs (OL-118b, #372)', () => {
+  afterEach(() => localStorage.clear())
+
+  it('has Back to Classic in the header, also on a phone', () => {
+    setup()
+    expect(screen.getByRole('button', { name: 'Back to Classic' })).toBeTruthy()
+    cleanup()
+    phone = true
+    setup()
+    expect(screen.getByRole('button', { name: 'Back to Classic' })).toBeTruthy()
+  })
+
+  it('Back to Classic keeps the same page and tab, and Try the new look comes back to it', () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    setup()
+    fireEvent.click(screen.getByRole('tab', { name: 'Graphics' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Classic' }))
+    expect(useLookStore.getState().look).toBe('classic')
+    expect(screen.getByText('I/O')).toBeTruthy()
+    expect(screen.getByText('Classic graphics content')).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'What was missing in the new look?' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try the new look' }))
+    expect(useLookStore.getState().look).toBe('new')
+    expect(screen.getByRole('tab', { name: 'Graphics' }).getAttribute('aria-selected')).toBe('true')
+    expect(within(screen.getByRole('tabpanel')).getByText('New-look graphics tab')).toBeTruthy()
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+})
+
 describe('Sources table', () => {
   it('has the Name, Type, Address and Used in columns', () => {
     setup()
