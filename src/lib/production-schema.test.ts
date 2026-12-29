@@ -47,3 +47,17 @@ describe('production-schema num_aux_buses options', () => {
     }
   })
 })
+
+// Multiviewer tiles (OL-116e, #331): open-live accepts only these two values
+// (400 otherwise) and treats an absent value as standard (OL-121 spec §2.2).
+describe('production-schema multiview_layout', () => {
+  it('offers Standard and Large, Standard by default', () => {
+    const p = prop('multiview_layout')
+    expect(p.type).toBe('select')
+    expect(p.options).toEqual([
+      { value: 'standard', label: 'Standard' },
+      { value: 'large', label: 'Large' },
+    ])
+    expect(p.default).toBe('standard')
+  })
+})
