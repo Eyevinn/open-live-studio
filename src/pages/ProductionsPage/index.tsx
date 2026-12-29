@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { LookToggle } from '@/components/look/LookToggle'
-import { NlPageHeader, NlTabs, nlTabPanelProps } from '@/components/new-look'
+import { NlButton, NlDialog, NlPageHeader, NlTabs, nlTabPanelProps } from '@/components/new-look'
 import { ProductionsPanel } from '@/pages/SetupPage/ProductionsPanel'
 import { ConfigsPanel } from '@/pages/SetupPage/ConfigsPanel'
 import { InPageLeaveContext, type InPageLeaveRequest } from '@/pages/SetupPage/new-look/UnsavedChanges'
@@ -57,6 +57,7 @@ export function ProductionsPage() {
   const deactivatedMessage = isIdle
     ? 'This production was automatically deactivated after being idle. Reactivate it to continue.'
     : 'This production was deactivated by another user.'
+  const closeDeactivated = () => setDeactivatedExternally(false)
 
   return (
     // In the new look the page is one surface, as on Inputs and outputs (OL-124b, #369).
@@ -102,18 +103,27 @@ export function ProductionsPage() {
         </InPageLeaveContext.Provider>
       </div>
 
-      {deactivatedExternally && (
-        <Modal open title={deactivatedTitle} onClose={() => setDeactivatedExternally(false)} className="max-w-sm">
+      {deactivatedExternally && (isNewLook ? (
+        // New look (OL-124c, #370): the same notice in NlDialog; OK has focus.
+        <NlDialog
+          title={deactivatedTitle}
+          onCancel={closeDeactivated}
+          actions={<NlButton autoFocus variant="primary" onClick={closeDeactivated}>OK</NlButton>}
+        >
+          <p className="m-0 text-[var(--nl-text)]">{deactivatedMessage}</p>
+        </NlDialog>
+      ) : (
+        <Modal open title={deactivatedTitle} onClose={closeDeactivated} className="max-w-sm">
           <div className="flex flex-col gap-4">
             <p className="text-sm text-[--color-text-primary]">
               {deactivatedMessage}
             </p>
             <div className="flex justify-end">
-              <Button onClick={() => setDeactivatedExternally(false)}>OK</Button>
+              <Button onClick={closeDeactivated}>OK</Button>
             </div>
           </div>
         </Modal>
-      )}
+      ))}
     </div>
   )
 }

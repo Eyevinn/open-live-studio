@@ -241,7 +241,7 @@ describe('Control room', () => {
     const menu = screen.getByRole('menu')
     expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Recordings', 'Save to file', 'Delete'])
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Delete' }))
-    expect(screen.getByText('Delete Production')).toBeTruthy()
+    expect(screen.getByRole('alertdialog', { name: 'Delete production' })).toBeTruthy()
   })
 
   it('changes nothing below 768 px', async () => {
@@ -262,5 +262,116 @@ describe('Control room', () => {
     await waitFor(() => expect(screen.getByText('Evening News')).toBeTruthy())
     expect(screen.queryByRole('article')).toBeNull()
     expect(whep.instances).toHaveLength(0)
+  })
+})
+
+// OL-124c (open-live-studio#370): the control room's questions in the new style.
+describe('Control room dialogs in the new look (OL-124c)', () => {
+  /** No orange, no frame lines, no uppercase anywhere in the dialog. */
+  function expectNewStyle(dialog: HTMLElement) {
+    for (const el of [dialog, ...Array.from(dialog.querySelectorAll('*'))]) {
+      for (const token of (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean)) {
+        expect(token).not.toMatch(/orange|^uppercase$/)
+        if (token !== 'border-0') expect(token).not.toMatch(/^border(-|$)/)
+      }
+    }
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    expect(dialog.className).toContain('bg-[var(--nl-popover)]')
+  }
+
+  it('Deactivate asks with the name and the count, Cancel has focus and Escape cancels', async () => {
+    const deactivateSpy = vi.spyOn(productionsApi, 'deactivate')
+    renderRoom([evening])
+    await waitFor(() => expect(card('Evening News')).toBeTruthy())
+    fireEvent.click(within(card('Evening News')).getByRole('button', { name: 'Deactivate' }))
+
+    const dialog = screen.getByRole('alertdialog', { name: 'Deactivate production' })
+    expect(dialog.textContent).toContain('Deactivate Evening News? This will stop the live production.')
+    const count = within(dialog).getByText('2')
+    expect(count.parentElement!.textContent).toBe('Active users: 2')
+    expect(count.className).toContain('text-[var(--nl-warning)]')
+    expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Deactivate'])
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expectNewStyle(dialog)
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(deactivateSpy).not.toHaveBeenCalled()
+  })
+
+  it('Deactivate shows no warning colour when nobody is connected, and Cancel cancels', async () => {
+    const deactivateSpy = vi.spyOn(productionsApi, 'deactivate')
+    renderRoom([sport])
+    await waitFor(() => expect(card('Sport')).toBeTruthy())
+    fireEvent.click(within(card('Sport')).getByRole('button', { name: 'Deactivate' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Deactivate production' })
+    expect(within(dialog).getByText('0').className).not.toContain('--nl-warning')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(deactivateSpy).not.toHaveBeenCalled()
+  })
+
+  it('Deactivate in the dialog deactivates the production', async () => {
+    const deactivateSpy = vi.spyOn(productionsApi, 'deactivate').mockResolvedValue({ ...evening, status: 'inactive' })
+    renderRoom([evening])
+    await waitFor(() => expect(card('Evening News')).toBeTruthy())
+    fireEvent.click(within(card('Evening News')).getByRole('button', { name: 'Deactivate' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Deactivate' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    await waitFor(() => expect(deactivateSpy).toHaveBeenCalledWith('p-evening'))
+  })
+
+  it('Delete asks in the new style, with Cancel focused', async () => {
+    renderRoom([morning])
+    await waitFor(() => expect(screen.getByText('Morning Show')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'More for Morning Show' }))
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Delete' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete production' })
+    expect(dialog.textContent).toContain('Delete Morning Show? This cannot be undone.')
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expectNewStyle(dialog)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('Start with things to check is a new-look dialog with Cancel focused', async () => {
+    const oneSource = production({ id: 'p-one', name: 'One camera', sources: [{ sourceId: 'cam-1', mixerInput: 'video_in_0' }] })
+    const activateSpy = vi.spyOn(productionsApi, 'activate')
+    renderRoom([oneSource])
+    await waitFor(() => expect(screen.getAllByTestId('ready-hint').map((h) => h.textContent)).toEqual(['1 thing to check']))
+    fireEvent.click(within(screen.getByText('One camera').closest('li')!).getByRole('button', { name: 'Activate' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Start One camera?' })
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expectNewStyle(dialog)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(activateSpy).not.toHaveBeenCalled()
+  })
+
+  it('Classic keeps its Deactivate dialog, orange count and logic', async () => {
+    useLookStore.setState({ look: 'classic' })
+    const deactivateSpy = vi.spyOn(productionsApi, 'deactivate').mockResolvedValue({ ...evening, status: 'inactive' })
+    renderRoom([evening])
+    await waitFor(() => expect(screen.getByText('Evening News')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByText('Deactivate Production')).toBeTruthy()
+    expect(screen.getByText('Active users:').querySelector('span')!.className).toContain('text-orange-400')
+    const buttons = screen.getAllByRole('button', { name: 'Deactivate' })
+    fireEvent.click(buttons[buttons.length - 1]!)
+    await waitFor(() => expect(deactivateSpy).toHaveBeenCalledWith('p-evening'))
+    expect(screen.queryByText('Deactivate Production')).toBeNull()
+  })
+
+  it('Classic Deactivate is cancelled by Escape', async () => {
+    useLookStore.setState({ look: 'classic' })
+    const deactivateSpy = vi.spyOn(productionsApi, 'deactivate')
+    renderRoom([evening])
+    await waitFor(() => expect(screen.getByText('Evening News')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate' }))
+    expect(screen.getByText('Deactivate Production')).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByText('Deactivate Production')).toBeNull()
+    expect(deactivateSpy).not.toHaveBeenCalled()
   })
 })

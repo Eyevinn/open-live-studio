@@ -12,6 +12,9 @@ dialogs they open, and `src/pages/PanePage`), not from memory.
 - **present**: the new look has it, with its own new-look version.
 - **present (Classic reused)**: the new look shows the same Classic component or dialog, so it
   works the same way.
+  Since OL-124c ([#370](https://github.com/Eyevinn/open-live-studio/issues/370)) a reused
+  dialog built on `ui/Modal` gets the new-look frame (popover surface, no frame lines, sans
+  title) in the new look; its contents stay Classic.
 - **present, restyle tracked in #365**: works in the new look, but still has the Classic style.
 - **missing → own issue**: the new look does not have it. Filed as its own issue for the PM to accept.
 - **intentionally dropped**: left out on purpose; the reason is quoted.
@@ -48,18 +51,18 @@ commands are shared by both looks; only what is shown differs.
 |---|---|---|---|
 | Productions tab: list, count, refreshing | `SetupPage/ProductionsPanel.tsx` | `ProductionsPage/control-room/NlControlRoom.tsx` ("Running now" / "Not running") | present |
 | Activate | `ProductionsPanel` row | `NlControlRoom` "Activate", with a ready check first | present |
-| Deactivate, and the stop dialog (people connected) | `ProductionsPanel` row and dialog | Same dialog from "Deactivate" on the running card | present, restyle tracked in #365 |
+| Deactivate, and the stop dialog (people connected) | `ProductionsPanel` row and dialog | "Deactivate" on the running card → same question in `NlDialog` (OL-124c) | present |
 | Activate/deactivate error | `ProductionsPanel` row | `NlControlRoom` card and row | present |
 | Open the production screen (Studio link, click on an active row) | `ProductionsPanel` | "Open production" | present |
 | Options (button, click on an inactive row) | `ProductionsPanel` | "Options" → Production options page | present |
 | Recordings shortcut | `ProductionsPanel` row | More menu → Recordings | present |
 | Save to file | `SaveProductionDialog` | More menu → same dialog | present (Classic reused) |
-| Delete, and its dialog | `ProductionsPanel` | More menu → same dialog | present (Classic reused) |
+| Delete, and its dialog | `ProductionsPanel` | More menu → same question in `NlDialog` (OL-124c) | present |
 | Restore from file | `RestoreConfigDialog` | "Restore from file" → same dialog | present (Classic reused) |
 | Copy links (WHIP in, WHEP program, SRT out, WHEP outputs) | `ProductionEndpointPills` | Same, on the running card | present (Classic reused) |
 | On Air, people connected, idle countdown, "Idle timeout" | `ProductionsPanel` badges | `NlControlRoom` card and row | present |
 | Deleted sources/outputs/graphics warnings, activation warnings, recording-without-output warning, secrets to set before going live | `ProductionsPanel` badges and tooltips | `NlControlRoom` text on card and row | present |
-| "Production deactivated" / "went idle" dialog | `ProductionsPage/index.tsx` | Same dialog | present (Classic reused), restyle tracked in #365 |
+| "Production deactivated" / "went idle" dialog | `ProductionsPage/index.tsx` | Same notice in `NlDialog` (OL-124c) | present |
 | Configs tab: list, new, edit, delete | `SetupPage/ConfigsPanel.tsx` | "Saved settings" tab, `control-room/NlSavedSettingsTab.tsx` | present |
 
 ### New production dialog → New production page
