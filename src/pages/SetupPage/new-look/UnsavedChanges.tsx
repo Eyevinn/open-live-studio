@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { useBlocker } from 'react-router'
 import { NlButton, NlDialog } from '@/components/new-look'
+import { isToControlRoomList } from '@/lib/controlRoomList'
 
 /**
  * Unsaved changes on the new-look Production options page (OL-116a, #327):
@@ -33,8 +34,11 @@ export const InPageLeaveContext = createContext<RegisterInPageLeave | null>(null
  * and `requestLeave`, which the page's own Back button calls.
  */
 export function useUnsavedChangesGuard(dirty: boolean, leave: () => void, save?: () => Promise<void>) {
-  // Another page in Studio (the router; needs a data router, as in app.tsx).
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname)
+  // Another page in Studio (the router; needs a data router, as in app.tsx),
+  // or Control room in the menu, which goes back to the list on the same
+  // route (OL-124a, #368).
+  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+    dirty && (currentLocation.pathname !== nextLocation.pathname || isToControlRoomList(nextLocation.state)))
   // Closing or reloading the tab: the browser asks with its own words.
   useEffect(() => {
     if (!dirty) return

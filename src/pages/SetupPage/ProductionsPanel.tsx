@@ -43,6 +43,7 @@ import { NlButton, NlDialog } from '@/components/new-look'
 import { NlNewProductionPage, NlProductionOptionsPage } from './new-look/NlProductionOptionsPage'
 import type { OptionsSectionId } from './new-look/productionOptionsSections'
 import { NlControlRoom } from '@/pages/ProductionsPage/control-room/NlControlRoom'
+import { useOnControlRoomList } from '@/lib/controlRoomList'
 import { assignmentsByPad, compactSources, compactTargets, shiftAssignments, sourceMoveErrorMessage, syncRemoveShift, type SourceMoveOps } from '@/lib/source-moves'
 
 // ---------------------------------------------------------------------------
@@ -1575,6 +1576,14 @@ export function ProductionsPanel() {
   const [restoreOpen, setRestoreOpen] = useState(false)
   const [deactivateTarget, setDeactivateTarget] = useState<Production | null>(null)
   const [statusError, setStatusError] = useState<{ prodId: string; message: string } | null>(null)
+
+  // Control room in the new-look menu always goes back to the list, also from
+  // Production options or New production (OL-124a, #368). Unsaved changes
+  // there have already been asked about by useUnsavedChangesGuard.
+  useOnControlRoomList(() => {
+    setOptionsId(null)
+    setAddOpen(false)
+  })
 
   async function handleDelete(id: string) {
     await removeProduction(id)
