@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { statusApi, type ApiStatus } from '@/lib/api'
 
 type Level = 'green' | 'orange' | 'red' | 'unknown'
@@ -128,6 +128,7 @@ function NlStatusRow({ label, ok }: { label: string; ok: boolean | null }) {
 export function NlConnectionStatus() {
   const { state, level, refresh } = useConnectionState()
   const [open, setOpen] = useState(false)
+  const detailsId = useId()
 
   function show() {
     setOpen(true)
@@ -137,9 +138,12 @@ export function NlConnectionStatus() {
   return (
     <div
       className="relative flex flex-col items-center gap-1 text-center text-[11px] leading-[1.2] text-[var(--nl-text-muted)] rounded-md py-1 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--nl-accent)]"
+      // A named status (not a bare div, whose name screen readers may ignore); the details it shows are its description.
+      role="status"
       tabIndex={0}
       data-level={level}
       aria-label={`Connection: ${NL_CONNECTION_LABEL[level]}`}
+      aria-describedby={open ? detailsId : undefined}
       onMouseEnter={show}
       onMouseLeave={() => setOpen(false)}
       onFocus={show}
@@ -150,6 +154,7 @@ export function NlConnectionStatus() {
 
       {open && (
         <div
+          id={detailsId}
           role="tooltip"
           className="absolute bottom-0 left-full ml-3 z-50 w-44 rounded-[var(--nl-radius-panel)] bg-[var(--nl-popover)] shadow-xl p-3 flex flex-col gap-2 text-left pointer-events-none"
         >

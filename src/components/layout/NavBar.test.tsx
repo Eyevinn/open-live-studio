@@ -165,8 +165,11 @@ describe('New-look connection status', () => {
   it('shows the details on keyboard focus and hover', async () => {
     const status = await statusShows(async () => ({ db: false, strom: true }), 'Problem')
     expect(screen.queryByRole('tooltip')).toBeNull()
+    expect(status.getAttribute('role')).toBe('status')
+    expect(status.getAttribute('aria-describedby')).toBeNull()
     act(() => status.focus())
     const details = screen.getByRole('tooltip')
+    expect(status.getAttribute('aria-describedby')).toBe(details.id)
     expect(within(details).getByText('Open Live')).toBeTruthy()
     expect(within(details).getByText('Strom')).toBeTruthy()
     expect(within(details).getByText('Database').nextElementSibling?.textContent).toBe('Down')

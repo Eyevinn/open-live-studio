@@ -21,7 +21,8 @@ export function isToControlRoomList(state: unknown): state is ControlRoomListSta
 /**
  * Calls `onList` each time a navigation with `TO_CONTROL_ROOM_LIST` lands
  * (a new `location.key`), including the first render after arriving from
- * another page.
+ * another page. It also fires when browser Back/Forward returns to a history
+ * entry that carries this state; that is harmless, as it only shows the list.
  */
 export function useOnControlRoomList(onList: () => void) {
   const location = useLocation()
