@@ -148,7 +148,13 @@ export function NlControllerPanel(props: NlControllerPanelProps) {
   // them (OL-109b, #335), otherwise OL-109a's own placement.
   const grid = layoutControllerButtons(buttons.map((b) => b.target), multiviewGrid)
   const cells = grid.cells.map((i) => (i === null ? null : buttons[i] ?? null))
-  const gridStyle: CSSProperties = { gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${grid.rows}, minmax(0, 1fr))` }
+  // Same columns in both rows. The rows have a real minimum (OL-122, #364): a
+  // source button never gets less than its own height and a PGM button keeps
+  // its 32 px, so when the panel is low the buttons scroll instead of spilling
+  // out of 0-height rows onto Take and the transition button.
+  const gridColumns = `repeat(${grid.cols}, minmax(0, 1fr))`
+  const sourceGridStyle: CSSProperties = { gridTemplateColumns: gridColumns, gridTemplateRows: `repeat(${grid.rows}, ${SOURCE_ROW_SIZE})` }
+  const pgmGridStyle: CSSProperties = { gridTemplateColumns: gridColumns, gridTemplateRows: `repeat(${grid.rows}, ${PGM_ROW_SIZE})` }
 
   return (
     <NlPanel
@@ -165,74 +171,85 @@ export function NlControllerPanel(props: NlControllerPanelProps) {
         </>
       }
     >
-      <div className="flex flex-col flex-1 min-h-0 gap-2 overflow-y-auto">
-        {buttons.length === 0 ? (
-          <p className="m-0 text-xs text-[var(--nl-text-muted)]">No sources in this production.</p>
-        ) : (
-          <>
-            {settings.showPgmRow && (
-              <div className="flex flex-col gap-1 shrink-0">
-                <RowLabel id="nl-pgm-row-label">PGM: a click cuts to air</RowLabel>
-                <div role="group" aria-labelledby="nl-pgm-row-label" data-testid="nl-pgm-row" data-rows={grid.rows} data-cols={grid.cols} className="grid gap-1.5" style={gridStyle}>
+      <div className="flex flex-col flex-1 min-h-0 gap-2">
+        {/* The PGM row and the source buttons: these scroll when the panel is too low for them. */}
+        <div data-testid="nl-controller-sources" className="flex flex-col flex-1 min-h-0 gap-2 overflow-y-auto">
+          {buttons.length === 0 ? (
+            <p className="m-0 text-xs text-[var(--nl-text-muted)]">No sources in this production.</p>
+          ) : (
+            <>
+              {settings.showPgmRow && (
+                <div className="flex flex-col gap-1 shrink-0">
+                  <RowLabel id="nl-pgm-row-label">PGM: a click cuts to air</RowLabel>
+                  <div role="group" aria-labelledby="nl-pgm-row-label" data-testid="nl-pgm-row" data-rows={grid.rows} data-cols={grid.cols} className="grid gap-1.5" style={pgmGridStyle}>
+                    {cells.map((b, cell) => (b === null
+                      ? <EmptyCell key={`empty-${cell}`} />
+                      : <PgmButton key={b.id} model={b} onCut={() => onCutToAir(b.target)} />
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="flex flex-col gap-1 flex-1">
+                {settings.showPgmRow && <RowLabel id="nl-source-row-label">Sources: a click chooses next, Shift+click cuts to air</RowLabel>}
+                <div
+                  role="group"
+                  aria-label={settings.showPgmRow ? undefined : 'Sources'}
+                  aria-labelledby={settings.showPgmRow ? 'nl-source-row-label' : undefined}
+                  data-testid="nl-source-buttons"
+                  data-rows={grid.rows}
+                  data-cols={grid.cols}
+                  data-placement={grid.fromMultiview ? 'multiview' : 'own'}
+                  className="grid gap-1.5 flex-1"
+                  style={sourceGridStyle}
+                >
                   {cells.map((b, cell) => (b === null
                     ? <EmptyCell key={`empty-${cell}`} />
-                    : <PgmButton key={b.id} model={b} onCut={() => onCutToAir(b.target)} />
+                    : (
+                      <SourceButton
+                        key={b.id}
+                        model={b}
+                        cutTarget={shiftHeld && !b.onAir}
+                        onClick={(e) => (e.shiftKey ? onCutToAir(b.target) : onSelect(b.target))}
+                      />
+                    )
                   ))}
                 </div>
               </div>
-            )}
-            <div className="flex flex-col gap-1 flex-1 min-h-[3.5rem]">
-              {settings.showPgmRow && <RowLabel id="nl-source-row-label">Sources: a click chooses next, Shift+click cuts to air</RowLabel>}
-              <div
-                role="group"
-                aria-label={settings.showPgmRow ? undefined : 'Sources'}
-                aria-labelledby={settings.showPgmRow ? 'nl-source-row-label' : undefined}
-                data-testid="nl-source-buttons"
-                data-rows={grid.rows}
-                data-cols={grid.cols}
-                data-placement={grid.fromMultiview ? 'multiview' : 'own'}
-                className="grid gap-1.5 flex-1"
-                style={gridStyle}
-              >
-                {cells.map((b, cell) => (b === null
-                  ? <EmptyCell key={`empty-${cell}`} />
-                  : (
-                    <SourceButton
-                      key={b.id}
-                      model={b}
-                      cutTarget={shiftHeld && !b.onAir}
-                      onClick={(e) => (e.shiftKey ? onCutToAir(b.target) : onSelect(b.target))}
-                    />
-                  )
-                ))}
-              </div>
-            </div>
-          </>
-        )}
-
-        <div className="flex flex-wrap @[600px]:flex-nowrap items-stretch gap-2 shrink-0">
-          <ActionButton
-            onClick={onTake}
-            className="bg-[var(--nl-text)] hover:bg-white text-[var(--nl-page)]"
-            label="Take"
-            hint={`Cut${hintKey(keyFor(keymap, 'transition.cut'))}`}
-          />
-          <ActionButton
-            onClick={onTransition}
-            className="bg-[var(--nl-accent-fill)] hover:bg-[var(--nl-accent-fill-hover)] text-[var(--nl-text-on-fill)]"
-            label={<TransitionButtonLabel />}
-            hint={keyFor(keymap, 'transition.auto') ?? ''}
-            testId="nl-transition-button"
-          />
-          <TransitionChooser favourites={settings.favourites} />
-          <FtbButton ftb={ftb} black={black} holdEnabled={settings.ftbHold} keyLabel={keyFor(keymap, 'transition.ftb')} />
+            </>
+          )}
         </div>
 
-        <NlDskRow onToggle={onDskToggle} keyLabel={keyFor(keymap, 'dsk.toggleLayer0')} />
+        {/* Take, the transition button, the chooser, Fade to black and DSK: never covered, never scrolled away. */}
+        <div data-testid="nl-controller-actions" className="flex flex-col gap-2 shrink-0">
+          <div className="flex flex-wrap @[600px]:flex-nowrap items-stretch gap-2">
+            <ActionButton
+              onClick={onTake}
+              className="bg-[var(--nl-text)] hover:bg-white text-[var(--nl-page)]"
+              label="Take"
+              hint={`Cut${hintKey(keyFor(keymap, 'transition.cut'))}`}
+            />
+            <ActionButton
+              onClick={onTransition}
+              className="bg-[var(--nl-accent-fill)] hover:bg-[var(--nl-accent-fill-hover)] text-[var(--nl-text-on-fill)]"
+              label={<TransitionButtonLabel />}
+              hint={keyFor(keymap, 'transition.auto') ?? ''}
+              testId="nl-transition-button"
+            />
+            <TransitionChooser favourites={settings.favourites} />
+            <FtbButton ftb={ftb} black={black} holdEnabled={settings.ftbHold} keyLabel={keyFor(keymap, 'transition.ftb')} />
+          </div>
+
+          <NlDskRow onToggle={onDskToggle} keyLabel={keyFor(keymap, 'dsk.toggleLayer0')} />
+        </div>
       </div>
     </NlPanel>
   )
 }
+
+/** A source row: never lower than a source button (`min-h-11`), and shares out any spare height. */
+const SOURCE_ROW_SIZE = 'minmax(2.75rem, 1fr)'
+/** A PGM row: the PGM button's own height (`h-8`). */
+const PGM_ROW_SIZE = '32px'
 
 const hintKey = (key: string | undefined) => (key ? ` · ${key}` : '')
 
@@ -360,7 +377,7 @@ function FtbButton({ ftb, black, holdEnabled, keyLabel }: { ftb: FtbHold; black:
       onContextMenu={(e) => e.preventDefault()}
       title={black ? 'The program is black. Click to bring the picture back.' : holdEnabled ? `Hold for ${FTB_HOLD_MS / 1000} s to fade the program to black` : 'Fade the program to black'}
       className={cn(
-        'relative overflow-hidden flex flex-col items-center justify-center gap-0.5 flex-1 min-w-[6.5rem] min-h-12 px-2 rounded-[var(--nl-radius-control)] border-0 cursor-pointer select-none touch-none',
+        'relative overflow-hidden flex flex-col items-center justify-center gap-0.5 flex-1 min-w-[6.5rem] min-h-12 px-1.5 py-1 rounded-[var(--nl-radius-control)] border-0 cursor-pointer select-none touch-none',
         'font-[family-name:var(--nl-font-sans)] normal-case tracking-normal text-[15px] font-semibold',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nl-accent)]',
         // Apart from the other buttons, so it is not hit by mistake.
@@ -377,8 +394,9 @@ function FtbButton({ ftb, black, holdEnabled, keyLabel }: { ftb: FtbHold; black:
           style={{ transform: `scaleX(${ftb.holding ? 1 : 0})`, transition: ftb.holding ? `transform ${FTB_HOLD_MS}ms linear` : 'none' }}
         />
       )}
-      <span className="relative leading-tight">{black ? 'Black on air' : 'Fade to black'}</span>
-      <span className="relative text-[11px] font-medium leading-none opacity-80">{hint}</span>
+      {/* Both lines may wrap rather than be cut off when the button is narrow (OL-122, #364). */}
+      <span data-testid="nl-ftb-label" className="relative max-w-full text-center leading-tight text-balance">{black ? 'Black on air' : 'Fade to black'}</span>
+      <span data-testid="nl-ftb-hint" className="relative max-w-full text-center text-[11px] font-medium leading-tight text-balance opacity-80">{hint}</span>
     </button>
   )
 }
