@@ -385,6 +385,12 @@ select.broadcast-select:focus {
   --nl-warning-ink: #14171a;
   --nl-meter-over: #e0261b;    /* audio meters: red still marks a level that is too high */
 
+  /* Audio strips: the line over each strip's name (OL-126c). Never red, green or yellow. */
+  --nl-strip-source: #3b82f6;  /* sources (channels and AUX sends): blue */
+  --nl-strip-group: #14b8a6;   /* groups: teal */
+  --nl-strip-main: #8b5cf6;    /* Main: purple */
+  --nl-strip-bus: #8a929c;     /* MON and an AUX's own strip: grey */
+
   /* Shape */
   --nl-radius-panel: 10px;
   --nl-radius-control: 4px;
@@ -413,4 +419,68 @@ select.broadcast-select:focus {
 
 [data-look='new'] .nl-surface input[type="range"] {
   accent-color: var(--nl-accent);
+}
+
+/* ── New-look fader cap (OL-126c, #378) ──────────────────────────────────────
+   The audio strips' native range input (NlFader), so the keyboard, aria-valuetext
+   and screen readers keep working. Only the thumb is drawn: a 26 x 38 px cap
+   with a white line across the middle and fine grooves. The slot and the dB
+   marks are drawn under it by NlFader; the track itself is transparent.
+   Keep the cap size in step with FADER_CAP_WIDTH_PX / FADER_CAP_HEIGHT_PX
+   (src/lib/audio-fader.ts): the marks are placed from them. Classic's
+   .fader-rotated / .fader-handle-* rules above are not used or changed. */
+[data-look='new'] input[type="range"].nl-fader {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  outline: none;
+}
+[data-look='new'] input[type="range"].nl-fader::-webkit-slider-runnable-track {
+  background: transparent;
+  border: 0;
+  width: 100%;
+  height: 100%;
+}
+[data-look='new'] input[type="range"].nl-fader::-moz-range-track {
+  background: transparent;
+  border: 0;
+  width: 100%;
+  height: 100%;
+}
+[data-look='new'] input[type="range"].nl-fader::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 26px;
+  height: 38px;
+  border: 1px solid #0b0d10;
+  border-radius: 3px;
+  background:
+    linear-gradient(to bottom, transparent calc(50% - 1px), #ffffff calc(50% - 1px), #ffffff calc(50% + 1px), transparent calc(50% + 1px)),
+    repeating-linear-gradient(to bottom, transparent 0 3px, #1c2025 3px 4px, transparent 4px 5px) 0 3px / 100% calc(100% - 6px) no-repeat,
+    linear-gradient(to bottom, #5a636e, #3a4149 48%, #2f353c 52%, #444c56);
+  box-shadow: 0 2px 4px #000c, inset 0 1px #ffffff33;
+  cursor: grab;
+}
+[data-look='new'] input[type="range"].nl-fader::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 26px;
+  height: 38px;
+  border: 1px solid #0b0d10;
+  border-radius: 3px;
+  background:
+    linear-gradient(to bottom, transparent calc(50% - 1px), #ffffff calc(50% - 1px), #ffffff calc(50% + 1px), transparent calc(50% + 1px)),
+    repeating-linear-gradient(to bottom, transparent 0 3px, #1c2025 3px 4px, transparent 4px 5px) 0 3px / 100% calc(100% - 6px) no-repeat,
+    linear-gradient(to bottom, #5a636e, #3a4149 48%, #2f353c 52%, #444c56);
+  box-shadow: 0 2px 4px #000c, inset 0 1px #ffffff33;
+  cursor: grab;
+}
+[data-look='new'] input[type="range"].nl-fader:active::-webkit-slider-thumb { cursor: grabbing; }
+[data-look='new'] input[type="range"].nl-fader:active::-moz-range-thumb { cursor: grabbing; }
+/* Keyboard focus: an accent ring round the cap, clearly visible on the dark panel. */
+[data-look='new'] input[type="range"].nl-fader:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 2px var(--nl-panel), 0 0 0 4px var(--nl-accent), 0 2px 4px #000c;
+}
+[data-look='new'] input[type="range"].nl-fader:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 2px var(--nl-panel), 0 0 0 4px var(--nl-accent), 0 2px 4px #000c;
 }

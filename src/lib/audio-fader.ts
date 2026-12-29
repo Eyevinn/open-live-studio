@@ -70,3 +70,35 @@ export function formatVolumeDb(vol: number): string {
   const rounded = Math.round(db * 10) / 10
   return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)} dB`
 }
+
+// ── New-look fader cap (OL-126c, #378) ──────────────────────────────────────
+
+/** The new-look fader cap: the range input's thumb, about 26 × 38 px. */
+export const FADER_CAP_WIDTH_PX = 26
+export const FADER_CAP_HEIGHT_PX = 38
+/** Space between the cap and the dB values beside it, and the values' column (px). */
+export const FADER_VALUES_GAP_PX = 2
+export const FADER_VALUES_WIDTH_PX = 16
+/** The whole new-look fader: the cap's column (slot and marks under it) and the dB values. */
+export const FADER_WIDTH_PX = FADER_CAP_WIDTH_PX + FADER_VALUES_GAP_PX + FADER_VALUES_WIDTH_PX
+
+/**
+ * Where the cap's white line (its centre) is, in px from the top of a fader
+ * `heightPx` high, at fader position `pos` (0–1). A range input moves its thumb
+ * so the thumb stays inside the input: the centre travels from half the cap's
+ * height below the top (pos 1) to half the cap's height above the bottom (pos 0).
+ */
+export function faderCapCentrePx(pos: number, heightPx: number, capHeightPx = FADER_CAP_HEIGHT_PX): number {
+  const p = Math.max(0, Math.min(1, pos))
+  return capHeightPx / 2 + (1 - p) * Math.max(0, heightPx - capHeightPx)
+}
+
+/**
+ * The CSS `top` of a dB mark at `pos`, inside a box as high as the fader: the
+ * same line as `faderCapCentrePx` at any height, so the cap's white line points
+ * at the mark of the level it is set to.
+ */
+export function faderMarkTop(pos: number, capHeightPx = FADER_CAP_HEIGHT_PX): string {
+  const p = Math.max(0, Math.min(1, pos))
+  return `calc(${capHeightPx / 2}px + (100% - ${capHeightPx}px) * ${+(1 - p).toFixed(4)})`
+}

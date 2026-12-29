@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  MAIN_LOUDNESS_WIDTH,
+  STRIP_MIN_WIDTH,
   anyGroupOffOrLow,
   heardChannelIds,
   outsideText,
@@ -9,6 +11,8 @@ import {
   type StripBox,
 } from './audio-strip-layout'
 import type { ProgramPathAudioState } from './heard-in-program'
+import { FADER_CAP_WIDTH_PX, FADER_WIDTH_PX } from './audio-fader'
+import { readyLayout } from './panel-layout'
 
 /** `n` strips of `w` px in a row, starting at `x0` (the row scrolled to `x0`). */
 const row = (n: number, w = 76, x0 = 0): StripBox[] =>
@@ -81,5 +85,36 @@ describe('heard channels and group warnings for the hidden-part bars (OL-111c)',
     expect(anyGroupOffOrLow({}, { 1: 0.05 }, 2)).toBe(true)
     expect(anyGroupOffOrLow({}, { 1: 0.1 }, 2)).toBe(false)
     expect(anyGroupOffOrLow({ 3: true }, { 3: 0 }, 2)).toBe(false)
+  })
+})
+
+describe('strip widths (OL-126c, #378)', () => {
+  // A strip's inner width: less its 1 px right border and 4 px padding each side (StripShell).
+  const inner = (width: number) => width - 1 - 2 * 4
+  // The meter at its narrowest: two 7 px bars and a 1 px gap (OL-126b). Gap between meter, fader and loudness bar: 4 px.
+  const METER_PX = 2 * 7 + 1
+  const GAP_PX = 4
+  const LOUDNESS_BAR_PX = 6
+
+  it('the minimum is at most 90 px, and meter, fader and values fit side by side in it', () => {
+    expect(STRIP_MIN_WIDTH).toBeLessThanOrEqual(90)
+    expect(FADER_WIDTH_PX).toBeGreaterThan(FADER_CAP_WIDTH_PX)
+    expect(METER_PX + GAP_PX + FADER_WIDTH_PX).toBeLessThanOrEqual(inner(STRIP_MIN_WIDTH))
+  })
+
+  it('Main with loudness is at most 112 px, and its loudness bar fits beside the meter and fader', () => {
+    expect(MAIN_LOUDNESS_WIDTH).toBeLessThanOrEqual(112)
+    expect(MAIN_LOUDNESS_WIDTH).toBeGreaterThanOrEqual(STRIP_MIN_WIDTH)
+    expect(METER_PX + GAP_PX + FADER_WIDTH_PX + GAP_PX + LOUDNESS_BAR_PX).toBeLessThanOrEqual(inner(MAIN_LOUDNESS_WIDTH))
+  })
+
+  it('in the Audio layout at 1440 px, Main (with loudness), MON, two groups and four channels fit without scrolling', () => {
+    // As panel-layout.test.ts: 60 px nav bar, 12 px padding each side of the bottom row, 8 px per divider.
+    const { sizes } = readyLayout('audio')
+    const rowWidth = 1440 - 60 - 24 - 8
+    const audioPanel = (rowWidth * sizes.audio) / (sizes.audio + sizes.controller)
+    // NlPanel: 10 px padding each side.
+    const strips = audioPanel - 2 * 10
+    expect(MAIN_LOUDNESS_WIDTH + 7 * STRIP_MIN_WIDTH).toBeLessThanOrEqual(strips)
   })
 })

@@ -92,4 +92,46 @@ describe('new-look tokens', () => {
   it.each([['--nl-page'], ['--nl-panel'], ['--nl-button']])('the focus colour has at least 3:1 against %s', (bg) => {
     expect(contrast(token('--nl-accent'), token(bg))).toBeGreaterThanOrEqual(3)
   })
+
+  describe('audio strip name bars (OL-126c)', () => {
+    /** Hue (0–360) and saturation (0–1, HSL) of a #rrggbb colour. */
+    function hueSat(hex: string): { hue: number; sat: number } {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number]
+      const max = Math.max(r, g, b)
+      const min = Math.min(r, g, b)
+      const d = max - min
+      const l = (max + min) / 2
+      const sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1))
+      let hue = 0
+      if (d !== 0) {
+        if (max === r) hue = 60 * (((g - b) / d) % 6)
+        else if (max === g) hue = 60 * ((b - r) / d + 2)
+        else hue = 60 * ((r - g) / d + 4)
+      }
+      return { hue: (hue + 360) % 360, sat }
+    }
+    const hueOf = (name: string) => hueSat(token(name)).hue
+
+    it('sources are blue, groups teal, Main purple (the accent) and MON / AUX grey', () => {
+      expect(hueOf('--nl-strip-source')).toBeGreaterThan(200)
+      expect(hueOf('--nl-strip-source')).toBeLessThan(235)
+      expect(hueOf('--nl-strip-group')).toBeGreaterThan(165)
+      expect(hueOf('--nl-strip-group')).toBeLessThan(190)
+      expect(token('--nl-strip-main')).toBe(token('--nl-accent'))
+      expect(hueSat(token('--nl-strip-bus')).sat).toBeLessThan(0.15)
+    })
+
+    it.each([['--nl-strip-source'], ['--nl-strip-group'], ['--nl-strip-main'], ['--nl-strip-bus']])('%s is not red, green or yellow', (name) => {
+      const { hue, sat } = hueSat(token(name))
+      if (sat < 0.15) return // grey
+      const red = hue < 20 || hue > 340
+      const yellow = hue >= 35 && hue <= 70
+      const green = hue >= 80 && hue <= 160
+      expect({ red, yellow, green }).toEqual({ red: false, yellow: false, green: false })
+    })
+
+    it.each([['--nl-strip-source'], ['--nl-strip-group'], ['--nl-strip-main'], ['--nl-strip-bus']])('%s stands out (3:1) on the panel', (name) => {
+      expect(contrast(token(name), token('--nl-panel'))).toBeGreaterThanOrEqual(3)
+    })
+  })
 })

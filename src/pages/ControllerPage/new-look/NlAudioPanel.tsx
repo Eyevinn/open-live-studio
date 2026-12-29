@@ -9,7 +9,18 @@ import type { OutboundMessage } from '@/hooks/useControllerWs'
 import { ProcSetCoalescer } from '@/lib/audio-proc-sender'
 import { isChannelElement } from '@/lib/audio-processing'
 import { groupAudioStrips, stripTrackLabel } from '@/lib/audio-strips'
-import { FADER_TICKS, faderToVolume, formatVolumeDb, snapFaderPos, volumeToFader } from '@/lib/audio-fader'
+import {
+  FADER_CAP_HEIGHT_PX,
+  FADER_CAP_WIDTH_PX,
+  FADER_TICKS,
+  FADER_VALUES_GAP_PX,
+  FADER_WIDTH_PX,
+  faderMarkTop,
+  faderToVolume,
+  formatVolumeDb,
+  snapFaderPos,
+  volumeToFader,
+} from '@/lib/audio-fader'
 import { MAIN_ELEMENT_ID, groupNote, isHeardInProgram, isRouted, programPath } from '@/lib/heard-in-program'
 import {
   LOUDNESS_STATUS_TEXT,
@@ -44,6 +55,7 @@ import {
   type ListenMode,
 } from '@/lib/audio-view'
 import {
+  MAIN_LOUDNESS_WIDTH,
   NOTHING_OUTSIDE,
   STRIP_MAX_WIDTH,
   STRIP_MIN_WIDTH,
@@ -194,18 +206,50 @@ function NlPeak({ meterId }: { meterId: string }) {
 /**
  * Vertical fader with Classic's taper and dB marks. A native range input, so
  * arrow keys, Page Up/Down, Home and End work, and the level is read out in dB.
+ *
+ * OL-126c (#378): the input's thumb is drawn as a fader cap (`.nl-fader` in
+ * index.css) over a dark slot. The dB marks cross the slot, the 0 dB mark is
+ * brighter, and the values sit beside the cap. Each mark is placed with
+ * `faderMarkTop`, which allows for half the cap's height at both ends, so the
+ * cap's white line points at the level it is set to.
  */
+const FADER_STYLE = { width: FADER_WIDTH_PX }
+const FADER_CAP_COLUMN_STYLE = { width: FADER_CAP_WIDTH_PX }
+const FADER_VALUE_LEFT = FADER_CAP_WIDTH_PX + FADER_VALUES_GAP_PX
+// The slot runs a little past the +20 dB and −∞ marks (half the cap from each end).
+const FADER_SLOT_STYLE = { top: FADER_CAP_HEIGHT_PX / 2 - 3, bottom: FADER_CAP_HEIGHT_PX / 2 - 3 }
+
 function NlFader({ label, level, onChange }: { label: string; level: number; onChange: (faderPos: number) => void }) {
   // `label` is the full accessible name, e.g. "Cam 1 fader" or "Cam 1 send to AUX 1".
   return (
-    <div className="relative h-full w-[38px] shrink-0">
-      {/* dB marks, inset by half the thumb so they line up with its centre */}
-      <div aria-hidden="true" className="absolute inset-x-0 top-[8px] bottom-[8px] pointer-events-none">
+    <div data-nl-fader="" className="relative h-full shrink-0" style={FADER_STYLE}>
+      <div aria-hidden="true" className="absolute top-0 bottom-0 left-0 pointer-events-none" style={FADER_CAP_COLUMN_STYLE}>
+        {/* The slot the cap runs in, from the +20 dB mark to the −∞ mark. */}
+        <div data-fader-slot="" className="absolute left-1/2 -translate-x-1/2 w-[5px] rounded-[2px] bg-[#050607] shadow-[0_0_0_1px_#2f353c]" style={FADER_SLOT_STYLE} />
         {FADER_TICKS.map(({ pos, db, major }) => (
-          <div key={db} className="absolute left-[4px]" style={{ top: `${(1 - pos) * 100}%` }}>
-            <div className={cn('w-[12px] h-px', major ? 'bg-[var(--nl-text-muted)]' : 'bg-[var(--nl-line)]')} />
-            <span className="nl-mono absolute left-[15px] -top-[5px] text-[8.5px] leading-[10px] text-[var(--nl-text-muted)] whitespace-nowrap">{db}</span>
-          </div>
+          <div
+            key={db}
+            data-fader-mark={db}
+            className={cn(
+              'absolute left-[5px] right-[5px] -translate-y-1/2',
+              db === '0' ? 'h-[2px] bg-[var(--nl-text)]' : cn('h-px', major ? 'bg-[var(--nl-text-muted)]' : 'bg-[#5b636d]'),
+            )}
+            style={{ top: faderMarkTop(pos) }}
+          />
+        ))}
+      </div>
+      <div aria-hidden="true" className="absolute top-0 bottom-0 right-0 pointer-events-none" style={{ left: FADER_VALUE_LEFT }}>
+        {FADER_TICKS.map(({ pos, db }) => (
+          <span
+            key={db}
+            className={cn(
+              'nl-mono absolute left-0 -translate-y-1/2 text-[8.5px] leading-[10px] whitespace-nowrap',
+              db === '0' ? 'text-[var(--nl-text)] font-semibold' : 'text-[var(--nl-text-muted)]',
+            )}
+            style={{ top: faderMarkTop(pos) }}
+          >
+            {db}
+          </span>
         ))}
       </div>
       <input
@@ -218,8 +262,8 @@ function NlFader({ label, level, onChange }: { label: string; level: number; onC
         aria-label={label}
         aria-valuetext={formatVolumeDb(level)}
         title={formatVolumeDb(level)}
-        className="absolute left-0 top-0 h-full w-[16px] m-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--nl-accent)]"
-        style={{ writingMode: 'vertical-lr', direction: 'rtl' }}
+        className="nl-fader absolute left-0 top-0 h-full m-0 p-0 cursor-grab active:cursor-grabbing"
+        style={{ ...FADER_CAP_COLUMN_STYLE, writingMode: 'vertical-lr', direction: 'rtl' }}
       />
     </div>
   )
@@ -238,11 +282,18 @@ function useMasterFader(setLocal: (volume: number) => void, sendVolume: (volume:
 
 // ── Strip parts ─────────────────────────────────────────────────────────────
 
-function StripButton({ pressed, className, ...props }: ComponentProps<typeof NlButton> & { pressed?: boolean }) {
+/**
+ * A strip's button. `fill` (On and AFV, OL-126c): filled purple while pressed
+ * instead of the tint and bar of other pressed buttons; still `aria-pressed`.
+ */
+function StripButton({ pressed, fill = false, className, ...props }: ComponentProps<typeof NlButton> & { pressed?: boolean; fill?: boolean }) {
   return (
     <NlButton
       size="sm"
-      selected={pressed}
+      variant={fill && pressed ? 'primary' : 'default'}
+      selected={fill ? undefined : pressed}
+      aria-pressed={pressed}
+      data-fill={fill && pressed ? '' : undefined}
       className={cn('h-6 px-1 text-[11px] flex-1 min-w-0', className)}
       {...props}
     />
@@ -287,14 +338,29 @@ interface StripShellProps {
    * up to the maximum ('fluid', the default).
    */
   width?: 'fluid' | 'fixed' | 'pinned'
+  /** The width of a 'fixed' or 'pinned' strip. Defaults to the minimum (Main with loudness is wider). */
+  fixedWidth?: number
+  /** The colour of the line over the name (OL-126c): sources blue, groups teal, Main purple, MON and the AUX's own strip grey. */
+  kind: StripKind
   children: ReactNode
+}
+
+type StripKind = 'source' | 'group' | 'main' | 'bus'
+
+/** Each kind's name bar: a 3 px line in its new-look colour token (index.css, `--nl-strip-*`). */
+const NAME_BAR_STYLE: Record<StripKind, { boxShadow: string }> = {
+  source: { boxShadow: 'inset 0 3px var(--nl-strip-source)' },
+  group: { boxShadow: 'inset 0 3px var(--nl-strip-group)' },
+  main: { boxShadow: 'inset 0 3px var(--nl-strip-main)' },
+  bus: { boxShadow: 'inset 0 3px var(--nl-strip-bus)' },
 }
 
 const FLUID_STRIP_STYLE = { flex: `1 0 ${STRIP_MIN_WIDTH}px`, minWidth: STRIP_MIN_WIDTH, maxWidth: STRIP_MAX_WIDTH }
 const FIXED_STRIP_STYLE = { width: STRIP_MIN_WIDTH, flex: 'none' }
 
-function StripShell({ label, shortLabel, meterId, level, onFader, live, heard = false, onName, nameExpanded, nameTitle, selected = false, numMeterChannels, aside, faderLabel, width = 'fluid', children }: StripShellProps) {
+function StripShell({ label, shortLabel, meterId, level, onFader, live, heard = false, onName, nameExpanded, nameTitle, selected = false, numMeterChannels, aside, faderLabel, width = 'fluid', fixedWidth, kind, children }: StripShellProps) {
   const shown = shortLabel ?? label
+  const style = width === 'fluid' ? FLUID_STRIP_STYLE : fixedWidth === undefined ? FIXED_STRIP_STYLE : { width: fixedWidth, flex: 'none' }
   return (
     <div
       role="group"
@@ -302,7 +368,8 @@ function StripShell({ label, shortLabel, meterId, level, onFader, live, heard = 
       data-heard={heard}
       data-meter-id={meterId}
       data-pinned={width === 'pinned' ? '' : undefined}
-      style={width === 'fluid' ? FLUID_STRIP_STYLE : FIXED_STRIP_STYLE}
+      data-kind={kind}
+      style={style}
       className={cn(
         'flex flex-col min-h-0 border-r border-[var(--nl-line)]',
         width === 'pinned' && 'sticky left-0 z-[2]',
@@ -310,7 +377,9 @@ function StripShell({ label, shortLabel, meterId, level, onFader, live, heard = 
       )}
     >
       <div
-        className="flex items-center justify-center gap-1 h-[26px] px-1 text-xs font-semibold min-w-0 shadow-[inset_0_2px_var(--nl-line)]"
+        data-name-bar=""
+        className="flex items-center justify-center gap-1 h-[26px] px-1 text-xs font-semibold min-w-0"
+        style={NAME_BAR_STYLE[kind]}
         title={heard ? `${label}, heard in the program` : label}
       >
         {heard && <HeardDot />}
@@ -458,8 +527,8 @@ function NlChannelStrip({ elementId, label, shortLabel, mixerInput, afvElementId
 
   const onOff = (
     <div className="flex gap-[3px]">
-      <StripButton pressed={cmd.mode === 'on'} onClick={cmd.clickOn} title={cmd.mode === 'on' ? 'On: click to mute' : cmd.mode === 'afv' ? 'Leave AFV and turn on' : 'Off: click to turn on'}>On</StripButton>
-      <StripButton pressed={cmd.mode === 'afv'} onClick={cmd.clickAfv} title="Audio follows video: heard only while the source is on air">AFV</StripButton>
+      <StripButton fill pressed={cmd.mode === 'on'} onClick={cmd.clickOn} title={cmd.mode === 'on' ? 'On: click to mute' : cmd.mode === 'afv' ? 'Leave AFV and turn on' : 'Off: click to turn on'}>On</StripButton>
+      <StripButton fill pressed={cmd.mode === 'afv'} onClick={cmd.clickAfv} title="Audio follows video: heard only while the source is on air">AFV</StripButton>
     </div>
   )
 
@@ -467,6 +536,7 @@ function NlChannelStrip({ elementId, label, shortLabel, mixerInput, afvElementId
     <StripShell
       label={label}
       shortLabel={shortLabel}
+      kind="source"
       meterId={elementId}
       level={cmd.level}
       onFader={cmd.changeFader}
@@ -627,8 +697,10 @@ function NlMainStrip({ send, view, pinned, fxOpen, onToggleFx, loudnessOn, loudn
   return (
     <StripShell
       label="Main"
+      kind="main"
       meterId={MAIN_ELEMENT_ID}
       width={pinned ? 'pinned' : 'fixed'}
+      fixedWidth={loudnessOn ? MAIN_LOUDNESS_WIDTH : undefined}
       level={cmd.level}
       onFader={cmd.changeFader}
       live={cmd.mode !== 'off'}
@@ -641,7 +713,7 @@ function NlMainStrip({ send, view, pinned, fxOpen, onToggleFx, loudnessOn, loudn
       {loudnessOn && <div className="flex"><LoudnessButton open={loudnessOpen} onToggle={onToggleLoudness} /></div>}
       {view === 'full' && <div className="flex"><FxButton elementId={MAIN_ELEMENT_ID} label="Main" open={fxOpen} onToggle={onToggleFx} /></div>}
       <div className="flex">
-        <StripButton pressed={cmd.mode === 'on'} onClick={cmd.clickOn} title={cmd.mode === 'on' ? 'On: click to mute the program' : 'Off: click to turn on'}>On</StripButton>
+        <StripButton fill pressed={cmd.mode === 'on'} onClick={cmd.clickOn} title={cmd.mode === 'on' ? 'On: click to mute the program' : 'Off: click to turn on'}>On</StripButton>
       </div>
     </StripShell>
   )
@@ -664,9 +736,9 @@ function NlGroupStrip({ bus, send }: { bus: number; send: SendFn }) {
     send({ type: 'GRP_MASTER_SET', grpBus: bus, volume: level, muted: next })
   }
   return (
-    <StripShell label={`Group ${bus}`} meterId={`grp${bus}`} level={level} onFader={onFader} live={!muted}>
+    <StripShell label={`Group ${bus}`} kind="group" meterId={`grp${bus}`} level={level} onFader={onFader} live={!muted}>
       <div className="flex">
-        <StripButton pressed={!muted} onClick={clickOn} title={muted ? 'Group off: click to turn on' : 'Group on: click to turn off'}>On</StripButton>
+        <StripButton fill pressed={!muted} onClick={clickOn} title={muted ? 'Group off: click to turn on' : 'Group on: click to turn off'}>On</StripButton>
       </div>
     </StripShell>
   )
@@ -691,7 +763,7 @@ function NlMonitorStrip({ send }: { send: SendFn }) {
   const source = useAudioStore((s) => monitorSourceText(monitorSource(s.elements, s.pfl, s.afl)))
   const listening = source !== '= Main'
   return (
-    <StripShell label="MON" meterId="monitor" level={level} onFader={onFader} live={!muted}>
+    <StripShell label="MON" kind="bus" meterId="monitor" level={level} onFader={onFader} live={!muted}>
       <div
         role="status"
         aria-label={`MON plays: ${listening ? source : 'Main'}`}
@@ -701,7 +773,7 @@ function NlMonitorStrip({ send }: { send: SendFn }) {
         <span className="truncate">{source}</span>
       </div>
       <div className="flex">
-        <StripButton pressed={!muted} onClick={clickOn} title={muted ? 'Monitor off: click to turn on' : 'Monitor on: click to turn off'}>On</StripButton>
+        <StripButton fill pressed={!muted} onClick={clickOn} title={muted ? 'Monitor off: click to turn on' : 'Monitor on: click to turn off'}>On</StripButton>
       </div>
     </StripShell>
   )
@@ -714,7 +786,7 @@ function NlAuxMasterStrip({ auxBus, pre, pinned, send }: { auxBus: number; pre: 
   const cmd = useAuxMasterCommands({ auxBus, send })
   const name = `AUX ${auxBus}`
   return (
-    <StripShell label={name} meterId={`aux${auxBus}`} width={pinned ? 'pinned' : 'fixed'} level={cmd.level} onFader={cmd.changeFader} live={!cmd.muted}>
+    <StripShell label={name} kind="bus" meterId={`aux${auxBus}`} width={pinned ? 'pinned' : 'fixed'} level={cmd.level} onFader={cmd.changeFader} live={!cmd.muted}>
       <div
         className="h-6 px-1 flex items-center justify-center text-[11px] text-[var(--nl-text-muted)] truncate"
         title="Set in Production options"
@@ -723,6 +795,7 @@ function NlAuxMasterStrip({ auxBus, pre, pinned, send }: { auxBus: number; pre: 
       </div>
       <div className="flex">
         <StripButton
+          fill
           pressed={!cmd.muted}
           onClick={cmd.clickOn}
           aria-label={`${name} on`}
@@ -742,6 +815,7 @@ function NlAuxSendStrip({ elementId, label, shortLabel, auxBus, send }: { elemen
     <StripShell
       label={label}
       shortLabel={shortLabel}
+      kind="source"
       meterId={elementId}
       level={cmd.level}
       onFader={cmd.changeFader}
@@ -750,6 +824,7 @@ function NlAuxSendStrip({ elementId, label, shortLabel, auxBus, send }: { elemen
     >
       <div className="flex">
         <StripButton
+          fill
           pressed={cmd.enabled}
           onClick={cmd.clickOn}
           aria-label={`${label} in AUX ${auxBus}`}
