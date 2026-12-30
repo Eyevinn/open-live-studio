@@ -20,6 +20,8 @@ import { useGuestsStore } from '@/store/guests.store'
 import { useKeymapStore } from '@/store/keymap.store'
 import { DEFAULT_KEYMAP, type Keymap } from '@/lib/keymap'
 import type { MultiviewGrid, MultiviewLayout } from '@/lib/controller-grid'
+import { MIN_SIZES } from '@/lib/panel-layout'
+import { pairedBottomRowMin } from '@/lib/paired-controller-height'
 import { CONTROLLER_SETTINGS_KEY, TRANSITION_NAMES } from './controller-settings'
 import { TRANSITION_TYPES } from '../TransitionPanel'
 import { ControllerPage } from '../index'
@@ -308,11 +310,17 @@ describe('room for Take with the PGM row on (OL-122, #364)', () => {
     useProductionStore.setState({ pips: Array.from({ length: pips }, () => noBgPip) })
     renderPage()
 
-    // The source buttons (and the PGM row) are in the area that scrolls.
-    expect(classes(scrollArea())).toEqual(expect.arrayContaining(['flex-1', 'min-h-0', 'overflow-y-auto']))
+    // The source buttons (and the PGM row) are in the area that scrolls. With the PGM row on, the PGM
+    // buttons and the source buttons each scroll in their own part of it (OL-134, #399).
+    expect(classes(scrollArea())).toEqual(expect.arrayContaining(['flex-1', 'min-h-0']))
+    expect(classes(scrollArea()).includes('overflow-y-auto')).toBe(!showPgmRow)
     expect(scrollArea().contains(sourceRow())).toBe(true)
-    if (showPgmRow) expect(scrollArea().contains(screen.getByTestId('nl-pgm-row'))).toBe(true)
-    else expect(screen.queryByTestId('nl-pgm-row')).toBeNull()
+    if (showPgmRow) {
+      expect(scrollArea().contains(screen.getByTestId('nl-pgm-row'))).toBe(true)
+      for (const area of [screen.getByTestId('nl-pgm-area'), screen.getByTestId('nl-source-area')]) {
+        expect(classes(area)).toEqual(expect.arrayContaining(['flex-1', 'min-h-0', 'overflow-y-auto']))
+      }
+    } else expect(screen.queryByTestId('nl-pgm-row')).toBeNull()
     expect(within(sourceRow()).getAllByRole('button')).toHaveLength(count + pips)
 
     // Take, the transition button, the chooser, FTB and DSK are in a fixed area after it, never inside it.
@@ -792,5 +800,119 @@ describe('PGM buttons as high as the source buttons (OL-127, #374)', () => {
       expect(classes(b)).toContain('min-h-11')
       expect(classes(b)).not.toContain('min-h-8')
     })
+  })
+})
+
+describe('source buttons not hidden by the PGM row (OL-134, #399)', () => {
+  const classes = (el: Element) => el.className.split(/\s+/)
+  const bottomRow = () => document.querySelector<HTMLElement>('[data-area="bottomRow"]')!
+  const pgmArea = () => screen.getByTestId('nl-pgm-area')
+  const sourceArea = () => screen.getByTestId('nl-source-area')
+
+  // A laptop window (1440 px wide): the desktop layout with resizable rows, not the tablet one.
+  beforeEach(() => {
+    const matches = (query: string) => {
+      const max = /max-width:\s*([\d.]+)px/.exec(query)
+      const min = /min-width:\s*([\d.]+)px/.exec(query)
+      return (!max || 1440 <= Number(max[1])) && (!min || 1440 >= Number(min[1]))
+    }
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: matches(query), media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+  })
+
+  const cases = [
+    { name: '4 sources and a PiP, Large tiles', count: 4, pips: 1, layout: 'large' as const, rows: 2, cols: 3 },
+    { name: '12 sources and a PiP, Large tiles', count: 12, pips: 1, layout: 'large' as const, rows: 4, cols: 4 },
+    { name: '12 sources and a PiP, no grid reported', count: 12, pips: 1, layout: null, rows: 3, cols: 5 },
+  ]
+
+  it.each(cases)('$name, PGM row on: the PGM and source buttons each scroll in an equal area, with one grid template', ({ count, pips, layout, rows, cols }) => {
+    localStorage.setItem(CONTROLLER_SETTINGS_KEY, JSON.stringify({ showPgmRow: true }))
+    setup(count, { multiviewGrid: layout ? mvGrid(layout, rows, cols, count, pips) : null })
+    useProductionStore.setState({ pips: Array.from({ length: pips }, () => noBgPip) })
+    renderPage()
+    const pgmRow = screen.getByTestId('nl-pgm-row')
+
+    // Two areas that scroll on their own, growing by the same share from 0; the outer area does not scroll.
+    const outer = screen.getByTestId('nl-controller-sources')
+    expect(classes(outer)).not.toContain('overflow-y-auto')
+    for (const area of [pgmArea(), sourceArea()]) {
+      expect(area.parentElement).toBe(outer)
+      expect(classes(area)).toEqual(expect.arrayContaining(['flex-1', 'min-h-0', 'overflow-y-auto']))
+      expect(classes(area)).not.toContain('shrink-0')
+    }
+    expect(pgmArea().className).toBe(sourceArea().className)
+    expect(pgmArea().contains(pgmRow)).toBe(true)
+    expect(sourceArea().contains(sourceRow())).toBe(true)
+    expect(pgmArea().contains(sourceRow())).toBe(false)
+    expect(sourceArea().contains(pgmRow)).toBe(false)
+
+    // Same template, same gap and same label width in both, so a source keeps its size and cell (#374).
+    expect(pgmRow.getAttribute('style')).toBe(sourceRow().getAttribute('style'))
+    expect(sourceRow().style.gridTemplateRows).toBe(`repeat(${rows}, minmax(32px, 1fr))`)
+    expect(classes(pgmRow)).toContain('gap-1')
+    expect(classes(sourceRow())).toContain('gap-1')
+    const pgmLabel = document.getElementById('nl-pgm-row-label')!
+    const sourceLabel = document.getElementById('nl-source-row-label')!
+    expect(pgmLabel.className).toBe(sourceLabel.className)
+    expect(classes(pgmLabel)).toContain('w-9')
+    names(count, pips).forEach((name) => expect(cellOf(pgmRow, name)).toEqual(cellOf(sourceRow(), name)))
+
+    // Compact labels: a short word beside the row, the full text as the group's name and tooltip.
+    expect(pgmLabel.parentElement).toBe(pgmRow.parentElement)
+    expect(screen.getByRole('group', { name: 'PGM: a click cuts to air' })).toBe(pgmRow)
+    expect(screen.getByRole('group', { name: /^Sources: a click chooses next/ })).toBe(sourceRow())
+    expect(pgmLabel.getAttribute('title')).toBe('PGM: a click cuts to air')
+
+    // Take, the transition button and Fade to black stay outside both areas (#364).
+    const actions = screen.getByTestId('nl-controller-actions')
+    expect(outer.contains(actions)).toBe(false)
+    for (const el of [screen.getByRole('button', { name: /^Take/ }), screen.getByTestId('nl-transition-button'), screen.getByTestId('nl-ftb')]) {
+      expect(actions.contains(el)).toBe(true)
+    }
+
+    // The bottom row keeps room for two full rows of each (fewer if the grid has fewer).
+    expect(bottomRow().style.minHeight).toBe(`${pairedBottomRowMin(rows)}px`)
+    expect(pairedBottomRowMin(rows)).toBeGreaterThan(MIN_SIZES.bottomRow)
+  })
+
+  it('PGM row off: one area that scrolls and the static bottom-row minimum, as before', () => {
+    setup(4, { multiviewGrid: mvGrid('large', 2, 3, 4, 1) })
+    useProductionStore.setState({ pips: [noBgPip] })
+    renderPage()
+    const outer = screen.getByTestId('nl-controller-sources')
+    expect(classes(outer)).toEqual(expect.arrayContaining(['flex-1', 'min-h-0', 'overflow-y-auto', 'gap-2']))
+    expect(screen.queryByTestId('nl-pgm-area')).toBeNull()
+    expect(sourceArea().className).toBe('flex flex-col gap-1 flex-1')
+    expect(sourceRow().parentElement).toBe(sourceArea())
+    expect(classes(sourceRow())).toContain('gap-1.5')
+    expect(sourceRow().getAttribute('aria-label')).toBe('Sources')
+    expect(bottomRow().style.minHeight).toBe(`${MIN_SIZES.bottomRow}px`)
+  })
+
+  it('turning the PGM row on and off raises and restores the bottom-row minimum', () => {
+    setup(4, { multiviewGrid: null })
+    useProductionStore.setState({ pips: [noBgPip] })
+    renderPage()
+    expect(bottomRow().style.minHeight).toBe(`${MIN_SIZES.bottomRow}px`)
+    const togglePgmRow = () => {
+      fireEvent.click(within(screen.getByTestId('nl-controller')).getByRole('button', { name: 'Settings' }))
+      fireEvent.click(screen.getByLabelText('Show the PGM row'))
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    }
+    togglePgmRow()
+    // 5 buttons in Studio's own placement: one row of each.
+    expect(bottomRow().style.minHeight).toBe(`${pairedBottomRowMin(1)}px`)
+    togglePgmRow()
+    expect(bottomRow().style.minHeight).toBe(`${MIN_SIZES.bottomRow}px`)
+  })
+
+  it('the controller hidden: the static bottom-row minimum, even with the PGM row on', () => {
+    localStorage.setItem(CONTROLLER_SETTINGS_KEY, JSON.stringify({ showPgmRow: true }))
+    setup(4, { multiviewGrid: mvGrid('large', 2, 3, 4, 1) })
+    useProductionStore.setState({ pips: [noBgPip] })
+    renderPage()
+    fireEvent.click(within(screen.getByTestId('nl-controller')).getByRole('button', { name: /Hide/ }))
+    expect(screen.queryByTestId('nl-controller')).toBeNull()
+    expect(bottomRow().style.minHeight).toBe(`${MIN_SIZES.bottomRow}px`)
   })
 })
