@@ -22,7 +22,7 @@ import type { PipConfig } from '@/store/production.store'
 import { useKeymapStore } from '@/store/keymap.store'
 import { useKeymapDispatcher, type ActionHandlers } from '@/lib/keymap'
 import { useLook } from '@/store/look.store'
-import { LookToggle } from '@/components/look/LookToggle'
+import { LookToggle, WhatWasMissingBar } from '@/components/look/LookToggle'
 import { isPopOutPanel } from '@/lib/pop-out'
 import type { PanelKey } from '@/lib/panel-layout'
 import { ControllerPage } from '@/pages/ControllerPage'
@@ -123,6 +123,24 @@ function PipIcon() {
   )
 }
 
+// ─── Pane sizing ──────────────────────────────────────────────────────────────
+
+/**
+ * Calls `onResize` whenever `el` changes size — on a window resize, and also
+ * when a bar above it (the "what was missing?" question) takes room
+ * (OL-133, #398). Falls back to window resize where ResizeObserver is missing.
+ * Returns the cleanup.
+ */
+function observeSize(el: HTMLElement | null, onResize: () => void): () => void {
+  if (el && typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(() => onResize())
+    observer.observe(el)
+    return () => observer.disconnect()
+  }
+  window.addEventListener('resize', onResize)
+  return () => window.removeEventListener('resize', onResize)
+}
+
 // ─── Controller pane — zoomed to 50% of viewport height ──────────────────────
 
 const CONTROLLER_TARGET = 0.5  // fraction of viewport height the content should occupy
@@ -146,8 +164,10 @@ function ControllerPaneContent({ onCut, onAuto, onFtb, onSelectPvw, onSetOvl, on
       if (naturalH > 0 && availH > 0) setZoom((availH * CONTROLLER_TARGET) / naturalH)
     }
     const raf = requestAnimationFrame(compute)
-    window.addEventListener('resize', compute)
-    return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', compute) }
+    // Recompute whenever the pane's own room changes, not only on a window resize:
+    // the "what was missing?" bar pushes the pane down without resizing the window (OL-133, #398).
+    const stopObserving = observeSize(containerRef.current, compute)
+    return () => { cancelAnimationFrame(raf); stopObserving() }
   }, [])
 
   return (
@@ -167,13 +187,18 @@ function ControllerPaneContent({ onCut, onAuto, onFtb, onSelectPvw, onSetOvl, on
 
 function PaneBar({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2 shrink-0 px-2 py-1 border-b border-zinc-800 text-[--color-text-muted]">
-      {children}
-      {/* Try the new look (OL-118b, #372), and where "what was missing?" shows after Back to Classic in a pop-out. */}
-      <div className="ml-auto flex items-center">
-        <LookToggle />
+    <>
+      <div className="flex items-center gap-2 shrink-0 px-2 py-1 border-b border-zinc-800 text-[--color-text-muted]">
+        {children}
+        {/* Try the new look (OL-118b, #372). */}
+        <div className="ml-auto flex items-center">
+          <LookToggle />
+        </div>
       </div>
-    </div>
+      {/* "What was missing?" after Back to Classic in a pop-out: a bar in the flow under the
+          pane bar that pushes the pane down, never a card over AUTO / FTB (OL-133, #398). */}
+      <WhatWasMissingBar />
+    </>
   )
 }
 
@@ -220,8 +245,8 @@ function AudioPaneFullscreen({ send, numAuxBuses, numGroups, showEbuMain, auxBus
       if (availH > 0) setZoom((availH * 0.5) / NATURAL_FADER_H)
     }
     const raf = requestAnimationFrame(compute)
-    window.addEventListener('resize', compute)
-    return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', compute) }
+    const stopObserving = observeSize(containerRef.current, compute)
+    return () => { cancelAnimationFrame(raf); stopObserving() }
   }, [])
 
   return (
