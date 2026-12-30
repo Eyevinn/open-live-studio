@@ -1,6 +1,10 @@
 import { useState } from 'react'
 import type { RtmpPlatform } from '@/lib/api'
-import { inputCls, labelCls } from '@/components/ui/SrtDirectionFields'
+import { useId } from 'react'
+import { labelCls, useFieldClasses } from '@/components/ui/SrtDirectionFields'
+import { useLook } from '@/store/look.store'
+import { NlButton } from '@/components/new-look/NlButton'
+import { nlForm } from '@/components/new-look/nlForm'
 
 /**
  * RTMP multi-destination setup fields (open-live-studio#143, backend epic
@@ -51,6 +55,23 @@ export function customUrlMissing(platform: RtmpPlatform, customUrl: string): boo
 }
 
 function PlatformPicker({ value, onChange }: { value: RtmpPlatform; onChange: (p: RtmpPlatform) => void }) {
+  const nl = useLook() === 'new'
+  const labelId = useId()
+  // New look (OL-137, #403): new-look buttons, the chosen platform in purple.
+  if (nl) {
+    return (
+      <div role="group" aria-labelledby={labelId}>
+        <span id={labelId} className={nlForm.label}>Platform</span>
+        <div className="grid grid-cols-2 gap-2">
+          {RTMP_PLATFORMS.map((p) => (
+            <NlButton key={p} selected={value === p} className="w-full" onClick={() => onChange(p)}>
+              {RTMP_PLATFORM_LABELS[p]}
+            </NlButton>
+          ))}
+        </div>
+      </div>
+    )
+  }
   return (
     <div>
       <label className={labelCls}>Platform</label>
@@ -85,16 +106,18 @@ interface StreamKeyFieldProps {
 }
 
 function StreamKeyField({ value, onChange, keyStored, cleared, onCleared }: StreamKeyFieldProps) {
+  const nl = useLook() === 'new'
+  const c = useFieldClasses()
   const [show, setShow] = useState(false)
   const editable = !cleared
   const error = editable ? streamKeyError(value) : null
   const placeholder = keyStored ? 'Key set — leave blank to keep it' : 'Paste your platform stream key'
   return (
     <div>
-      <label className={labelCls}>
+      <label className={c.label}>
         Stream key
         {keyStored !== undefined && (
-          <span className="normal-case opacity-70 ml-1">
+          <span className={nl ? `${nlForm.labelAside} ml-1` : 'normal-case opacity-70 ml-1'}>
             {keyStored ? '(a key is stored)' : '(no key stored)'}
           </span>
         )}
@@ -111,27 +134,39 @@ function StreamKeyField({ value, onChange, keyStored, cleared, onCleared }: Stre
           spellCheck={false}
           placeholder={editable ? placeholder : 'Key will be cleared on save'}
           onChange={(e) => onChange(e.target.value)}
-          className={`${inputCls} flex-1 disabled:opacity-50 disabled:cursor-not-allowed`}
+          className={`${c.input} flex-1 disabled:opacity-50 disabled:cursor-not-allowed`}
         />
-        <button
-          type="button"
-          onClick={() => setShow((s) => !s)}
-          disabled={!editable}
-          className="px-3 rounded text-xs border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-orange-500 disabled:opacity-40 disabled:cursor-not-allowed"
-          title={show ? 'Hide stream key' : 'Show stream key'}
-        >
-          {show ? 'Hide' : 'Show'}
-        </button>
+        {nl ? (
+          <NlButton
+            size="sm"
+            className="h-8"
+            onClick={() => setShow((s) => !s)}
+            disabled={!editable}
+            title={show ? 'Hide stream key' : 'Show stream key'}
+          >
+            {show ? 'Hide' : 'Show'}
+          </NlButton>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setShow((s) => !s)}
+            disabled={!editable}
+            className="px-3 rounded text-xs border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-orange-500 disabled:opacity-40 disabled:cursor-not-allowed"
+            title={show ? 'Hide stream key' : 'Show stream key'}
+          >
+            {show ? 'Hide' : 'Show'}
+          </button>
+        )}
       </div>
-      {error && <p className="text-xs text-red-400 mt-1">{error}</p>}
+      {error && <p className={`${c.error} mt-1`}>{error}</p>}
       {keyStored && onCleared && (
-        <label className="flex items-center gap-2 mt-2 text-xs text-[--color-text-muted] cursor-pointer">
-          <input type="checkbox" checked={!!cleared} onChange={(e) => onCleared(e.target.checked)} />
+        <label className={nl ? `${nlForm.checkLabel} mt-2` : 'flex items-center gap-2 mt-2 text-xs text-[--color-text-muted] cursor-pointer'}>
+          <input type="checkbox" checked={!!cleared} onChange={(e) => onCleared(e.target.checked)} className={nl ? nlForm.checkbox : undefined} />
           Clear the stored key (the destination will have no key until you set a new one)
         </label>
       )}
       {!keyStored && (
-        <p className="text-xs text-[--color-text-muted] mt-1">
+        <p className={`${c.muted} mt-1`}>
           Stored encrypted on the server and never shown again — you can replace it later.
         </p>
       )}
@@ -164,28 +199,29 @@ export function RtmpFields({
   platform, onPlatform, customUrl, onCustomUrl, streamKey, onStreamKey,
   keyStored, clearKey, onClearKey, resolvedIngestUrl,
 }: RtmpFieldsProps) {
+  const c = useFieldClasses()
   return (
     <>
       <PlatformPicker value={platform} onChange={onPlatform} />
       {platform === 'custom' ? (
         <div>
-          <label className={labelCls}>Ingest URL</label>
+          <label className={c.label}>Ingest URL</label>
           <input
             type="text"
             value={customUrl}
             onChange={(e) => onCustomUrl(e.target.value)}
             placeholder="rtmps://example.com/live"
-            className={inputCls}
+            className={c.input}
           />
-          <p className="text-xs text-[--color-text-muted] mt-1">
+          <p className={`${c.muted} mt-1`}>
             The platform&apos;s RTMP or RTMPS ingest URL, without the stream key.
           </p>
         </div>
       ) : (
         resolvedIngestUrl && (
           <div>
-            <label className={labelCls}>Ingest URL</label>
-            <p className="text-xs text-[--color-text-muted] font-mono break-all">{resolvedIngestUrl}</p>
+            <label className={c.label}>Ingest URL</label>
+            <p className={`${c.muted} font-mono break-all`}>{resolvedIngestUrl}</p>
           </div>
         )
       )}

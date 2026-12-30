@@ -247,10 +247,11 @@ describe('Sources table', () => {
     expect(within(rowOf('Camera 1')).getByTestId('used-in').textContent).toBe('Evening News and Morning Show')
   })
 
-  it('New source opens the same New Source dialog as Classic', () => {
+  it('New source opens the same New Source dialog as Classic, titled in sentence case (OL-137, #403)', () => {
     setup()
     fireEvent.click(screen.getByRole('button', { name: 'New source' }))
-    expect(screen.getByText('New Source')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'New source' })).toBeTruthy()
+    expect(screen.getByPlaceholderText('Camera 4 — Closeup')).toBeTruthy()
   })
 })
 
