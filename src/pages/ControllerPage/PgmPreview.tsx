@@ -104,7 +104,6 @@ export const PgmPreview = forwardRef<PgmPreviewHandle, PgmPreviewProps>(function
     let cancelled = false
     let countdownTimer: ReturnType<typeof setInterval> | null = null
     let disconnectWatchdog: ReturnType<typeof setTimeout> | null = null
-    let authToken: string | undefined
     let retryCount = 0
     let generation = 0
 
@@ -162,6 +161,20 @@ export const PgmPreview = forwardRef<PgmPreviewHandle, PgmPreviewProps>(function
       }
       setConnectionState('connecting')
       setHasVideo(false)
+      // Resolve the API token on every attempt, not once per mount: the SAT
+      // lives ~1 h, so a reconnect after that with a token captured at mount
+      // is rejected and the monitor stays on SIGNAL LOST until reload (#396).
+      // getApiToken() caches and refreshes the token itself.
+      void getApiToken()
+        .catch(() => undefined)
+        .then((authToken) => {
+          // Unmounted, endpoint changed, or a newer attempt started meanwhile.
+          if (cancelled || generation !== myGen) return
+          openClient(myGen, authToken)
+        })
+    }
+
+    const openClient = (myGen: number, authToken: string | undefined) => {
       const client = new WhepClient(
         whepEndpoint,
         {
@@ -221,13 +234,7 @@ export const PgmPreview = forwardRef<PgmPreviewHandle, PgmPreviewProps>(function
     }
     window.addEventListener('online', handleOnline)
 
-    getApiToken()
-      .catch(() => undefined)
-      .then((token) => {
-        if (cancelled) return
-        authToken = token
-        connect()
-      })
+    connect()
 
     return () => {
       cancelled = true
