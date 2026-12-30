@@ -19,19 +19,25 @@ import { useOutputsStore } from '@/store/outputs.store'
 import { useKeymapStore } from '@/store/keymap.store'
 import { DEFAULT_KEYMAP } from '@/lib/keymap'
 import { POP_OUT_AUTO_HIDE_KEY, POP_OUT_PANELS, popOutChannelName, type PopOutMessage } from '@/lib/pop-out'
-import { NEW_LOOK_LAYOUT_KEY, type PanelKey } from '@/lib/panel-layout'
+import { NEW_LOOK_LAYOUT_KEY, READY_LAYOUTS, applyReadyLayout, defaultLayout, type PanelKey } from '@/lib/panel-layout'
+import { useToastStore } from '@/store/toast.store'
+import { Shell } from '@/components/layout/Shell'
 import { TRANSITION_CHANNEL } from './transition-sync'
 import { ControllerPage } from '../index'
 import { PanePage } from '../../PanePage'
 
 const send = vi.hoisted(() => vi.fn())
 vi.mock('@/hooks/useWebRTC', () => ({ useWebRTC: vi.fn() }))
-vi.mock('@/hooks/useControllerWs', () => ({ useControllerWs: () => send }))
+vi.mock('@/hooks/useControllerWs', () => ({ useControllerWs: () => send, hasControllerConnection: () => true }))
 vi.mock('@/lib/sat', () => ({
   authenticateWithOpenLive: vi.fn(() => Promise.resolve()),
   getApiToken: vi.fn(() => Promise.resolve(undefined)),
   wsAuthProtocols: vi.fn(() => undefined),
 }))
+// Shell's session hooks talk to OSC and the backend; the message strip does not need them.
+vi.mock('@/hooks/useOscAuth', () => ({ useOscAuth: vi.fn() }))
+vi.mock('@/hooks/useConnectionCheck', () => ({ useConnectionCheck: vi.fn() }))
+vi.mock('@/hooks/useSessionKeepAlive', () => ({ useSessionKeepAlive: vi.fn() }))
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   return { ...actual, audioApi: { ...actual.audioApi, discoverElements: vi.fn(() => new Promise<never>(() => {})) } }
@@ -86,8 +92,9 @@ afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
-  useLookStore.setState({ look: 'classic' })
+  useLookStore.setState({ look: 'classic', askingWhatWasMissing: false })
   useProductionStore.setState(initialProduction, true)
+  useToastStore.setState({ toasts: [] })
   localStorage.clear()
 })
 
@@ -458,5 +465,179 @@ describe('keyboard shortcuts', () => {
     key('Digit3', { shiftKey: true })
     expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'CUT' }))
     expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'TAKE' }))
+  })
+})
+
+/**
+ * OL-133 (#398): Studio's messages and the "what was missing?" question never
+ * cover a control. jsdom does no layout, so the overlap check is structural: a
+ * message or the question is its own row in the page flow (no fixed, absolute
+ * or sticky positioning on it or anything above it), it comes before the
+ * controls in the same column and so pushes them down, and no control is
+ * inside it. That holds whatever the window size, checked at both sizes from
+ * the issue.
+ */
+describe('messages and the question never cover a control (OL-133, #398)', () => {
+  const SIZES = [[1495, 776], [800, 600]] as const
+  const FLOATING = /(^|\s)(fixed|absolute|sticky)(\s|$)/
+
+  function setWindowSize(width: number, height: number) {
+    vi.stubGlobal('innerWidth', width)
+    vi.stubGlobal('innerHeight', height)
+    vi.stubGlobal('matchMedia', (query: string) => {
+      const min = /min-width:\s*(\d+)px/.exec(query)
+      const max = /max-width:\s*(\d+)px/.exec(query)
+      const matches = (min ? width >= Number(min[1]) : true) && (max ? width <= Number(max[1]) : true)
+      return { matches, media: query, addEventListener: () => {}, removeEventListener: () => {} }
+    })
+  }
+
+  /** Three messages at once, one that goes by itself and two that stay until closed. */
+  function threeMessages() {
+    act(() => {
+      const toasts = useToastStore.getState()
+      toasts.upsertToastByTag('audio-stream', 'Audio stream not applied', 'error', {
+        persistent: true, issues: ['audio stream 4 is not in the feed, using stream 1'],
+      })
+      toasts.addToast('Guest dropped')
+      toasts.upsertToastByTag('ws', 'Controller connection lost', 'error', { persistent: true, onReconnect: () => Promise.resolve() })
+    })
+  }
+
+  /** In the flow: neither it nor anything above it floats. */
+  function expectInFlow(el: HTMLElement) {
+    for (let node: HTMLElement | null = el; node; node = node.parentElement) {
+      expect(node.className.toString(), `${node.tagName} above the strip`).not.toMatch(FLOATING)
+    }
+  }
+
+  /** `first` is a row before `controls` in the same column, and holds none of its buttons. */
+  function expectPushesDown(first: HTMLElement, controls: HTMLElement) {
+    expect(first.contains(controls)).toBe(false)
+    expect(controls.contains(first)).toBe(false)
+    expect(first.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(first).queryAllByRole('button').every((b) => ['Dismiss', 'Reconnect', 'No thanks', 'Open a GitHub issue'].includes(b.getAttribute('aria-label') ?? b.textContent ?? ''))).toBe(true)
+    expect(within(controls).getAllByRole('button').length).toBeGreaterThan(0)
+  }
+
+  it.each(SIZES)('in the new-look controller pop-out at %ix%i: three messages sit above the controls, and close', (w, h) => {
+    setWindowSize(w, h)
+    renderPane('controller')
+    threeMessages()
+
+    const strips = screen.getAllByRole('region', { name: 'Messages' })
+    expect(strips).toHaveLength(1)
+    const strip = strips[0]!
+    expectInFlow(strip)
+    const panel = screen.getByTestId('nl-pop-out')
+    expectPushesDown(strip, panel)
+    // Under the window's bar, not over it.
+    expect(screen.getByTestId('nl-pop-out-bar').compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Take, the transition, Fade to black and the graphics are all in the panel, none in the strip.
+    for (const name of [/^AUTO$/, /^FTB$|Fade to black/]) {
+      const buttons = within(panel).queryAllByRole('button', { name })
+      for (const b of buttons) expect(strip.contains(b)).toBe(false)
+    }
+
+    // Readable and closable, each one, the ones that stay too.
+    expect(within(strip).getAllByTestId('message')).toHaveLength(3)
+    expect(strip.textContent).toContain('audio stream 4 is not in the feed, using stream 1')
+    for (let left = 2; left >= 0; left--) {
+      fireEvent.click(within(strip).getAllByRole('button', { name: 'Dismiss' })[0]!)
+      if (left > 0) expect(within(screen.getByRole('region', { name: 'Messages' })).getAllByTestId('message')).toHaveLength(left)
+    }
+    expect(screen.queryByRole('region', { name: 'Messages' })).toBeNull()
+  })
+
+  it.each(SIZES)('in the new-look audio pop-out at %ix%i: messages sit above the faders and channel buttons', (w, h) => {
+    setWindowSize(w, h)
+    renderPane('audio')
+    threeMessages()
+    const strip = screen.getByRole('region', { name: 'Messages' })
+    expectInFlow(strip)
+    const panel = screen.getByTestId('nl-pop-out')
+    expectPushesDown(strip, panel)
+    for (const control of [...within(panel).queryAllByRole('slider'), ...within(panel).getAllByRole('button')]) {
+      expect(strip.contains(control)).toBe(false)
+    }
+  })
+
+  it.each(READY_LAYOUTS.map((l) => [l.label, l.id] as const))(
+    'on the new-look production screen (%s): one strip, above the page, not over the controller',
+    (_label, id) => {
+      setWindowSize(1495, 776)
+      localStorage.setItem(NEW_LOOK_LAYOUT_KEY, JSON.stringify(applyReadyLayout(defaultLayout(), id)))
+      useLookStore.setState({ look: 'new' })
+      render(
+        <MemoryRouter initialEntries={['/studio?production=p1']}>
+          <Routes>
+            <Route element={<Shell />}>
+              <Route path="/studio" element={<ControllerPage />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      )
+      threeMessages()
+      // Shell's is the only one: the page inside it does not render a second.
+      const strips = screen.getAllByRole('region', { name: 'Messages' })
+      expect(strips).toHaveLength(1)
+      expectInFlow(strips[0]!)
+      const page = screen.getByRole('main')
+      expectPushesDown(strips[0]!, page)
+      expect(page.contains(screen.getByTestId('nl-top-bar'))).toBe(true)
+    },
+  )
+
+  it.each(SIZES)('in the Classic controller pop-out at %ix%i: "what was missing?" sits between the bar and AUTO / FTB', (w, h) => {
+    setWindowSize(w, h)
+    renderPane('controller')
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Classic' }))
+
+    const question = screen.getByRole('dialog', { name: 'What was missing in the new look?' })
+    expectInFlow(question)
+    const auto = screen.getByRole('button', { name: 'AUTO' })
+    const ftb = screen.getByRole('button', { name: 'FTB' })
+    expect(question.contains(auto)).toBe(false)
+    expect(question.contains(ftb)).toBe(false)
+    // The bar, then the question, then the controls: the question pushes them down.
+    const toggle = screen.getByRole('button', { name: 'Try the new look' })
+    expect(toggle.compareDocumentPosition(question) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(question.compareDocumentPosition(auto) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(question.compareDocumentPosition(ftb) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(question.contains(toggle)).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'No thanks' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('button', { name: 'AUTO' })).toBeTruthy()
+  })
+
+  it('on the Classic production screen: "what was missing?" sits under the header, above the controller', () => {
+    setWindowSize(1495, 776)
+    renderMain()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Classic' }))
+    const question = screen.getByRole('dialog', { name: 'What was missing in the new look?' })
+    expectInFlow(question)
+    for (const name of ['AUTO', 'FTB']) {
+      for (const b of screen.queryAllByRole('button', { name })) {
+        expect(question.contains(b)).toBe(false)
+        expect(question.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      }
+    }
+  })
+
+  it('the Classic controller pane sizes itself again when the question takes room, not only on a window resize', () => {
+    const observed: Element[] = []
+    const callbacks: ResizeObserverCallback[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: ResizeObserverCallback) { callbacks.push(cb) }
+      observe(el: Element) { observed.push(el) }
+      unobserve() {}
+      disconnect() {}
+    })
+    renderPane('controller', 'classic')
+    const auto = screen.getByRole('button', { name: 'AUTO' })
+    // The pane that holds AUTO is watched for its own size.
+    expect(observed.some((el) => el.contains(auto))).toBe(true)
+    expect(callbacks.length).toBeGreaterThan(0)
   })
 })

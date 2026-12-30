@@ -23,12 +23,14 @@ export function Shell() {
         {/* Idle-timeout warning surfaced across every Studio view — the mixer's
             own IdleWarningBanner suppresses this one to avoid duplication (#140). */}
         <GlobalIdleBanner />
+        {/* Studio's messages take their own room above the page instead of floating
+            over it, so they never cover a control (OL-133, #398). The only
+            ToastContainer in this window: pages inside Shell do not render one. */}
+        <ToastContainer />
         <main className="flex-1 min-h-0 overflow-hidden flex flex-col">
           <Outlet />
         </main>
       </div>
-
-      <ToastContainer />
     </div>
   )
 }
