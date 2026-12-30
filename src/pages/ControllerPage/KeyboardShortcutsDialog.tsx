@@ -16,7 +16,11 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
-import { Button } from '@/components/ui/Button'
+import { LookButton } from '@/components/look/LookButton'
+import { NlButton } from '@/components/new-look/NlButton'
+import { NlWarning, nlDialog } from '@/components/new-look/nlDialogParts'
+import { cn } from '@/lib/cn'
+import { useLook } from '@/store/look.store'
 import { useKeymapStore } from '@/store/keymap.store'
 import { downloadKeymap, readKeymapFile } from './keymapFile'
 import {
@@ -81,6 +85,10 @@ export function KeyboardShortcutsDialog({ open, onClose }: KeyboardShortcutsDial
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const [ioStatus, setIoStatus] = useState<IoStatus | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // New look (OL-137 part 4, #406): sentence-case title and group names,
+  // purple for the key being changed and for Save, and the warning colour
+  // instead of red. Same capture rules, texts and buttons; Classic unchanged.
+  const isNewLook = useLook() === 'new'
 
   // Re-seed the draft from the live keymap each time the dialog opens so Cancel
   // discards edits and re-opening always reflects persisted state.
@@ -207,51 +215,92 @@ export function KeyboardShortcutsDialog({ open, onClose }: KeyboardShortcutsDial
   return (
     <Modal
       open={open}
-      title="Keyboard Shortcuts"
+      title={isNewLook ? 'Keyboard shortcuts' : 'Keyboard Shortcuts'}
       onClose={onClose}
       className="max-w-2xl"
       footer={
-        <div className="flex items-center justify-between">
+        <div className={isNewLook ? 'flex flex-wrap items-center justify-between gap-2' : 'flex items-center justify-between'}>
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={handleReset}>
+            <LookButton classic="ghost" nl="ghost" size="sm" onClick={handleReset}>
               Reset to defaults
-            </Button>
-            <Button variant="ghost" size="sm" onClick={handleImportClick}>
+            </LookButton>
+            <LookButton classic="ghost" nl="ghost" size="sm" onClick={handleImportClick}>
               Import…
-            </Button>
-            <Button variant="ghost" size="sm" onClick={handleExport}>
+            </LookButton>
+            <LookButton classic="ghost" nl="ghost" size="sm" onClick={handleExport}>
               Export
-            </Button>
+            </LookButton>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="default" size="sm" onClick={onClose}>
+            <LookButton classic="default" size="sm" onClick={onClose}>
               Cancel
-            </Button>
-            <Button variant="primary" size="sm" onClick={handleSave}>
+            </LookButton>
+            <LookButton classic="primary" nl="primary" size="sm" onClick={handleSave}>
               Save
-            </Button>
+            </LookButton>
           </div>
         </div>
       }
     >
       <div className="flex flex-col gap-4">
-        <p className="text-xs text-[--color-text-muted]">
+        <p className={isNewLook ? cn('m-0', nlDialog.muted) : 'text-xs text-[--color-text-muted]'}>
           Click a shortcut to rebind it, then press the key combination you want.
           Press Esc to cancel. Browser-reserved combinations (Ctrl/Cmd + 1–9, W, T)
-          cannot be used. Press <kbd className="font-mono text-[--color-text-primary]">?</kbd> on
+          cannot be used. Press <kbd className={isNewLook ? nlDialog.mono : 'font-mono text-[--color-text-primary]'}>?</kbd> on
           the controller to see a read-only cheat sheet of the active bindings.
         </p>
 
         {ACTION_GROUPS.map((group) => (
           <div key={group.label} className="flex flex-col gap-1">
-            <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-500">
-              {group.label}
-            </span>
-            <div className="flex flex-col border border-zinc-800 rounded overflow-hidden">
+            {isNewLook ? (
+              <h3 className={nlDialog.heading}>{group.label}</h3>
+            ) : (
+              <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-500">
+                {group.label}
+              </span>
+            )}
+            <div className={isNewLook ? nlDialog.rows : 'flex flex-col border border-zinc-800 rounded overflow-hidden'}>
               {group.actions.map((actionId) => {
                 const chord = chordForAction(draft, actionId)
                 const isCapturing = capturing === actionId
                 const rowFeedback = feedback?.actionId === actionId ? feedback : null
+                const description = ACTION_DEFINITIONS[actionId].description
+                if (isNewLook) {
+                  return (
+                    <div key={actionId} className={nlDialog.row}>
+                      <span className="flex-1 min-w-0 text-[13px] text-[var(--nl-text)] truncate">
+                        {description}
+                      </span>
+
+                      {rowFeedback && (
+                        <NlWarning as="span" className="text-[11px] text-right max-w-[260px]">
+                          {rowFeedback.message}
+                        </NlWarning>
+                      )}
+
+                      <NlButton
+                        size="sm"
+                        selected={isCapturing}
+                        onClick={() => (isCapturing ? setCapturing(null) : startCapture(actionId))}
+                        className={cn('nl-mono shrink-0 w-32', isCapturing && 'animate-pulse')}
+                      >
+                        {isCapturing ? 'Press keys…' : chord ? formatChord(chord) : 'Unassigned'}
+                      </NlButton>
+
+                      <NlButton
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleClear(actionId)}
+                        disabled={chord === undefined}
+                        title="Clear binding"
+                        aria-label={`Clear binding: ${description}`}
+                        className="shrink-0 w-7 px-0"
+                      >
+                        ✕
+                      </NlButton>
+                    </div>
+                  )
+                }
                 return (
                   <div
                     key={actionId}
@@ -295,7 +344,10 @@ export function KeyboardShortcutsDialog({ open, onClose }: KeyboardShortcutsDial
           </div>
         ))}
 
-        {ioStatus && (
+        {ioStatus && isNewLook && (ioStatus.kind === 'error'
+          ? <NlWarning className="text-[11px]">{ioStatus.message}</NlWarning>
+          : <p className="m-0 text-[11px] text-[var(--nl-text-muted)]">{ioStatus.message}</p>)}
+        {ioStatus && !isNewLook && (
           <p
             className={
               ioStatus.kind === 'error'

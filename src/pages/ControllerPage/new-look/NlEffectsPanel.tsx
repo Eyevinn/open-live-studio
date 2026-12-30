@@ -375,7 +375,7 @@ function StageBody({ elementId, stage, curveShown, onChange }: {
               if (stage === 'hpf') setHpfToggled(true)
               onChange(stage, { enabled: !params.enabled })
             }}
-            className={cn(rejected('enabled') && 'ring-1 ring-[var(--nl-on-air)]')}
+            className={cn(rejected('enabled') && 'ring-1 ring-[var(--nl-warning)]')}
           >
             {`${TAB_LABELS[stage]} ${params.enabled ? 'on' : 'off'}`}
           </NlButton>
@@ -405,7 +405,7 @@ function StageBody({ elementId, stage, curveShown, onChange }: {
           The limiter currently acts before the master fader, so raising the master can still clip.
         </p>
       )}
-      {error && <p role="alert" className="m-0 text-[11px] text-[var(--nl-on-air)]">{error.message}</p>}
+      {error && <p role="alert" className="m-0 text-[11px] text-[var(--nl-warning)]"><span aria-hidden="true">⚠ </span>{error.message}</p>}
 
       <div className="flex flex-wrap gap-2 min-w-0">
         {curveShown && (

@@ -14,6 +14,7 @@ import { freqToRatio } from '@/lib/audio-curves'
 import type { ApiAudioElement } from '@/lib/api'
 import { useAudioProcessingStore } from '@/store/audioProcessing.store'
 import { useAudioStore } from '@/store/audio.store'
+import { useLookStore } from '@/store/look.store'
 
 const getProcessing = vi.fn()
 vi.mock('@/lib/api', () => ({ audioApi: { getProcessing: (...a: unknown[]) => getProcessing(...a) } }))
@@ -104,6 +105,27 @@ describe('NlEffectsPanel — tabs', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
     flush()
     expect(sent.at(-1)?.params).toEqual({ enabled: false, freq: 80 })
+  })
+
+  it('the number fields have the new style: no red or Classic grey, the warning colour for a wrong value (OL-137 part 4, #406)', () => {
+    useLookStore.setState({ look: 'new' })
+    try {
+      renderFx()
+      const gain = screen.getByRole('textbox', { name: 'Gain' }) as HTMLInputElement
+      fireEvent.change(gain, { target: { value: '25' } })
+      fireEvent.keyDown(gain, { key: 'Enter' })
+      const alert = screen.getByRole('alert')
+      expect(alert.textContent).toMatch(/Must be -20 to 20 dB — not sent/)
+      expect(alert.className).toMatch(/--nl-warning/)
+      expect(gain.className).toMatch(/--nl-warning/)
+      expect(gain.className).toMatch(/focus-visible:outline-\[var\(--nl-accent\)\]/)
+      const panelClasses = Array.from(document.querySelectorAll('[class]')).map((el) => el.getAttribute('class')).join(' ')
+      expect(panelClasses).not.toMatch(/(?:^|\s)[\w:-]*(?:red|zinc|teal)-\d+/)
+      expect(panelClasses).not.toMatch(/--nl-on-air/)
+      expect(sent).toHaveLength(0)
+    } finally {
+      useLookStore.setState({ look: 'classic' })
+    }
   })
 })
 

@@ -4,12 +4,14 @@
  * Nothing changes on the server until Restore is pressed; see
  * `@/lib/configImport` for the contract.
  */
-import { useRef, useState, type DragEvent } from 'react'
+import { useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Modal } from '@/components/ui/Modal'
-import { Button } from '@/components/ui/Button'
+import { LookButton } from '@/components/look/LookButton'
+import { NlWarning, nlDialog } from '@/components/new-look/nlDialogParts'
 import { inputCls, selectCls } from '@/components/ui/ProductionConfigFields'
 import { cn } from '@/lib/cn'
+import { useLook } from '@/store/look.store'
 import { configFileApi, outputsApi, sourcesApi, storageConnectionsApi, ApiError } from '@/lib/api'
 import type { ConfigFile } from '@/lib/configFile'
 import {
@@ -72,6 +74,90 @@ const STATUS_CLASS: Record<PlanItem['status'], string> = {
   conflict: 'text-amber-400',
   invalid: 'text-red-400',
 }
+
+/** Classic's classes for this dialog, as they were. */
+const CLASSIC = {
+  body: 'flex flex-col gap-3 text-sm',
+  planBody: 'flex flex-col gap-4 text-sm',
+  dropZone: 'flex flex-col items-center gap-2 rounded border border-dashed px-4 py-6 text-center',
+  dropOver: 'border-orange-500 bg-orange-500/5',
+  dropIdle: 'border-[--color-border-strong]',
+  secondary: 'text-[--color-text-secondary]',
+  muted: 'text-xs text-[--color-text-muted]',
+  mutedText: 'text-[--color-text-muted]',
+  primary: 'text-[--color-text-primary]',
+  mono: 'font-mono text-[--color-text-primary]',
+  warnings: 'text-xs text-amber-400 list-disc pl-4',
+  fieldset: 'flex flex-col gap-1.5 rounded border border-[--color-border] p-3',
+  legend: 'px-1 text-xs uppercase tracking-wider text-[--color-text-muted]',
+  radio: undefined as string | undefined,
+  heading: 'text-xs font-semibold uppercase tracking-wider text-[--color-text-muted]',
+  applyAll: 'flex items-center gap-2 text-xs text-[--color-text-secondary]',
+  select: cn(selectCls, 'w-auto py-1 text-xs'),
+  input: cn(inputCls, 'py-1 text-xs'),
+  headRow: 'text-left text-[--color-text-muted]',
+  row: 'border-t border-[--color-border] align-top',
+  name: 'py-1.5 pr-3 text-[--color-text-primary] break-all',
+  status: STATUS_CLASS,
+  secretLabel: 'flex flex-col gap-0.5 text-[--color-text-secondary]',
+  link: 'text-orange-500 hover:underline',
+  runWithout: 'self-start text-xs text-[--color-text-muted] hover:text-orange-500 underline',
+  secretsBox: 'rounded border border-amber-500/40 bg-amber-500/5 p-3',
+  secretsHeading: 'text-xs font-semibold uppercase tracking-wider text-amber-400',
+}
+
+/**
+ * The new look's (OL-137 part 4, #406): sentence-case headings, purple for
+ * focus, the drop target and links, no orange, and the warning colour instead
+ * of amber or red. Texts, steps and checks are the same in both looks.
+ */
+const NEW_LOOK: typeof CLASSIC = {
+  body: cn('flex flex-col gap-3', nlDialog.body),
+  planBody: cn('flex flex-col gap-4', nlDialog.body),
+  dropZone: 'flex flex-col items-center gap-2 rounded-[var(--nl-radius-panel)] border border-dashed px-4 py-6 text-center',
+  dropOver: 'border-[var(--nl-accent)] bg-[var(--nl-accent-tint)]',
+  dropIdle: 'border-[var(--nl-line)]',
+  secondary: 'text-[var(--nl-text-muted)]',
+  muted: nlDialog.muted,
+  mutedText: 'text-[var(--nl-text-muted)]',
+  primary: 'text-[var(--nl-text)]',
+  mono: nlDialog.mono,
+  warnings: 'm-0 text-xs text-[var(--nl-warning)] list-disc pl-4',
+  fieldset: 'flex flex-col gap-1.5 m-0 border-0 p-0',
+  legend: cn('mb-1.5 p-0', nlDialog.heading),
+  radio: nlDialog.check,
+  heading: nlDialog.heading,
+  applyAll: 'flex items-center gap-2 text-xs text-[var(--nl-text-muted)]',
+  select: cn(nlDialog.control, 'w-auto'),
+  input: cn(nlDialog.control, 'w-full'),
+  headRow: 'text-left text-[var(--nl-text-muted)]',
+  row: 'border-t border-[var(--nl-line)] align-top',
+  name: 'py-1.5 pr-3 text-[var(--nl-text)] break-all',
+  status: {
+    new: 'text-[var(--nl-accent-text)]',
+    identical: 'text-[var(--nl-text-muted)]',
+    conflict: 'text-[var(--nl-warning)]',
+    invalid: 'text-[var(--nl-warning)]',
+  },
+  secretLabel: 'flex flex-col gap-0.5 text-[var(--nl-text-muted)]',
+  link: nlDialog.link,
+  runWithout: cn('self-start text-xs', nlDialog.link),
+  secretsBox: cn(nlDialog.callout, 'p-3'),
+  secretsHeading: 'm-0 text-xs font-semibold text-[var(--nl-warning)] normal-case tracking-normal',
+}
+
+function useClasses(): typeof CLASSIC {
+  return useLook() === 'new' ? NEW_LOOK : CLASSIC
+}
+
+/** An error or a warning: red in Classic, the warning colour with ⚠ in the new look. */
+function Problem({ alert, as = 'p', className, children }: { alert?: boolean; as?: 'p' | 'span'; className: string; children: ReactNode }) {
+  const isNewLook = useLook() === 'new'
+  if (isNewLook) return <NlWarning as={as} role={alert ? 'alert' : undefined}>{children}</NlWarning>
+  const Tag = as
+  return <Tag role={alert ? 'alert' : undefined} className={className}>{children}</Tag>
+}
+
 
 /** Set one typed secret through the item's own endpoint. */
 async function setSecret(kind: ConfigItemKind, id: string, field: string, value: string): Promise<void> {
@@ -145,6 +231,7 @@ function PickStep({ reading, error, onFile, onClose }: {
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
+  const c = useClasses()
 
   function onDrop(e: DragEvent<HTMLDivElement>) {
     e.preventDefault()
@@ -158,24 +245,21 @@ function PickStep({ reading, error, onFile, onClose }: {
       title="Restore from file"
       onClose={onClose}
       className="max-w-md"
-      footer={<div className="flex justify-end"><Button variant="ghost" onClick={onClose}>Cancel</Button></div>}
+      footer={<div className="flex justify-end"><LookButton classic="ghost" onClick={onClose}>Cancel</LookButton></div>}
     >
-      <div className="flex flex-col gap-3 text-sm">
+      <div className={c.body}>
         <div
           data-testid="restore-drop-zone"
           onDragOver={(e) => { e.preventDefault(); setOver(true) }}
           onDragLeave={() => setOver(false)}
           onDrop={onDrop}
-          className={cn(
-            'flex flex-col items-center gap-2 rounded border border-dashed px-4 py-6 text-center',
-            over ? 'border-orange-500 bg-orange-500/5' : 'border-[--color-border-strong]',
-          )}
+          className={cn(c.dropZone, over ? c.dropOver : c.dropIdle)}
         >
-          <p className="text-[--color-text-secondary]">Drop an Open Live configuration file here</p>
-          <p className="text-xs text-[--color-text-muted]">or</p>
-          <Button size="sm" variant="active" disabled={reading} onClick={() => inputRef.current?.click()}>
+          <p className={c.secondary}>Drop an Open Live configuration file here</p>
+          <p className={c.muted}>or</p>
+          <LookButton size="sm" classic="active" nl="primary" disabled={reading} onClick={() => inputRef.current?.click()}>
             {reading ? 'Checking…' : 'Choose file'}
-          </Button>
+          </LookButton>
           <input
             ref={inputRef}
             type="file"
@@ -185,10 +269,10 @@ function PickStep({ reading, error, onFile, onClose }: {
             onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = '' }}
           />
         </div>
-        <p className="text-xs text-[--color-text-muted]">
+        <p className={c.muted}>
           You will see what the file would change before anything is changed.
         </p>
-        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+        {error && <Problem alert className="text-xs text-red-400">{error}</Problem>}
       </div>
     </Modal>
   )
@@ -215,6 +299,7 @@ function PlanStep({ file, fileName, plan, use, onBack, onClose, onDone }: {
   const [applying, setApplying] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const addPending = usePendingSecretsStore((s) => s.add)
+  const c = useClasses()
 
   const invalid = hasInvalid(plan)
   const prod = plan.production
@@ -294,62 +379,63 @@ function PlanStep({ file, fileName, plan, use, onBack, onClose, onDone }: {
       className="max-w-3xl"
       footer={
         <div className="flex items-center justify-between gap-2">
-          <Button variant="ghost" onClick={onBack} disabled={applying}>Choose another file</Button>
+          <LookButton classic="ghost" nl="ghost" onClick={onBack} disabled={applying}>Choose another file</LookButton>
           <div className="flex gap-2">
-            <Button variant="ghost" onClick={onClose} disabled={applying}>Cancel</Button>
-            <Button variant="active" onClick={() => void restore()} disabled={invalid || applying}>
+            <LookButton classic="ghost" onClick={onClose} disabled={applying}>Cancel</LookButton>
+            <LookButton classic="active" nl="primary" onClick={() => void restore()} disabled={invalid || applying}>
               {applying ? 'Restoring…' : 'Restore'}
-            </Button>
+            </LookButton>
           </div>
         </div>
       }
     >
-      <div className="flex flex-col gap-4 text-sm">
-        <p className="text-[--color-text-secondary]">
-          <span className="font-mono text-[--color-text-primary]">{fileName}</span>
+      <div className={c.planBody}>
+        <p className={c.secondary}>
+          <span className={c.mono}>{fileName}</span>
           {' '}· saved {new Date(file.exportedAt).toLocaleString()} by Open Live {file.openLiveVersion}.
           {' '}Nothing has changed yet.
         </p>
 
         {plan.warnings.length > 0 && (
-          <ul className="text-xs text-amber-400 list-disc pl-4">
+          <ul className={c.warnings}>
             {plan.warnings.map((w, i) => <li key={i}>{w}</li>)}
           </ul>
         )}
 
         {prod && (
-          <fieldset className="flex flex-col gap-1.5 rounded border border-[--color-border] p-3">
-            <legend className="px-1 text-xs uppercase tracking-wider text-[--color-text-muted]">Production</legend>
+          <fieldset className={c.fieldset}>
+            <legend className={c.legend}>Production</legend>
             {!prod.nameTaken ? (
-              <p className="text-[--color-text-primary]">
+              <p className={c.primary}>
                 <span className="font-semibold">{prod.name}</span> will be created as a new production.
               </p>
             ) : (
               <>
-                <p className="text-[--color-text-primary]">
+                <p className={c.primary}>
                   A production named <span className="font-semibold">{prod.name}</span> already exists.
                 </p>
                 <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="radio" name="production-mode" checked={productionMode === 'new'} onChange={() => setProductionMode('new')} disabled={applying} />
+                  <input type="radio" name="production-mode" className={c.radio} checked={productionMode === 'new'} onChange={() => setProductionMode('new')} disabled={applying} />
                   Restore as a new production ({prod.name} (restored))
                 </label>
                 <label className={cn('flex items-center gap-2', replaceProductionBlocked ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer')}>
                   <input
                     type="radio"
                     name="production-mode"
+                    className={c.radio}
                     checked={productionMode === 'replace' && !replaceProductionBlocked}
                     onChange={() => setProductionMode('replace')}
                     disabled={applying || replaceProductionBlocked}
                   />
                   Replace the settings of the existing production
                 </label>
-                {replaceProductionBlocked && <p className="text-xs text-[--color-text-muted]">{REPLACE_ACTIVE_PRODUCTION_REASON}</p>}
+                {replaceProductionBlocked && <p className={c.muted}>{REPLACE_ACTIVE_PRODUCTION_REASON}</p>}
               </>
             )}
           </fieldset>
         )}
 
-        {plan.items.length === 0 && <p className="text-[--color-text-muted]">The file has no I/O items.</p>}
+        {plan.items.length === 0 && <p className={c.mutedText}>The file has no I/O items.</p>}
 
         {groupByKind(plan.items).map(({ kind, items }) => (
           <KindTable
@@ -369,11 +455,11 @@ function PlanStep({ file, fileName, plan, use, onBack, onClose, onDone }: {
         ))}
 
         {invalid && (
-          <p role="alert" className="text-xs text-red-400">
+          <Problem alert className="text-xs text-red-400">
             The file has items that cannot be restored (marked Invalid). Fix or remove them in the file and choose it again.
-          </p>
+          </Problem>
         )}
-        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+        {error && <Problem alert className="text-xs text-red-400">{error}</Problem>}
       </div>
     </Modal>
   )
@@ -394,16 +480,17 @@ function KindTable({ kind, items, resolutions, secrets, noSecret, use, disabled,
 }) {
   const conflicts = items.filter((i) => i.status === 'conflict')
   const choicesForAll = resolutionChoices({ kind })
+  const c = useClasses()
   return (
     <section className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-[--color-text-muted]">{KIND_LABELS[kind]}</h3>
+        <h3 className={c.heading}>{KIND_LABELS[kind]}</h3>
         {conflicts.length > 1 && (
-          <label className="flex items-center gap-2 text-xs text-[--color-text-secondary]">
+          <label className={c.applyAll}>
             Apply the same choice to all {conflicts.length} conflicts
             <select
               aria-label={`Apply the same choice to all ${KIND_LABELS[kind]} conflicts`}
-              className={cn(selectCls, 'w-auto py-1 text-xs')}
+              className={c.select}
               value=""
               disabled={disabled}
               onChange={(e) => { if (e.target.value) onAll(e.target.value as Resolution) }}
@@ -416,7 +503,7 @@ function KindTable({ kind, items, resolutions, secrets, noSecret, use, disabled,
       </div>
       <table className="w-full text-xs">
         <thead>
-          <tr className="text-left text-[--color-text-muted]">
+          <tr className={c.headRow}>
             <th className="py-1 pr-3 font-normal">Name</th>
             <th className="py-1 pr-3 font-normal">Status</th>
             <th className="py-1 font-normal">Details</th>
@@ -455,24 +542,25 @@ function PlanRow({ item, resolution, secrets, noSecret, blockedReason, disabled,
   onNoSecret: (key: string, value: boolean) => void
 }) {
   const needs = item.status === 'invalid' ? [] : (item.needsSecret ?? [])
+  const c = useClasses()
   return (
-    <tr className="border-t border-[--color-border] align-top" data-testid={`plan-row-${item.ref}`}>
-      <td className="py-1.5 pr-3 text-[--color-text-primary] break-all">{item.name}</td>
-      <td className={cn('py-1.5 pr-3 whitespace-nowrap font-medium', STATUS_CLASS[item.status])}>{STATUS_LABELS[item.status]}</td>
+    <tr className={c.row} data-testid={`plan-row-${item.ref}`}>
+      <td className={c.name}>{item.name}</td>
+      <td className={cn('py-1.5 pr-3 whitespace-nowrap font-medium', c.status[item.status])}>{STATUS_LABELS[item.status]}</td>
       <td className="py-1.5 flex flex-col gap-1.5">
-        {item.status === 'invalid' && <span className="text-red-400">{item.reason ?? 'Fails validation.'}</span>}
+        {item.status === 'invalid' && <Problem as="span" className="text-red-400">{item.reason ?? 'Fails validation.'}</Problem>}
         {item.status === 'conflict' && (
           <>
             {item.differingFields && item.differingFields.length > 0 ? (
-              <span className="text-[--color-text-secondary]">
+              <span className={c.secondary}>
                 Differs in: <span className="font-mono">{item.differingFields.join(', ')}</span>
               </span>
             ) : (
-              <span className="text-[--color-text-secondary]">Another item has the same name.</span>
+              <span className={c.secondary}>Another item has the same name.</span>
             )}
             <select
               aria-label={`Choice for ${item.name}`}
-              className={cn(selectCls, 'w-auto py-1 text-xs')}
+              className={c.select}
               value={resolution === 'replace' && blockedReason ? 'keepExisting' : resolution}
               disabled={disabled}
               onChange={(e) => onResolution(e.target.value as Resolution)}
@@ -483,30 +571,31 @@ function PlanRow({ item, resolution, secrets, noSecret, blockedReason, disabled,
                 </option>
               ))}
             </select>
-            {blockedReason && <span className="text-[--color-text-muted]">Replace: {blockedReason}</span>}
+            {blockedReason && <span className={c.mutedText}>Replace: {blockedReason}</span>}
           </>
         )}
         {needs.map((field) => {
           const key = `${item.ref}:${field}`
           return canEnterNow(item.kind, field) ? (
-            <label key={field} className="flex flex-col gap-0.5 text-[--color-text-secondary]">
+            <label key={field} className={c.secretLabel}>
               Needs a {secretLabel(field, item.kind)}: type it now, or set it later
               <input
                 type="password"
                 autoComplete="off"
                 aria-label={`${secretLabel(field, item.kind)} for ${item.name}`}
-                className={cn(inputCls, 'py-1 text-xs')}
+                className={c.input}
                 value={secrets[key] ?? ''}
                 disabled={disabled}
                 onChange={(e) => onSecret(key, e.target.value)}
               />
             </label>
           ) : canRunWithout(item.kind, field) ? (
-            <div key={field} className="flex flex-col gap-0.5 text-[--color-text-secondary]">
+            <div key={field} className={c.secretLabel}>
               <span>Needs a {secretLabel(field, item.kind)}: set it after the restore in its edit dialog, or run without one.</span>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
+                  className={c.radio}
                   aria-label={`Run ${item.name} without ${secretLabel(field, item.kind)}`}
                   checked={noSecret[key] ?? false}
                   disabled={disabled}
@@ -516,7 +605,7 @@ function PlanRow({ item, resolution, secrets, noSecret, blockedReason, disabled,
               </label>
             </div>
           ) : (
-            <span key={field} className="text-[--color-text-secondary]">
+            <span key={field} className={c.secondary}>
               Needs a {secretLabel(field, item.kind)}: set it after the restore in its edit dialog.
             </span>
           )
@@ -542,14 +631,15 @@ const ENTRY_KIND_LABELS: Record<ApplyEntry['kind'], string> = {
 }
 
 function EntryList({ title, entries }: { title: string; entries: ApplyEntry[] }) {
+  const c = useClasses()
   if (entries.length === 0) return null
   return (
     <section>
-      <h3 className="text-xs font-semibold uppercase tracking-wider text-[--color-text-muted]">{title} ({entries.length})</h3>
+      <h3 className={c.heading}>{title} ({entries.length})</h3>
       <ul className="mt-1 flex flex-col gap-0.5">
         {entries.map((e) => (
-          <li key={`${e.kind}:${e.ref}`} className="text-[--color-text-primary]">
-            <span className="text-[--color-text-muted]">{ENTRY_KIND_LABELS[e.kind]}:</span> {e.name ?? e.ref}
+          <li key={`${e.kind}:${e.ref}`} className={c.primary}>
+            <span className={c.mutedText}>{ENTRY_KIND_LABELS[e.kind]}:</span> {e.name ?? e.ref}
           </li>
         ))}
       </ul>
@@ -563,6 +653,7 @@ function SummaryStep({ result, secrets: left, onClose }: {
   onClose: () => void
 }) {
   const dismissPending = usePendingSecretsStore((s) => s.dismiss)
+  const c = useClasses()
   // Fields the operator chose to run without here (studio#269), as `<kind>:<id>:<field>`.
   const [without, setWithout] = useState<ReadonlySet<string>>(() => new Set())
   const secrets = left
@@ -581,45 +672,45 @@ function SummaryStep({ result, secrets: left, onClose }: {
       title="Restore complete"
       onClose={onClose}
       className="max-w-lg"
-      footer={<div className="flex justify-end"><Button variant="active" onClick={onClose}>Done</Button></div>}
+      footer={<div className="flex justify-end"><LookButton classic="active" nl="primary" onClick={onClose}>Done</LookButton></div>}
     >
-      <div className="flex flex-col gap-3 text-sm">
+      <div className={c.body}>
         <EntryList title="Created" entries={created} />
         <EntryList title="Created under a new name" entries={result.renamed} />
         <EntryList title="Replaced" entries={result.replaced} />
         <EntryList title="Reused (already the same)" entries={result.reused} />
         <EntryList title="Skipped (kept existing)" entries={result.skipped} />
         {secrets.length > 0 && (
-          <section className="rounded border border-amber-500/40 bg-amber-500/5 p-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-400">Still needs a secret ({secrets.length})</h3>
-            <p className="mt-1 text-xs text-[--color-text-muted]">
+          <section className={c.secretsBox}>
+            <h3 className={c.secretsHeading}>Still needs a secret ({secrets.length})</h3>
+            <p className={cn('mt-1', c.muted)}>
               Secrets are never saved in a configuration file. Productions that use these items warn before activation until they are set.
             </p>
             <ul className="mt-2 flex flex-col gap-1.5">
               {secrets.map((s) => (
                 <li key={`${s.kind}:${s.id}`} className="flex flex-col">
                   <span>
-                    <Link to={editLink(s.kind, s.id)} onClick={onClose} className="text-orange-500 hover:underline">
+                    <Link to={editLink(s.kind, s.id)} onClick={onClose} className={c.link}>
                       {ENTRY_KIND_LABELS[s.kind]}: {s.name}
                     </Link>
-                    <span className="text-[--color-text-secondary]"> · {s.fields.map((f) => secretLabel(f, s.kind)).join(', ')}</span>
+                    <span className={c.secondary}> · {s.fields.map((f) => secretLabel(f, s.kind)).join(', ')}</span>
                   </span>
                   {s.fields.filter((f) => canRunWithout(s.kind, f)).map((f) => (
                     <button
                       key={f}
                       type="button"
                       onClick={() => runWithout(s.kind, s.id, f)}
-                      className="self-start text-xs text-[--color-text-muted] hover:text-orange-500 underline"
+                      className={c.runWithout}
                     >
                       Run {s.name} without passphrase
                     </button>
                   ))}
                   {s.kind === 'gateway' && (
-                    <span className="text-xs text-[--color-text-muted]">
+                    <span className={c.muted}>
                       Mint a new token for the gateway box (POST /api/v1/gateways/{s.id}/rotate-token).
                     </span>
                   )}
-                  {s.error && <span className="text-xs text-red-400">{s.error}</span>}
+                  {s.error && <Problem as="span" className="text-xs text-red-400">{s.error}</Problem>}
                 </li>
               ))}
             </ul>
