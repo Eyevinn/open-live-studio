@@ -12,7 +12,7 @@ import { useProductionsStore, type Production } from '@/store/productions.store'
 import { AUDIO_VIEW_STORAGE_KEY } from '@/lib/audio-view'
 import { useControllerWs } from '@/hooks/useControllerWs'
 import type { ApiAudioElement } from '@/lib/api'
-import { FADER_CAP_WIDTH_PX, FADER_TICKS, FADER_WIDTH_PX, faderMarkTop } from '@/lib/audio-fader'
+import { FADER_CAP_LEFT_PX, FADER_CAP_WIDTH_PX, FADER_COLUMN_WIDTH_PX, FADER_TICKS, FADER_WIDTH_PX, faderMarkTop } from '@/lib/audio-fader'
 import { MAIN_LOUDNESS_WIDTH, STRIP_MIN_WIDTH } from '@/lib/audio-strip-layout'
 import { NlAudioPanel } from './NlAudioPanel'
 import { AudioPanel } from '../AudioPanel'
@@ -800,7 +800,11 @@ describe('NlAudioPanel — fader cap, name bars, filled On/AFV and widths (OL-12
     expect(input.classList.contains('nl-fader')).toBe(true)
     // New-look classes only: none of Classic's fader rules.
     expect(input.className).not.toMatch(/fader-rotated|fader-handle/)
+    // OL-135 (#400): the input is as wide as the cap, centred on the slot in the column.
     expect(input.style.width).toBe(`${FADER_CAP_WIDTH_PX}px`)
+    expect(input.style.left).toBe(`${FADER_CAP_LEFT_PX}px`)
+    expect(input.style.width).toBe('20px')
+    expect(input.style.left).toBe('3px')
     fireEvent.change(input, { target: { value: '0' } })
     expect(input.getAttribute('aria-valuetext')).toBe('-∞ dB')
     expect(useAudioStore.getState().levels['ch1']).toBe(0)
@@ -811,6 +815,8 @@ describe('NlAudioPanel — fader cap, name bars, filled On/AFV and widths (OL-12
     const f = fader('Cam 1')
     expect(f.style.width).toBe(`${FADER_WIDTH_PX}px`)
     expect(f.querySelector('[data-fader-slot]')).toBeTruthy()
+    // OL-135 (#400): the marks' column keeps its width when the cap gets smaller.
+    expect(f.querySelector<HTMLElement>('[data-fader-slot]')!.parentElement!.style.width).toBe(`${FADER_COLUMN_WIDTH_PX}px`)
     const marks = Array.from(f.querySelectorAll<HTMLElement>('[data-fader-mark]'))
     expect(marks.map((m) => m.dataset.faderMark)).toEqual(FADER_TICKS.map((t) => t.db))
     // As the browser reads `faderMarkTop` (jsdom normalises calc()).
