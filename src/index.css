@@ -423,11 +423,12 @@ select.broadcast-select:focus {
 
 /* ── New-look fader cap (OL-126c, #378) ──────────────────────────────────────
    The audio strips' native range input (NlFader), so the keyboard, aria-valuetext
-   and screen readers keep working. Only the thumb is drawn: a 26 x 38 px cap
+   and screen readers keep working. Only the thumb is drawn: a 20 x 26 px cap (OL-135, #400)
    with a white line across the middle and fine grooves. The slot and the dB
    marks are drawn under it by NlFader; the track itself is transparent.
    Keep the cap size in step with FADER_CAP_WIDTH_PX / FADER_CAP_HEIGHT_PX
-   (src/lib/audio-fader.ts): the marks are placed from them. Classic's
+   (src/lib/audio-fader.ts): the marks are placed from them, and
+   audio-fader.test.ts checks both thumbs against them. Classic's
    .fader-rotated / .fader-handle-* rules above are not used or changed. */
 [data-look='new'] input[type="range"].nl-fader {
   -webkit-appearance: none;
@@ -451,8 +452,8 @@ select.broadcast-select:focus {
   -webkit-appearance: none;
   appearance: none;
   box-sizing: border-box;
-  width: 26px;
-  height: 38px;
+  width: 20px;
+  height: 26px;
   border: 1px solid #0b0d10;
   border-radius: 3px;
   background:
@@ -464,8 +465,8 @@ select.broadcast-select:focus {
 }
 [data-look='new'] input[type="range"].nl-fader::-moz-range-thumb {
   box-sizing: border-box;
-  width: 26px;
-  height: 38px;
+  width: 20px;
+  height: 26px;
   border: 1px solid #0b0d10;
   border-radius: 3px;
   background:

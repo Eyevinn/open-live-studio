@@ -11,7 +11,9 @@ import { isChannelElement } from '@/lib/audio-processing'
 import { groupAudioStrips, stripTrackLabel } from '@/lib/audio-strips'
 import {
   FADER_CAP_HEIGHT_PX,
+  FADER_CAP_LEFT_PX,
   FADER_CAP_WIDTH_PX,
+  FADER_COLUMN_WIDTH_PX,
   FADER_TICKS,
   FADER_VALUES_GAP_PX,
   FADER_WIDTH_PX,
@@ -214,8 +216,11 @@ function NlPeak({ meterId }: { meterId: string }) {
  * cap's white line points at the level it is set to.
  */
 const FADER_STYLE = { width: FADER_WIDTH_PX }
-const FADER_CAP_COLUMN_STYLE = { width: FADER_CAP_WIDTH_PX }
-const FADER_VALUE_LEFT = FADER_CAP_WIDTH_PX + FADER_VALUES_GAP_PX
+// OL-135 (#400): the column keeps its width (so do the marks); the cap and the
+// input are narrower and centred on the slot.
+const FADER_CAP_COLUMN_STYLE = { width: FADER_COLUMN_WIDTH_PX }
+const FADER_INPUT_STYLE = { width: FADER_CAP_WIDTH_PX, left: FADER_CAP_LEFT_PX, writingMode: 'vertical-lr', direction: 'rtl' } as const
+const FADER_VALUE_LEFT = FADER_COLUMN_WIDTH_PX + FADER_VALUES_GAP_PX
 // The slot runs a little past the +20 dB and −∞ marks (half the cap from each end).
 const FADER_SLOT_STYLE = { top: FADER_CAP_HEIGHT_PX / 2 - 3, bottom: FADER_CAP_HEIGHT_PX / 2 - 3 }
 
@@ -262,8 +267,8 @@ function NlFader({ label, level, onChange }: { label: string; level: number; onC
         aria-label={label}
         aria-valuetext={formatVolumeDb(level)}
         title={formatVolumeDb(level)}
-        className="nl-fader absolute left-0 top-0 h-full m-0 p-0 cursor-grab active:cursor-grabbing"
-        style={{ ...FADER_CAP_COLUMN_STYLE, writingMode: 'vertical-lr', direction: 'rtl' }}
+        className="nl-fader absolute top-0 h-full m-0 p-0 cursor-grab active:cursor-grabbing"
+        style={FADER_INPUT_STYLE}
       />
     </div>
   )
