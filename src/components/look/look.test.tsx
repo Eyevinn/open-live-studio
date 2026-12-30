@@ -7,7 +7,7 @@ import { useLookStore } from '@/store/look.store'
 import { NavBar } from '@/components/layout/NavBar'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { ByLook } from './ByLook'
-import { LookToggle } from './LookToggle'
+import { LookToggle, WhatWasMissingBar } from './LookToggle'
 
 // NavBar renders ConnectionStatus, which fetches /status on mount. A real fetch can settle after the
 // test environment is torn down and call setState with no window, so the status request never settles here.
@@ -84,7 +84,7 @@ describe('Back to Classic: what was missing? (OL-118a, #371)', () => {
 
   function goBack() {
     useLookStore.setState({ look: 'new' })
-    render(<LookToggle visible />)
+    render(<><LookToggle visible /><WhatWasMissingBar visible /></>)
     fireEvent.click(screen.getByRole('button', { name: 'Back to Classic' }))
   }
 
@@ -157,6 +157,40 @@ describe('Back to Classic: what was missing? (OL-118a, #371)', () => {
   it('does not ask when switching to the new look', () => {
     render(<LookToggle visible />)
     fireEvent.click(screen.getByRole('button', { name: 'Try the new look' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('what was missing? sits in the page flow (OL-133, #398)', () => {
+  const FLOATING = /(^|\s)(absolute|fixed|sticky)(\s|$)|top-full|z-\[?\d/
+
+  it('the toggle renders only the button; the question is in its own slot', () => {
+    useLookStore.setState({ look: 'classic', askingWhatWasMissing: true })
+    render(<LookToggle visible />)
+    expect(screen.getByRole('button', { name: 'Try the new look' })).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('shows as a full-width bar under the page header, not as a card over the controls', () => {
+    useLookStore.setState({ look: 'new' })
+    const { container } = render(<div><PageHeader title="Studio" actions={<button type="button">AUTO</button>} /><main>page</main></div>)
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Classic' }))
+
+    const question = screen.getByRole('dialog', { name: 'What was missing in the new look?' })
+    const [header, bar, page] = Array.from(container.firstElementChild!.children)
+    // Its own row between the header and the page: it pushes the page down.
+    expect(bar).toBe(question)
+    expect(header!.contains(screen.getByRole('button', { name: 'AUTO' }))).toBe(true)
+    expect(page!.tagName).toBe('MAIN')
+    expect(question.className).toContain('w-full')
+    expect(question.className).not.toMatch(FLOATING)
+    // Not a modal: the header's buttons stay outside it and usable.
+    expect(question.contains(screen.getByRole('button', { name: 'AUTO' }))).toBe(false)
+  })
+
+  it('is not shown in the new look, even while the store still asks', () => {
+    useLookStore.setState({ look: 'new', askingWhatWasMissing: true })
+    render(<WhatWasMissingBar visible />)
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
