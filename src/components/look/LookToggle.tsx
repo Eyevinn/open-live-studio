@@ -15,6 +15,11 @@ import { useLookStore } from '@/store/look.store'
  *
  * Shown since OL-118b (#372): in every page header, the production screen's
  * top bar and every pop-out window's bar. `visible={false}` hides it.
+ *
+ * Renders only the button. The question is `WhatWasMissingBar`, which each
+ * bar that holds the toggle in Classic (PageHeader, the pop-out PaneBar)
+ * renders in the page flow under itself (OL-133, #398), so the question never
+ * covers a control.
  */
 interface LookToggleProps {
   visible?: boolean
@@ -24,7 +29,6 @@ export function LookToggle({ visible = LOOK_TOGGLE_VISIBLE }: LookToggleProps) {
   const look = useLookStore((s) => s.look)
   const setLook = useLookStore((s) => s.setLook)
   const backToClassic = useLookStore((s) => s.backToClassic)
-  const asking = useLookStore((s) => s.askingWhatWasMissing)
   const closeQuestion = useLookStore((s) => s.closeMissingQuestion)
   if (!visible) return null
 
@@ -36,25 +40,37 @@ export function LookToggle({ visible = LOOK_TOGGLE_VISIBLE }: LookToggleProps) {
     )
   }
   return (
-    <div className="relative shrink-0">
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => {
-          closeQuestion()
-          setLook('new')
-        }}
-      >
-        Try the new look
-      </Button>
-      {asking && <WhatWasMissing onClose={closeQuestion} />}
-    </div>
+    <Button
+      variant="ghost"
+      size="sm"
+      className="shrink-0"
+      onClick={() => {
+        closeQuestion()
+        setLook('new')
+      }}
+    >
+      Try the new look
+    </Button>
   )
 }
 
 /**
- * Not a modal: it does not cover the screen, so the operator can keep working
- * in Classic and simply ignore it.
+ * The slot for "What was missing in the new look?" (OL-118a, #371): a
+ * full-width bar in the page flow, rendered by a bar right under itself. It
+ * shows only in Classic while the question is open (state in `look.store`),
+ * and pushes the content down rather than covering it (OL-133, #398).
+ */
+export function WhatWasMissingBar({ visible = LOOK_TOGGLE_VISIBLE }: LookToggleProps) {
+  const look = useLookStore((s) => s.look)
+  const asking = useLookStore((s) => s.askingWhatWasMissing)
+  const closeQuestion = useLookStore((s) => s.closeMissingQuestion)
+  if (!visible || look !== 'classic' || !asking) return null
+  return <WhatWasMissing onClose={closeQuestion} />
+}
+
+/**
+ * Not a modal and not floating: it sits in the page flow and covers nothing, so
+ * the operator can keep working in Classic and simply ignore it.
  */
 function WhatWasMissing({ onClose }: { onClose: () => void }) {
   const [answer, setAnswer] = useState('')
@@ -81,23 +97,26 @@ function WhatWasMissing({ onClose }: { onClose: () => void }) {
       aria-labelledby={titleId}
       onSubmit={submit}
       onKeyDown={onKeyDown}
-      className="absolute right-0 top-full mt-2 z-50 w-80 flex flex-col gap-2 p-3 rounded-lg bg-[#1e1e1e] border border-[var(--color-border-strong)] shadow-[0_4px_24px_rgba(0,0,0,0.4)]"
+      data-testid="what-was-missing"
+      className="shrink-0 w-full flex flex-wrap items-end gap-x-3 gap-y-2 px-3 py-2 bg-[#1e1e1e] border-b border-[var(--color-border-strong)] normal-case tracking-normal"
     >
-      <label id={titleId} htmlFor={`${titleId}-answer`} className="text-sm font-bold text-[--color-text-primary]">
-        {MISSING_QUESTION}
-      </label>
-      <p className="text-xs text-[--color-text-muted]">
-        Optional. Your answer opens a new issue on GitHub, filled in for you to send. Studio sends nothing by itself.
-      </p>
+      <div className="flex flex-col gap-0.5 min-w-[12rem] max-w-sm">
+        <label id={titleId} htmlFor={`${titleId}-answer`} className="text-sm font-bold text-[--color-text-primary]">
+          {MISSING_QUESTION}
+        </label>
+        <p className="m-0 text-xs text-[--color-text-muted]">
+          Optional. Your answer opens a new issue on GitHub, filled in for you to send. Studio sends nothing by itself.
+        </p>
+      </div>
       <textarea
         id={`${titleId}-answer`}
         autoFocus
-        rows={3}
+        rows={2}
         value={answer}
         onChange={(e) => setAnswer(e.target.value)}
-        className="w-full resize-y rounded border border-[var(--color-border-strong)] bg-zinc-900 px-2 py-1 text-sm text-[--color-text-primary] focus:outline-none focus:border-orange-500"
+        className="flex-1 min-w-[12rem] resize-y rounded border border-[var(--color-border-strong)] bg-zinc-900 px-2 py-1 text-sm text-[--color-text-primary] focus:outline-none focus:border-orange-500"
       />
-      <div className="flex justify-end gap-2">
+      <div className="flex justify-end gap-2 shrink-0">
         <Button type="button" variant="ghost" size="sm" onClick={onClose}>
           No thanks
         </Button>

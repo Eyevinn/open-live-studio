@@ -1461,6 +1461,11 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
       />
       )}
 
+      {/* A pop-out window has no Shell, so it shows Studio's messages itself, in a strip
+          under its bar that pushes the panel down instead of covering its buttons
+          (OL-133, #398). Inside Shell, Shell renders the only one. */}
+      {popOut !== undefined && <ToastContainer />}
+
       {/* Pre-deactivation idle-timeout warning, surfaced where the operator
           actually works (#130). Not rendered on the phone tier, which shows the
           operator-lite notice instead of the mixer. */}
@@ -1645,7 +1650,6 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
 
     {/* ── Keyboard shortcuts help overlay (studio#175) ─────────────────────── */}
     <ShortcutsHelpOverlay open={helpOpen} onClose={() => setHelpOpen(false)} keymap={keymap} />
-    <ToastContainer />
     </>
   )
 }
