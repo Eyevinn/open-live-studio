@@ -412,9 +412,10 @@ describe('on the new-look Production options page', () => {
       sources: [
         { sourceId: 'cam-1', mixerInput: 'video_in_0' },
         { sourceId: 'gone', mixerInput: 'video_in_1' },
-        { sourceId: 'phone-1', mixerInput: 'video_in_15', returnFeed: { synced: 'program-minus' }, record: 'off' },
+        { sourceId: 'phone-1', mixerInput: 'video_in_15', returnFeed: { synced: 'program-minus' }, record: 'transcode' },
       ],
       outputAssignments: [{ outputId: 'out-rec' }],
+      inputRecordings: [{ mixerInput: 'video_in_15', sourceId: 'phone-1', sourceName: 'Phone', streamType: 'srt' }],
     })
     useProductionsStore.setState({ productions: [prod] })
     renderInRouter(<NlProductionOptionsPage production={prod} onClose={() => {}} initialSection="sources" />)
@@ -429,7 +430,31 @@ describe('on the new-look Production options page', () => {
     expectNewStyle(badge)
     const box = screen.getByRole('checkbox', { name: 'Record Guest slot 1 to S3' }) as HTMLInputElement
     expect(box.disabled).toBe(false)
-    expectNewStyle(box.closest('[data-testid]')!)
+    expect(box.checked).toBe(true)
+    // "Recording now" sits in the guest record row: sentence case, no Classic red.
+    const row = box.closest('[data-testid]')!
+    expect(row.getAttribute('data-testid')).toMatch(/^record-row-/)
+    expect(within(row as HTMLElement).getByText('Recording now')).toBeTruthy()
+    expectNewStyle(row)
+  })
+
+  it('Classic while live: "Recording now" under a guest slot keeps its Classic label', () => {
+    setLook('classic')
+    vi.spyOn(productionsApi, 'tamsStatus').mockRejectedValue(new Error('not under test'))
+    const prod = production({
+      status: 'active',
+      sources: [
+        { sourceId: 'cam-1', mixerInput: 'video_in_0' },
+        { sourceId: 'phone-1', mixerInput: 'video_in_15', returnFeed: { synced: 'program-minus' }, record: 'transcode' },
+      ],
+      outputAssignments: [{ outputId: 'out-rec' }],
+      inputRecordings: [{ mixerInput: 'video_in_15', sourceId: 'phone-1', sourceName: 'Phone', streamType: 'srt' }],
+    })
+    useProductionsStore.setState({ productions: [prod] })
+    render(<ProductionOptionsModal production={prod} onClose={() => {}} />)
+    const marks = screen.getAllByText('Recording now')
+    expect(marks.length).toBeGreaterThan(0)
+    for (const mark of marks) expect(mark.className).toBe('text-[9px] font-bold uppercase tracking-wider text-red-400')
   })
 
   it('keyboard: Tab reaches every field and button in the rows, the focus is visible, Escape leaves nothing', () => {

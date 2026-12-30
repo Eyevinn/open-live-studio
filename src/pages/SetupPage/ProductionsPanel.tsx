@@ -24,7 +24,7 @@ import {
   RECORD_LIVE_NOTE, RECORD_NO_OUTPUT_WARNING, RECORD_UNSUPPORTED_SOURCE, isRecordableSource, recordingOutputMissing,
   publishedS3Cap, s3CapFromRefusal, s3CapNote, sourceRecordErrorMessage,
 } from '@/lib/input-recording'
-import { CaptureFlowIndicator, RecordTargets, type RecordTarget } from './RecordTargets'
+import { CaptureFlowIndicator, RecordingNowMark, RecordTargets, type RecordTarget } from './RecordTargets'
 import { useTamsStatus } from '@/hooks/useTamsStatus'
 import { useTamsDefaults } from '@/hooks/useTamsDefaults'
 import {
@@ -787,9 +787,7 @@ export function useProductionOptions(production: Production) {
           }
         },
         errorMessage: sourceRecordErrorMessage,
-        status: isActive && recordedNow.has(pad)
-          ? <span className="text-[9px] font-bold uppercase tracking-wider text-red-400">Recording now</span>
-          : null,
+        status: isActive && recordedNow.has(pad) ? <RecordingNowMark /> : null,
       } : null,
       tams: tamsAssignment ? {
         checked: tamsOn,

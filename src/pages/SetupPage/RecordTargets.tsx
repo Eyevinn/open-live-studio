@@ -9,9 +9,13 @@ const TONE_CLASSES: Record<FlowIndicatorTone, string> = {
   red: 'bg-red-500',
 }
 
-/** The new look keeps red for on air (#310): an error or a stall is the warning colour, and the label says which. */
+/**
+ * The new look keeps red for on air (#310): an error or a stall is the warning
+ * colour, and the label says which. Writing is the "next"/healthy green, not the
+ * accent, so it does not read as a selected item.
+ */
 const NL_TONE_CLASSES: Record<FlowIndicatorTone, string> = {
-  green: 'bg-[var(--nl-accent)]',
+  green: 'bg-[var(--nl-next)]',
   amber: 'bg-[var(--nl-warning)]',
   red: 'bg-[var(--nl-warning)]',
 }
@@ -36,6 +40,23 @@ export function CaptureFlowIndicator({ flow, name }: { flow: TamsCaptureFlowStat
     >
       <span className={`inline-block w-2 h-2 rounded-full ${(nl ? NL_TONE_CLASSES : TONE_CLASSES)[tone]}`} aria-hidden="true" />
       {label}
+    </span>
+  )
+}
+
+/**
+ * "Recording now" next to a guest or source S3 box while the production is
+ * live. Classic keeps its uppercase red label; the new look uses sentence case,
+ * muted text and an on-air dot (red means on air there), so the text carries the
+ * state and the colour is not the only signal.
+ */
+export function RecordingNowMark() {
+  const nl = useLook() === 'new'
+  if (!nl) return <span className="text-[9px] font-bold uppercase tracking-wider text-red-400">Recording now</span>
+  return (
+    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--nl-text-muted)]">
+      <span className="inline-block w-2 h-2 rounded-full bg-[var(--nl-on-air)]" aria-hidden="true" />
+      Recording now
     </span>
   )
 }
