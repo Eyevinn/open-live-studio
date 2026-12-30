@@ -19,10 +19,27 @@ export interface ProductionEnd {
 }
 
 const ACTIVATION_POLL_INTERVAL_MS = 1000
-const ACTIVATION_POLL_TIMEOUT_MS = 35000
+export const ACTIVATION_POLL_TIMEOUT_MS = 35000
 // Minimum delay before retrying after a network error — prevents burst-recursion
 // when errors resolve instantly (e.g. DNS NXDOMAIN returning immediately)
 const ACTIVATION_POLL_ERROR_DELAY_MS = 2000
+
+/**
+ * An activation the backend accepted did not reach `active` (studio#394): it
+ * went back to `inactive`/`ended`, or polling gave up after
+ * `ACTIVATION_POLL_TIMEOUT_MS`. `reason` is the backend's `activationError`
+ * when it sends one.
+ */
+export class ActivationFailedError extends Error {
+  constructor(
+    public readonly reason?: string,
+    /** Polling gave up while the production still reported `activating`. */
+    public readonly timedOut = false,
+  ) {
+    super(reason ?? (timedOut ? 'The production did not start in time' : 'The production did not start'))
+    this.name = 'ActivationFailedError'
+  }
+}
 
 export interface Production {
   id: string
@@ -256,14 +273,16 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
             }
           })
 
+          // The last body seen for this request; null when polling timed out.
+          let final: ApiProduction | null = updated
           if (updated.status === 'activating') {
             // Poll until status is no longer 'activating' or timeout is reached
             const deadline = Date.now() + ACTIVATION_POLL_TIMEOUT_MS
-            const poll = async (): Promise<void> => {
+            const poll = async (): Promise<ApiProduction | null> => {
               if (Date.now() >= deadline) {
                 // eslint-disable-next-line no-console -- surfaces activation polling timeout for diagnostics
                 console.warn(`[productions] Activation polling timed out for production ${id}`)
-                return
+                return null
               }
               await new Promise<void>((resolve) => setTimeout(resolve, ACTIVATION_POLL_INTERVAL_MS))
               try {
@@ -286,18 +305,25 @@ export const useProductionsStore = create<ProductionsState & ProductionsActions>
                     applyEnded(prod, polled)
                   }
                 })
-                if (polled.status === 'activating') {
-                  await poll()
-                }
+                return polled.status === 'activating' ? await poll() : polled
               } catch (err) {
                 // eslint-disable-next-line no-console -- surfaces activation poll errors for diagnostics
                 console.error(`[productions] Activation poll error for ${id}:`, err)
                 // Wait before retrying to prevent burst-recursion on instant-failing errors
                 await new Promise<void>((resolve) => setTimeout(resolve, ACTIVATION_POLL_ERROR_DELAY_MS))
-                await poll()
+                return await poll()
               }
             }
-            await poll()
+            final = await poll()
+          }
+
+          // An accepted activate that did not reach `active` is a failure, not
+          // a success (studio#394): the caller must not treat it as running.
+          if (status === 'active') {
+            if (final === null) throw new ActivationFailedError(undefined, true)
+            if (final.status === 'inactive' || final.status === 'ended') {
+              throw new ActivationFailedError(final.activationError)
+            }
           }
         } finally {
           set((state) => { delete state.pendingStatus[id] })

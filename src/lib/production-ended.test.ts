@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isStoppedOnError, parseOutputErrors, parseProductionDeactivated, parseProductionStatus } from './production-ended'
+import { isStoppedOnError, parseOutputErrors, parseProductionDeactivated, parseProductionStatus, readActivationError } from './production-ended'
 
 describe('parseProductionDeactivated', () => {
   it("maps endedReason 'flow-error' to kind 'error' with the error detail", () => {
@@ -110,5 +110,18 @@ describe('parseOutputErrors', () => {
     const again = { ...ENTRY, error: 'later' }
     const input = { ...ENTRY, mixerInput: 'video_in_1', sourceId: 's1', sourceName: 'Cam 1' }
     expect(parseOutputErrors({ outputErrors: [ENTRY, again, input] })).toEqual([ENTRY, input])
+  })
+})
+
+describe('readActivationError (studio#394)', () => {
+  it('reads a trimmed activationError string', () => {
+    expect(readActivationError({ activationError: '  cefsrc missing ' })).toBe('cefsrc missing')
+  })
+
+  it('is undefined when the backend does not send one, or sends a blank or non-string value', () => {
+    expect(readActivationError({})).toBeUndefined()
+    expect(readActivationError({ activationError: '   ' })).toBeUndefined()
+    expect(readActivationError({ activationError: 42 })).toBeUndefined()
+    expect(readActivationError(null)).toBeUndefined()
   })
 })

@@ -4,7 +4,7 @@ import { authenticateWithOpenLive, getApiToken } from './sat.js'
 import type { ActivationWarning } from './activation-warnings.js'
 import type { ConfigFile } from './configFile'
 import type { ConfigImportApplyRequest, ConfigImportApplyResult, ConfigImportPlan } from './configImport'
-import { parseOutputErrors } from './production-ended'
+import { parseOutputErrors, readActivationError } from './production-ended'
 import { parseMultiviewGrid, type MultiviewGrid } from './controller-grid'
 
 // Paths that manage their own error toasts — skip global handler
@@ -466,6 +466,11 @@ export interface ApiProduction {
   /** Last media-pipeline error when `endedReason` is `'flow-error'` (open-live#697). */
   endedError?: string
   /**
+   * Why the last activation failed, short and scrubbed (studio#394). Optional:
+   * an older backend does not send it; `normalizeProduction` reads it with `readActivationError`.
+   */
+  activationError?: string
+  /**
    * Output parts of the running activation that reported a pipeline error
    * (open-live#701). The backend sends it only while `active` and non-empty.
    */
@@ -518,6 +523,7 @@ type RawProduction = {
   recorderType?: 'liverecorder' | 'recorder'
   endedReason?: string
   endedError?: string
+  activationError?: unknown
   outputErrors?: unknown
   startedAt?: unknown
   multiviewGrid?: unknown
@@ -549,6 +555,7 @@ function normalizeProduction(d: RawProduction): ApiProduction {
     recorderType: d.recorderType,
     endedReason: typeof d.endedReason === 'string' ? d.endedReason : undefined,
     endedError: typeof d.endedError === 'string' ? d.endedError : undefined,
+    activationError: readActivationError(d),
     outputErrors: parseOutputErrors(d) ?? undefined,
     startedAt: d.status === 'active' && typeof d.startedAt === 'string' && Number.isFinite(Date.parse(d.startedAt)) ? d.startedAt : undefined,
     multiviewGrid: d.multiviewGrid === undefined ? undefined : parseMultiviewGrid(d.multiviewGrid),

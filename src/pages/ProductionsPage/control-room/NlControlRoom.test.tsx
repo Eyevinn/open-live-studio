@@ -375,3 +375,76 @@ describe('Control room dialogs in the new look (OL-124c)', () => {
     expect(deactivateSpy).not.toHaveBeenCalled()
   })
 })
+
+// A failed activation (studio#394): the backend accepts it (`activating`), then
+// the production goes back to `inactive`. The row says so until dismissed or
+// the next Activate, and the failed production is never made the active one.
+describe('Failed activation (studio#394)', () => {
+  const CEF = 'This Strom cannot run HTML sources (cefsrc missing)'
+
+  async function activateMorning(activationError?: string) {
+    vi.spyOn(productionsApi, 'activate').mockResolvedValue({ ...morning, status: 'activating' })
+    vi.spyOn(productionsApi, 'get').mockResolvedValue({ ...morning, status: 'inactive', activationError })
+    renderRoom([morning])
+    await waitFor(() => expect(screen.getByText('Morning Show')).toBeTruthy())
+    await waitFor(() => expect(useSourcesStore.getState().sources).toHaveLength(2))
+    await waitFor(() => expect(useOutputsStore.getState().outputs).toHaveLength(2))
+    fireEvent.click(screen.getByRole('button', { name: 'Activate' }))
+  }
+
+  const failureAlert = async (text: string) => {
+    const message = await screen.findByText(text, {}, { timeout: 4000 })
+    return message.closest('[role="alert"]') as HTMLElement
+  }
+
+  it('new look: shows the reason on the row, does not make it active, and Dismiss hides it', async () => {
+    await activateMorning(CEF)
+    const alert = await failureAlert(`Morning Show did not start: ${CEF}`)
+    expect(alert).toBeTruthy()
+    expect(screen.getByText('Morning Show').closest('li')!.contains(alert)).toBe(true)
+    expect(useProductionStore.getState().activeProductionId).toBeNull()
+    expect(screen.getByRole('button', { name: 'Activate' })).toBeTruthy()
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Dismiss error for Morning Show' }))
+    expect(screen.queryByText(`Morning Show did not start: ${CEF}`)).toBeNull()
+  })
+
+  it('new look: the error clears on the next Activate', async () => {
+    await activateMorning()
+    await failureAlert('Morning Show did not start.')
+    vi.spyOn(productionsApi, 'activate').mockReturnValue(new Promise<ApiProduction>(() => {}))
+    fireEvent.click(screen.getByRole('button', { name: 'Activate' }))
+    expect(screen.queryByText('Morning Show did not start.')).toBeNull()
+  })
+
+  it('Classic: shows the error as an alert, does not make it active, and Dismiss hides it', async () => {
+    useLookStore.setState({ look: 'classic' })
+    await activateMorning(CEF)
+    const alert = await failureAlert(`Morning Show did not start: ${CEF}`)
+    expect(alert).toBeTruthy()
+    expect(useProductionStore.getState().activeProductionId).toBeNull()
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Dismiss error for Morning Show' }))
+    expect(screen.queryByText(`Morning Show did not start: ${CEF}`)).toBeNull()
+  })
+
+  it('Classic: the error clears on the next Activate', async () => {
+    useLookStore.setState({ look: 'classic' })
+    await activateMorning()
+    await failureAlert('Morning Show did not start.')
+    vi.spyOn(productionsApi, 'activate').mockReturnValue(new Promise<ApiProduction>(() => {}))
+    fireEvent.click(screen.getByRole('button', { name: 'Activate' }))
+    expect(screen.queryByText('Morning Show did not start.')).toBeNull()
+  })
+
+  it('a production that reaches active is made the active one', async () => {
+    vi.spyOn(productionsApi, 'activate').mockResolvedValue({ ...morning, status: 'activating' })
+    vi.spyOn(productionsApi, 'get').mockResolvedValue({ ...morning, status: 'active' })
+    renderRoom([morning])
+    await waitFor(() => expect(useOutputsStore.getState().outputs).toHaveLength(2))
+    await waitFor(() => expect(useSourcesStore.getState().sources).toHaveLength(2))
+    fireEvent.click(screen.getByRole('button', { name: 'Activate' }))
+    await waitFor(() => expect(useProductionStore.getState().activeProductionId).toBe('p-morning'), { timeout: 4000 })
+    expect(screen.queryByText(/did not start/)).toBeNull()
+  })
+})
