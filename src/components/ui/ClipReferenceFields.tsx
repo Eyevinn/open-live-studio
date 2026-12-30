@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import { BucketBrowserModal } from '@/components/ui/BucketBrowserModal'
 import { Button } from '@/components/ui/Button'
+import { NlButton, NlSelectField, NlTextField } from '@/components/new-look'
 import { inputCls, labelCls } from '@/components/ui/SrtDirectionFields'
 import { CLIP_REF_LABELS, type ClipRefState, type ClipRefType } from '@/lib/clipRef'
 import { DEFAULT_STORAGE_CONNECTION_ID, isS3Connection } from '@/lib/api'
 import { clipPickerConnections } from '@/lib/storageConnection'
 import { useStorageStore } from '@/store/storage.store'
+import { useLook } from '@/store/look.store'
 
 /**
  * Storage-connection picker for an `s3` reference (studio#217). Offers the
@@ -30,6 +32,8 @@ function ConnectionPicker({ value, onChange }: { value: ClipRefState; onChange: 
   const currentListed = !current || options.some((c) => c.id === current)
   const currentStored = connections.find((c) => c.id === current)
 
+  const isNewLook = useLook() === 'new'
+
   function choose(id: string) {
     const picked = options.find((c) => c.id === id)
     onChange({
@@ -40,26 +44,49 @@ function ConnectionPicker({ value, onChange }: { value: ClipRefState; onChange: 
     })
   }
 
+  const optionList = (
+    <>
+      <option value="">{defaultEntry ? defaultEntry.name : 'Default (instance storage)'}</option>
+      {options.map((c) => (
+        <option key={c.id} value={c.id}>{c.name}{c.defaultBucket ? ` (${c.defaultBucket})` : ''}</option>
+      ))}
+      {!currentListed && (
+        <option value={current}>
+          {currentStored
+            ? `${currentStored.name} (${isS3Connection(currentStored) ? `role: ${currentStored.role}` : 'TAMS gateway, not for clips'})`
+            : loaded ? `Unknown connection (${current})` : `${current} (loading…)`}
+        </option>
+      )}
+    </>
+  )
+  const missing = loaded && !currentListed && !currentStored && !loadError
+
+  if (isNewLook) {
+    return (
+      <div className="flex flex-col gap-1">
+        <NlSelectField label="Storage connection" value={current} onChange={(e) => choose(e.target.value)}>
+          {optionList}
+        </NlSelectField>
+        {loadError && (
+          <p className="m-0 text-[11px] text-[var(--nl-text-muted)]">Could not load storage connections: {loadError}</p>
+        )}
+        {missing && (
+          <p role="alert" className="m-0 text-xs text-[var(--nl-warning)]">This connection no longer exists; cueing the clip will fail until another is chosen.</p>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div>
       <label className={labelCls}>Storage Connection</label>
       <select value={current} onChange={(e) => choose(e.target.value)} className={inputCls}>
-        <option value="">{defaultEntry ? defaultEntry.name : 'Default (instance storage)'}</option>
-        {options.map((c) => (
-          <option key={c.id} value={c.id}>{c.name}{c.defaultBucket ? ` (${c.defaultBucket})` : ''}</option>
-        ))}
-        {!currentListed && (
-          <option value={current}>
-            {currentStored
-              ? `${currentStored.name} (${isS3Connection(currentStored) ? `role: ${currentStored.role}` : 'TAMS gateway, not for clips'})`
-              : loaded ? `Unknown connection (${current})` : `${current} (loading…)`}
-          </option>
-        )}
+        {optionList}
       </select>
       {loadError && (
         <p className="text-xs text-[--color-text-muted] mt-1">Could not load storage connections: {loadError}</p>
       )}
-      {loaded && !currentListed && !currentStored && !loadError && (
+      {missing && (
         <p className="text-xs text-amber-400 mt-1">This connection no longer exists; cueing the clip will fail until another is chosen.</p>
       )}
     </div>
@@ -84,7 +111,67 @@ export function ClipReferenceFields({
 }) {
   // Read-only bucket browser behind the Browse button (studio#218).
   const [browsing, setBrowsing] = useState(false)
+  const typeLabelId = useId()
   const closeBrowser = useCallback(() => setBrowsing(false), [])
+  const isNewLook = useLook() === 'new'
+  const browser = browsing && (
+    <BucketBrowserModal
+      connectionId={value.connectionId}
+      formBucket={value.bucket}
+      onPick={(bucket, key) => { onChange({ ...value, bucket, key }); setBrowsing(false) }}
+      onClose={closeBrowser}
+    />
+  )
+
+  // New look (OL-136, #401): the same fields and checks in the new-look
+  // controls — sentence-case labels, purple for the chosen type, no orange.
+  if (isNewLook) {
+    return (
+      <>
+        <div className="flex flex-col gap-1">
+          <span id={typeLabelId} className="text-xs font-medium text-[var(--nl-text-muted)]">Reference type</span>
+          <div role="group" aria-labelledby={typeLabelId} className="grid grid-cols-2 gap-2">
+            {(Object.keys(CLIP_REF_LABELS) as ClipRefType[]).map((t) => (
+              <NlButton key={t} selected={value.type === t} onClick={() => onChange({ ...value, type: t })}>
+                {CLIP_REF_LABELS[t]}
+              </NlButton>
+            ))}
+          </div>
+        </div>
+        {value.type === 'url' ? (
+          <NlTextField
+            label="Clip URL"
+            value={value.url}
+            placeholder="https://example.com/clip.mp4"
+            onChange={(e) => onChange({ ...value, url: e.target.value })}
+          />
+        ) : (
+          <>
+            <ConnectionPicker value={value} onChange={onChange} />
+            <NlTextField
+              label="Bucket"
+              value={value.bucket}
+              placeholder="my-clips"
+              onChange={(e) => onChange({ ...value, bucket: e.target.value })}
+            />
+            <div className="flex items-end gap-2">
+              <NlTextField
+                label="Object key"
+                className="flex-1"
+                value={value.key}
+                placeholder="highlights/clip.mp4"
+                onChange={(e) => onChange({ ...value, key: e.target.value })}
+              />
+              <NlButton onClick={() => setBrowsing(true)}>Browse</NlButton>
+            </div>
+            {browser}
+          </>
+        )}
+        {error && <p role="alert" className="m-0 text-xs text-[var(--nl-warning)]">{error}</p>}
+      </>
+    )
+  }
+
   return (
     <>
       <div>
@@ -143,14 +230,7 @@ export function ClipReferenceFields({
               <Button type="button" variant="default" onClick={() => setBrowsing(true)}>Browse</Button>
             </div>
           </div>
-          {browsing && (
-            <BucketBrowserModal
-              connectionId={value.connectionId}
-              formBucket={value.bucket}
-              onPick={(bucket, key) => { onChange({ ...value, bucket, key }); setBrowsing(false) }}
-              onClose={closeBrowser}
-            />
-          )}
+          {browser}
         </>
       )}
       {error && <p className="text-xs text-red-400 mt-1">{error}</p>}

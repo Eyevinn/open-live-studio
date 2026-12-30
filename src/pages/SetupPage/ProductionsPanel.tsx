@@ -24,7 +24,7 @@ import {
   RECORD_LIVE_NOTE, RECORD_NO_OUTPUT_WARNING, RECORD_UNSUPPORTED_SOURCE, isRecordableSource, recordingOutputMissing,
   publishedS3Cap, s3CapFromRefusal, s3CapNote, sourceRecordErrorMessage,
 } from '@/lib/input-recording'
-import { CaptureFlowIndicator, RecordTargets, type RecordTarget } from './RecordTargets'
+import { CaptureFlowIndicator, RecordingNowMark, RecordTargets, type RecordTarget } from './RecordTargets'
 import { useTamsStatus } from '@/hooks/useTamsStatus'
 import { useTamsDefaults } from '@/hooks/useTamsDefaults'
 import {
@@ -40,6 +40,7 @@ import { useIntercomConnectionStore } from '@/store/intercomConnection.store'
 import { ByLook } from '@/components/look/ByLook'
 import { useLook } from '@/store/look.store'
 import { NlButton, NlDialog } from '@/components/new-look'
+import { cn } from '@/lib/cn'
 import { NlNewProductionPage, NlProductionOptionsPage } from './new-look/NlProductionOptionsPage'
 import type { OptionsSectionId } from './new-look/productionOptionsSections'
 import { NlControlRoom } from '@/pages/ProductionsPage/control-room/NlControlRoom'
@@ -116,6 +117,46 @@ function guestSlotAssignments<T extends { mixerInput: string; returnFeed?: unkno
 }
 
 // ---------------------------------------------------------------------------
+// New-look parts of the production rows (OL-137 part 2, studio#404). Classic's
+// markup below stays as it was; each row branches on `useLook() === 'new'`.
+// ---------------------------------------------------------------------------
+
+/** A row's select in the new look: the same control as `NlSelectField`, without its visible label. */
+const NL_SELECT_CLS = cn(
+  'w-full h-8 px-2 rounded-[var(--nl-radius-control)] border-0 bg-[var(--nl-field)] text-[var(--nl-text)] text-xs cursor-pointer',
+  'font-[family-name:var(--nl-font-sans)] normal-case tracking-normal',
+  'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--nl-accent)]',
+  'disabled:opacity-50 disabled:cursor-not-allowed',
+)
+/** A select whose value is a problem (a missing source): the warning colour, not red (#310). */
+const NL_SELECT_WARNING_CLS = 'text-[var(--nl-warning)] shadow-[inset_0_0_0_1.5px_var(--nl-warning)]'
+const NL_NOTE_CLS = 'm-0 text-[11px] text-[var(--nl-text-muted)]'
+
+/** Icon beside a problem; the text next to it says what is wrong. */
+function NlWarningMark() {
+  return <span aria-hidden="true" className="text-[var(--nl-warning)] text-xs leading-none shrink-0">⚠</span>
+}
+
+/** A row's ✕ in the new look: same label, title and rules as Classic's, no red on hover. */
+function NlRemoveButton(props: { onClick: () => void; disabled: boolean; title: string; 'aria-label': string; 'aria-describedby'?: string }) {
+  return (
+    <NlButton variant="ghost" size="sm" className="w-7 px-0 shrink-0" {...props}>
+      <span aria-hidden="true">✕</span>
+    </NlButton>
+  )
+}
+
+/** A problem the row refuses, in the warning colour with an icon (#310). */
+function NlRowWarning({ children }: { children: ReactNode }) {
+  return (
+    <p className="m-0 flex items-start gap-1 text-[11px] text-[var(--nl-warning)]" role="alert">
+      <NlWarningMark />
+      <span>{children}</span>
+    </p>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // Source slot row — one input
 // ---------------------------------------------------------------------------
 
@@ -137,9 +178,37 @@ interface SlotRowProps {
 
 export function SlotRow({ index, currentSourceId, excludeIds = [], canRemove, removeDisabledReasonId, onChange, onRemove, children }: SlotRowProps) {
   const sources = useSourcesStore((s) => s.sources)
+  const look = useLook()
   // The assigned source no longer exists (studio#260): show its id as the
   // flagged current value instead of a blank select, so it can be removed.
   const missing = !!currentSourceId && !sources.some((s) => s.id === currentSourceId) && !(currentSourceId in VIRTUAL_SOURCE_NAMES)
+  const options = <SourceOptions sources={sources} currentSourceId={currentSourceId} excludeIds={excludeIds} missing={missing} />
+  if (look === 'new') {
+    return (
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          {missing && <NlWarningMark />}
+          <select
+            value={currentSourceId}
+            onChange={(e) => onChange(e.target.value)}
+            aria-label={`Input ${index + 1} source`}
+            aria-invalid={missing || undefined}
+            className={cn(NL_SELECT_CLS, 'flex-1', missing && NL_SELECT_WARNING_CLS)}
+          >
+            {options}
+          </select>
+          <NlRemoveButton
+            onClick={onRemove}
+            disabled={!canRemove}
+            title={canRemove ? 'Remove input' : MIN_INPUTS_NOTE}
+            aria-label={`Remove input ${index + 1}`}
+            aria-describedby={canRemove ? undefined : removeDisabledReasonId}
+          />
+        </div>
+        {children}
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-2">
@@ -150,34 +219,7 @@ export function SlotRow({ index, currentSourceId, excludeIds = [], canRemove, re
           aria-invalid={missing || undefined}
           className={`${selectCls} flex-1${missing ? ' border-red-500 text-red-400' : ''}`}
         >
-          <option value="">— unassigned —</option>
-          {missing && <option value={currentSourceId}>{missingSourceLabel(currentSourceId)}</option>}
-          {Object.entries(
-            sources.filter((s) => s.id === currentSourceId || !excludeIds.includes(s.id)).sort((a, b) => a.name.localeCompare(b.name)).reduce<Record<string, typeof sources>>((acc, s) => {
-              ;(acc[s.streamType] ??= []).push(s)
-              return acc
-            }, {}),
-          )
-            .sort(([a], [b]) => {
-              const ORDER = ['srt', 'efp', 'html', 'whip']
-              const ai = ORDER.indexOf(a), bi = ORDER.indexOf(b)
-              if (ai !== -1 && bi !== -1) return ai - bi
-              if (ai !== -1) return -1
-              if (bi !== -1) return 1
-              return a.localeCompare(b)
-            })
-            .map(([type, group]) => (
-              <optgroup key={type} label={STREAM_TYPE_LABELS[type as keyof typeof STREAM_TYPE_LABELS] ?? type.toUpperCase()}>
-                {group.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </optgroup>
-            ))}
-          <optgroup label="WebRTC">
-            <option value="Whip">WHIP Input</option>
-          </optgroup>
-          <optgroup label="Virtual Sources">
-            <option value="__test1__">Pinwheel</option>
-            <option value="__test2__">Colors</option>
-          </optgroup>
+          {options}
         </select>
         <button
           type="button"
@@ -193,6 +235,47 @@ export function SlotRow({ index, currentSourceId, excludeIds = [], canRemove, re
       </div>
       {children}
     </div>
+  )
+}
+
+/** The options of an input's source select; the same in both looks. */
+function SourceOptions({ sources, currentSourceId, excludeIds, missing }: {
+  sources: ReturnType<typeof useSourcesStore.getState>['sources']
+  currentSourceId: string
+  excludeIds: string[]
+  missing: boolean
+}) {
+  return (
+    <>
+      <option value="">— unassigned —</option>
+      {missing && <option value={currentSourceId}>{missingSourceLabel(currentSourceId)}</option>}
+      {Object.entries(
+        sources.filter((s) => s.id === currentSourceId || !excludeIds.includes(s.id)).sort((a, b) => a.name.localeCompare(b.name)).reduce<Record<string, typeof sources>>((acc, s) => {
+          ;(acc[s.streamType] ??= []).push(s)
+          return acc
+        }, {}),
+      )
+        .sort(([a], [b]) => {
+          const ORDER = ['srt', 'efp', 'html', 'whip']
+          const ai = ORDER.indexOf(a), bi = ORDER.indexOf(b)
+          if (ai !== -1 && bi !== -1) return ai - bi
+          if (ai !== -1) return -1
+          if (bi !== -1) return 1
+          return a.localeCompare(b)
+        })
+        .map(([type, group]) => (
+          <optgroup key={type} label={STREAM_TYPE_LABELS[type as keyof typeof STREAM_TYPE_LABELS] ?? type.toUpperCase()}>
+            {group.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </optgroup>
+        ))}
+      <optgroup label="WebRTC">
+        <option value="Whip">WHIP Input</option>
+      </optgroup>
+      <optgroup label="Virtual Sources">
+        <option value="__test1__">Pinwheel</option>
+        <option value="__test2__">Colors</option>
+      </optgroup>
+    </>
   )
 }
 
@@ -219,13 +302,19 @@ interface GfxSlotRowProps {
 
 export function GfxSlotRow({ dskInput: _dskInput, currentGraphicId, onChange, label }: GfxSlotRowProps) {
   const graphics = useGraphicsStore((s) => s.graphics)
+  const look = useLook()
+  const options = (
+    <>
+      <option value="">— none —</option>
+      {[...graphics].sort((a, b) => a.name.localeCompare(b.name)).map((g) => (
+        <option key={g.id} value={g.id}>{g.name}</option>
+      ))}
+    </>
+  )
   return (
     <div className="flex items-center gap-2">
-      <select value={currentGraphicId} onChange={(e) => onChange(e.target.value)} className={`${selectCls} flex-1`} aria-label={label}>
-        <option value="">— none —</option>
-        {[...graphics].sort((a, b) => a.name.localeCompare(b.name)).map((g) => (
-          <option key={g.id} value={g.id}>{g.name}</option>
-        ))}
+      <select value={currentGraphicId} onChange={(e) => onChange(e.target.value)} className={look === 'new' ? cn(NL_SELECT_CLS, 'flex-1') : `${selectCls} flex-1`} aria-label={label}>
+        {options}
       </select>
     </div>
   )
@@ -251,20 +340,29 @@ interface GuestSlotsFieldProps {
   showHeading?: boolean
 }
 
+const GUEST_SLOTS_HELP = "Reserved return-feed mixer inputs for guest calling. Invite a guest into a slot from the Guests panel once the production is active. A WHIP slot takes the guest's camera and mic from the browser. An SRT/EFP slot takes them from that encoder (a phone on cellular, say); the invite then plays the return only. Either way the guest hears a mix-minus (or full program) return."
+
 export function GuestSlotsField({ slots, maxAvailable, usedSourceIds, onCountChange, onSourceChange, renderSlotExtra, showHeading = true }: GuestSlotsFieldProps) {
   const sources = useSourcesStore((s) => s.sources)
+  const nl = useLook() === 'new'
   return (
     <div className="flex flex-col gap-2">
-      {showHeading && (
+      {showHeading && (nl ? (
+        // The new look shows help as a hint, not a hover-only "i" (as NlPropertyFields does, #383).
+        <div className="flex flex-col gap-0.5">
+          <span className="text-xs font-medium text-[var(--nl-text-muted)]">Guest slots</span>
+          <p className={NL_NOTE_CLS}>{GUEST_SLOTS_HELP}</p>
+        </div>
+      ) : (
         <div className="flex items-center gap-1">
           <span className="text-xs uppercase tracking-wider text-orange-500">Guest Slots</span>
-          <InfoTip text="Reserved return-feed mixer inputs for guest calling. Invite a guest into a slot from the Guests panel once the production is active. A WHIP slot takes the guest's camera and mic from the browser. An SRT/EFP slot takes them from that encoder (a phone on cellular, say); the invite then plays the return only. Either way the guest hears a mix-minus (or full program) return." />
+          <InfoTip text={GUEST_SLOTS_HELP} />
         </div>
-      )}
+      ))}
       <select
         value={Math.min(slots.length, maxAvailable)}
         onChange={(e) => onCountChange(parseInt(e.target.value, 10))}
-        className={selectCls}
+        className={nl ? NL_SELECT_CLS : selectCls}
         aria-label="Guest slots"
       >
         {Array.from({ length: maxAvailable + 1 }, (_, n) => n).map((n) => (
@@ -284,8 +382,8 @@ export function GuestSlotsField({ slots, maxAvailable, usedSourceIds, onCountCha
         return (
           <div key={i} className="flex flex-col gap-1">
             <div className="flex items-center gap-2">
-              <span className="text-xs text-[--color-text-muted] w-12 shrink-0">Slot {i + 1}</span>
-              <select value={sourceId} onChange={(e) => onSourceChange(i, e.target.value)} className={`${selectCls} flex-1`} aria-label={`Guest slot ${i + 1} source`}>
+              <span className={nl ? 'text-xs text-[var(--nl-text-muted)] w-12 shrink-0' : 'text-xs text-[--color-text-muted] w-12 shrink-0'}>Slot {i + 1}</span>
+              <select value={sourceId} onChange={(e) => onSourceChange(i, e.target.value)} className={nl ? cn(NL_SELECT_CLS, 'flex-1') : `${selectCls} flex-1`} aria-label={`Guest slot ${i + 1} source`}>
                 <option value={GUEST_SLOT_WHIP}>WHIP (guest camera)</option>
                 {RETURN_ONLY_STREAM_TYPES.map((type) => {
                   const group = options.filter((s) => s.streamType === type)
@@ -303,7 +401,7 @@ export function GuestSlotsField({ slots, maxAvailable, usedSourceIds, onCountCha
         )
       })}
       {maxAvailable < MAX_GUEST_SLOTS && (
-        <p className="text-[10px] text-[--color-text-muted] italic">
+        <p className={nl ? NL_NOTE_CLS : 'text-[10px] text-[--color-text-muted] italic'}>
           Reduce Source inputs to add more guest slots — each guest slot reserves a mixer input.
         </p>
       )}
@@ -335,6 +433,8 @@ function outputSlotConflict(slotIds: string[], slotIndex: number, candidateId: s
 
 /** "Recording" tag on a production output slot (studio#219). */
 export function RecordingTag() {
+  const look = useLook()
+  if (look === 'new') return <NlTag>Recording</NlTag>
   return (
     <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 shrink-0">Recording</span>
   )
@@ -353,6 +453,7 @@ interface OutputSlotRowProps {
 
 export function OutputSlotRow({ value, slotIndex, usedIds, canRemove, onChange, onRemove }: OutputSlotRowProps) {
   const outputs = useOutputsStore((s) => s.outputs)
+  const look = useLook()
   const [refused, setRefused] = useState<string | null>(null)
   const selected = outputs.find((o) => o.id === value)
   const isRecording = isRecordingOutput(selected)
@@ -373,44 +474,69 @@ export function OutputSlotRow({ value, slotIndex, usedIds, canRemove, onChange, 
     }
   }
 
+  const options = (
+    <>
+      <option value="">— none —</option>
+      {Object.entries(
+        [...outputs]
+          .filter((o) => o.outputType !== 'whep')
+          .filter((o) => o.id === value || !usedIds.includes(o.id))
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .reduce<Record<string, typeof outputs>>((acc, o) => {
+            ;(acc[o.outputType] ??= []).push(o)
+            return acc
+          }, {}),
+      )
+        .sort(([a], [b]) => {
+          const ORDER = ['mpegtssrt', 'efpsrt', 'rtmp', 'recording', 'tams']
+          const ai = ORDER.indexOf(a), bi = ORDER.indexOf(b)
+          if (ai !== -1 && bi !== -1) return ai - bi
+          if (ai !== -1) return -1
+          if (bi !== -1) return 1
+          return a.localeCompare(b)
+        })
+        .map(([type, group]) => (
+          <optgroup key={type} label={OUTPUT_TYPE_LABELS[type] ?? type.toUpperCase()}>
+            {group.map((o) => {
+              const blocked = outputSlotConflict(usedIds, slotIndex, o.id, outputs) !== null
+              const rule = isTamsOutput(o) ? 'one TAMS output per production' : 'one Recording per production'
+              return (
+                <option key={o.id} value={o.id} disabled={blocked}>
+                  {blocked ? `${o.name} (${rule})` : o.name}
+                </option>
+              )
+            })}
+          </optgroup>
+        ))}
+    </>
+  )
+
+  if (look === 'new') {
+    return (
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          {isRecording && <RecordingTag />}
+          {isTams && <TamsTag />}
+          <select value={value} onChange={(e) => void handleChange(e.target.value)} className={cn(NL_SELECT_CLS, 'flex-1')} aria-label={`Output ${slotIndex + 1}`}>
+            {options}
+          </select>
+          <NlRemoveButton onClick={onRemove} disabled={!canRemove} title="Remove output" aria-label={`Remove output ${slotIndex + 1}`} />
+        </div>
+        {isRecording && <p className={NL_NOTE_CLS}>{RECORDING_SLOT_HELP}</p>}
+        {isRecording && otherRecordings && <p className={NL_NOTE_CLS}>{ONE_RECORDING_PER_PRODUCTION}</p>}
+        {isTams && otherTams && <p className={NL_NOTE_CLS}>{ONE_TAMS_PER_PRODUCTION}</p>}
+        {refused && <NlRowWarning>{refused}</NlRowWarning>}
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-2">
         {isRecording && <RecordingTag />}
         {isTams && <TamsTag />}
         <select value={value} onChange={(e) => void handleChange(e.target.value)} className={`${selectCls} flex-1`} aria-label={`Output ${slotIndex + 1}`}>
-          <option value="">— none —</option>
-          {Object.entries(
-            [...outputs]
-              .filter((o) => o.outputType !== 'whep')
-              .filter((o) => o.id === value || !usedIds.includes(o.id))
-              .sort((a, b) => a.name.localeCompare(b.name))
-              .reduce<Record<string, typeof outputs>>((acc, o) => {
-                ;(acc[o.outputType] ??= []).push(o)
-                return acc
-              }, {}),
-          )
-            .sort(([a], [b]) => {
-              const ORDER = ['mpegtssrt', 'efpsrt', 'rtmp', 'recording', 'tams']
-              const ai = ORDER.indexOf(a), bi = ORDER.indexOf(b)
-              if (ai !== -1 && bi !== -1) return ai - bi
-              if (ai !== -1) return -1
-              if (bi !== -1) return 1
-              return a.localeCompare(b)
-            })
-            .map(([type, group]) => (
-              <optgroup key={type} label={OUTPUT_TYPE_LABELS[type] ?? type.toUpperCase()}>
-                {group.map((o) => {
-                  const blocked = outputSlotConflict(usedIds, slotIndex, o.id, outputs) !== null
-                  const rule = isTamsOutput(o) ? 'one TAMS output per production' : 'one Recording per production'
-                  return (
-                    <option key={o.id} value={o.id} disabled={blocked}>
-                      {blocked ? `${o.name} (${rule})` : o.name}
-                    </option>
-                  )
-                })}
-              </optgroup>
-            ))}
+          {options}
         </select>
         <button
           type="button"
@@ -430,8 +556,17 @@ export function OutputSlotRow({ value, slotIndex, usedIds, canRemove, onChange, 
   )
 }
 
+/** A tag on an output in the new look: sentence case, no red (red means on air, #310). */
+function NlTag({ children }: { children: ReactNode }) {
+  return (
+    <span className="text-[11px] font-medium px-1.5 py-0.5 rounded-[var(--nl-radius-control)] bg-[var(--nl-button)] text-[var(--nl-text)] shrink-0">{children}</span>
+  )
+}
+
 /** "TAMS" tag on a production output slot (OL-83). */
 export function TamsTag() {
+  const look = useLook()
+  if (look === 'new') return <NlTag>TAMS</NlTag>
   return (
     <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 shrink-0">TAMS</span>
   )
@@ -652,9 +787,7 @@ export function useProductionOptions(production: Production) {
           }
         },
         errorMessage: sourceRecordErrorMessage,
-        status: isActive && recordedNow.has(pad)
-          ? <span className="text-[9px] font-bold uppercase tracking-wider text-red-400">Recording now</span>
-          : null,
+        status: isActive && recordedNow.has(pad) ? <RecordingNowMark /> : null,
       } : null,
       tams: tamsAssignment ? {
         checked: tamsOn,
@@ -2085,6 +2218,16 @@ function missingSourceLabel(sourceId: string): string {
 export function GuestSlotBadge({ slotIndex, sourceId }: { slotIndex: number; sourceId: string }) {
   const sources = useSourcesStore((s) => s.sources)
   const name = sources.find((src) => src.id === sourceId)?.name ?? VIRTUAL_SOURCE_NAMES[sourceId] ?? sourceId
+  const look = useLook()
+  if (look === 'new') {
+    return (
+      <div className="flex items-center gap-2 text-[13px]">
+        <span className="text-xs text-[var(--nl-text-muted)]">Slot {slotIndex + 1}</span>
+        <span className="text-[var(--nl-text)]">{name}</span>
+        {isReturnOnlySlot(sourceId, sources) && <span className="text-xs text-[var(--nl-text-muted)]">return only</span>}
+      </div>
+    )
+  }
   return (
     <div className="flex items-center gap-1.5 text-xs">
       <span className="text-[--color-text-muted]">Slot {slotIndex + 1}</span>
@@ -2097,6 +2240,22 @@ export function GuestSlotBadge({ slotIndex, sourceId }: { slotIndex: number; sou
 export function SourceAssignmentBadge({ assignment }: { assignment: { sourceId: string; mixerInput: string } }) {
   const source = useSourcesStore((s) => s.sources.find((src) => src.id === assignment.sourceId))
   const virtualName = VIRTUAL_SOURCE_NAMES[assignment.sourceId]
+  const look = useLook()
+  if (look === 'new') {
+    if (!source && !virtualName) {
+      return (
+        <div className="flex items-center gap-1.5 text-[13px]">
+          <NlWarningMark />
+          <span className="text-[var(--nl-warning)]">{missingSourceLabel(assignment.sourceId)}</span>
+        </div>
+      )
+    }
+    return (
+      <div className="flex items-center gap-1.5 text-[13px]">
+        <span className="text-[var(--nl-text)]">{source?.name ?? virtualName}</span>
+      </div>
+    )
+  }
   if (!source && !virtualName) {
     return (
       <div className="flex items-center gap-1.5 text-xs">
