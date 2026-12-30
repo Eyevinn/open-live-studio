@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
+import { NlButton, NlTextField } from '@/components/new-look'
 import { inputCls, labelCls } from '@/components/ui/SrtDirectionFields'
 import { storageConnectionsApi } from '@/lib/api'
 import { validateBucketName } from '@/lib/clipRef'
@@ -18,6 +19,7 @@ import {
   visibleObjects,
 } from '@/lib/bucketBrowser'
 import { useStorageStore } from '@/store/storage.store'
+import { useLook } from '@/store/look.store'
 
 interface BucketBrowserModalProps {
   /** Picker value of the s3 form ('' is the instance default connection). */
@@ -34,8 +36,47 @@ interface BucketBrowserModalProps {
  * `GET /api/v1/storage-connections/:id/objects` — the only request it sends —
  * and has no write controls. Picking an object hands its key and bucket back to
  * the form. Mount it only while open so its state starts fresh each time.
+ * In the new look (OL-136, #401) it uses the new-look controls: no orange, no
+ * capitalised column headings, fills instead of frame lines, and a visible
+ * focus outline on every row. Classic is unchanged.
  */
+
+/** Look-specific classes; everything else (state, requests, keys) is shared. */
+const LOOK_CLS = {
+  classic: {
+    muted: 'text-xs text-[--color-text-muted]',
+    mutedSm: 'text-sm text-[--color-text-muted]',
+    crumbSep: 'text-[--color-text-muted]',
+    crumbCurrent: 'font-semibold text-[--color-text-primary]',
+    crumbLink: 'text-orange-500 hover:underline cursor-pointer',
+    errorBox: 'flex items-center justify-between gap-3 rounded border border-red-900 bg-red-950/40 px-3 py-2',
+    errorText: 'text-sm text-red-300',
+    table: 'rounded border border-[var(--color-border-strong)]',
+    head: 'grid grid-cols-[1fr_6rem_11rem] gap-2 px-3 py-1.5 text-xs uppercase tracking-wider text-[--color-text-muted] border-b border-[var(--color-border-strong)]',
+    row: 'grid w-full grid-cols-[1fr_6rem_11rem] gap-2 px-3 py-1.5 text-left text-sm hover:bg-[--color-surface-raised] cursor-pointer',
+    primary: 'text-[--color-text-primary]',
+    secondary: 'text-[--color-text-muted]',
+  },
+  new: {
+    muted: 'm-0 text-xs text-[var(--nl-text-muted)]',
+    mutedSm: 'm-0 text-[13px] text-[var(--nl-text-muted)]',
+    crumbSep: 'text-[var(--nl-text-muted)]',
+    crumbCurrent: 'font-semibold text-[var(--nl-text)]',
+    crumbLink: 'text-[var(--nl-accent-text)] hover:underline cursor-pointer rounded-[var(--nl-radius-control)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--nl-accent)]',
+    errorBox: 'flex items-center justify-between gap-3 rounded-[var(--nl-radius-control)] bg-[var(--nl-panel)] px-3 py-2',
+    errorText: 'm-0 text-[13px] text-[var(--nl-warning)]',
+    table: 'rounded-[var(--nl-radius-control)] bg-[var(--nl-panel)] overflow-hidden',
+    head: 'grid grid-cols-[1fr_6rem_11rem] gap-2 px-3 py-1.5 text-xs font-medium normal-case tracking-normal text-[var(--nl-text-muted)] bg-[var(--nl-button)]',
+    row: 'grid w-full grid-cols-[1fr_6rem_11rem] gap-2 px-3 py-1.5 text-left text-[13px] hover:bg-[var(--nl-button-hover)] cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--nl-accent)]',
+    primary: 'text-[var(--nl-text)]',
+    secondary: 'text-[var(--nl-text-muted)]',
+  },
+} as const
+
 export function BucketBrowserModal({ connectionId, formBucket, onPick, onClose }: BucketBrowserModalProps) {
+  const isNewLook = useLook() === 'new'
+  const cls = LOOK_CLS[isNewLook ? 'new' : 'classic']
+  const Btn = isNewLook ? NlButton : Button
   const id = browseConnectionId(connectionId)
   const connection = useStorageStore((s) => s.connections.find((c) => c.id === id))
   const presetBucket = initialBrowseBucket(connection)
@@ -125,17 +166,42 @@ export function BucketBrowserModal({ connectionId, formBucket, onPick, onClose }
       className="max-w-2xl"
       footer={
         <div className="flex justify-end">
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
         </div>
       }
     >
       <div className="flex flex-col gap-3">
-        <p className="text-xs text-[--color-text-muted]">
+        <p className={cls.muted}>
           This list comes from open-live. Playback is fetched by Strom, so an object listed here is not
           guaranteed to be playable from Strom.
         </p>
 
-        {needsBucketPrompt && (
+        {needsBucketPrompt && isNewLook && (
+          // Not a <form>, as in Classic below.
+          <div className="flex flex-col gap-1">
+            <div className="flex items-end gap-2">
+              <NlTextField
+                id="bucket-browser-bucket"
+                label="Bucket"
+                className="flex-1"
+                value={bucketInput}
+                placeholder="my-clips"
+                onChange={(e) => { setBucketInput(e.target.value); setBucketError(null) }}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitBucket() } }}
+              />
+              <NlButton onClick={submitBucket} disabled={!bucketInput.trim()}>List</NlButton>
+            </div>
+            {bucketError ? (
+              <p role="alert" className="m-0 text-xs text-[var(--nl-warning)]">{bucketError}</p>
+            ) : !activeBucket && (
+              <p className={cls.muted}>
+                This connection has no default bucket. Enter the bucket to browse.
+              </p>
+            )}
+          </div>
+        )}
+
+        {needsBucketPrompt && !isNewLook && (
           // Not a <form>: this modal renders inside the parent dialog's tree, and a
           // nested form's submit would bubble to it.
           <div className="flex flex-col gap-1">
@@ -167,14 +233,14 @@ export function BucketBrowserModal({ connectionId, formBucket, onPick, onClose }
             <nav aria-label="Folder path" className="flex flex-wrap items-center gap-1 text-sm">
               {breadcrumb(activeBucket, state.prefix).map((item, i, all) => (
                 <span key={item.prefix} className="flex items-center gap-1">
-                  {i > 0 && <span className="text-[--color-text-muted]">/</span>}
+                  {i > 0 && <span className={cls.crumbSep}>/</span>}
                   {i === all.length - 1 ? (
-                    <span className="font-semibold text-[--color-text-primary]">{item.label}</span>
+                    <span className={cls.crumbCurrent}>{item.label}</span>
                   ) : (
                     <button
                       type="button"
                       onClick={() => openPrefix(item.prefix)}
-                      className="text-orange-500 hover:underline cursor-pointer"
+                      className={cls.crumbLink}
                     >
                       {item.label}
                     </button>
@@ -184,19 +250,19 @@ export function BucketBrowserModal({ connectionId, formBucket, onPick, onClose }
             </nav>
 
             {state.status === 'error' && !state.appending && (
-              <div role="alert" className="flex items-center justify-between gap-3 rounded border border-red-900 bg-red-950/40 px-3 py-2">
-                <p className="text-sm text-red-300">{state.error}</p>
-                <Button size="sm" variant="default" onClick={retry}>Retry</Button>
+              <div role="alert" className={cls.errorBox}>
+                <p className={cls.errorText}>{state.error}</p>
+                <Btn size="sm" variant="default" onClick={retry}>Retry</Btn>
               </div>
             )}
 
-            {firstPageLoading && <p className="text-sm text-[--color-text-muted]">Loading…</p>}
+            {firstPageLoading && <p className={cls.mutedSm}>Loading…</p>}
 
-            {isEmpty && <p className="text-sm text-[--color-text-muted]">No objects here</p>}
+            {isEmpty && <p className={cls.mutedSm}>No objects here</p>}
 
             {(state.folders.length > 0 || objects.length > 0) && !firstPageLoading && (
-              <div className="rounded border border-[var(--color-border-strong)]">
-                <div className="grid grid-cols-[1fr_6rem_11rem] gap-2 px-3 py-1.5 text-xs uppercase tracking-wider text-[--color-text-muted] border-b border-[var(--color-border-strong)]">
+              <div className={cls.table}>
+                <div className={cls.head}>
                   <span>Name</span>
                   <span className="text-right">Size</span>
                   <span>Last modified</span>
@@ -207,10 +273,10 @@ export function BucketBrowserModal({ connectionId, formBucket, onPick, onClose }
                       <button
                         type="button"
                         onClick={() => openPrefix(f.prefix)}
-                        className="grid w-full grid-cols-[1fr_6rem_11rem] gap-2 px-3 py-1.5 text-left text-sm hover:bg-[--color-surface-raised] cursor-pointer"
+                        className={cls.row}
                       >
-                        <span className="truncate font-medium text-[--color-text-primary]">{folderLabel(f, state.prefix)}/</span>
-                        <span className="text-right text-[--color-text-muted]">Folder</span>
+                        <span className={`truncate font-medium ${cls.primary}`}>{folderLabel(f, state.prefix)}/</span>
+                        <span className={`text-right ${cls.secondary}`}>Folder</span>
                         <span />
                       </button>
                     </li>
@@ -221,11 +287,11 @@ export function BucketBrowserModal({ connectionId, formBucket, onPick, onClose }
                         type="button"
                         title={o.key}
                         onClick={() => onPick(activeBucket, o.key)}
-                        className="grid w-full grid-cols-[1fr_6rem_11rem] gap-2 px-3 py-1.5 text-left text-sm hover:bg-[--color-surface-raised] cursor-pointer"
+                        className={cls.row}
                       >
-                        <span className="truncate text-[--color-text-primary]">{o.name}</span>
-                        <span className="text-right text-[--color-text-muted]">{formatSize(o.size)}</span>
-                        <span className="text-[--color-text-muted]">{formatLastModified(o.lastModified)}</span>
+                        <span className={`truncate ${cls.primary}`}>{o.name}</span>
+                        <span className={`text-right ${cls.secondary}`}>{formatSize(o.size)}</span>
+                        <span className={cls.secondary}>{formatLastModified(o.lastModified)}</span>
                       </button>
                     </li>
                   ))}
@@ -234,17 +300,17 @@ export function BucketBrowserModal({ connectionId, formBucket, onPick, onClose }
             )}
 
             {state.status === 'error' && state.appending && (
-              <div role="alert" className="flex items-center justify-between gap-3 rounded border border-red-900 bg-red-950/40 px-3 py-2">
-                <p className="text-sm text-red-300">{state.error}</p>
-                <Button size="sm" variant="default" onClick={retry}>Retry</Button>
+              <div role="alert" className={cls.errorBox}>
+                <p className={cls.errorText}>{state.error}</p>
+                <Btn size="sm" variant="default" onClick={retry}>Retry</Btn>
               </div>
             )}
 
             {state.cursor && state.status !== 'error' && (
               <div className="flex justify-center">
-                <Button size="sm" variant="default" disabled={loading} onClick={loadMore}>
+                <Btn size="sm" variant="default" disabled={loading} onClick={loadMore}>
                   {loading ? 'Loading…' : 'Load more'}
-                </Button>
+                </Btn>
               </div>
             )}
           </>

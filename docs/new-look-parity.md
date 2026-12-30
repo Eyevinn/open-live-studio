@@ -136,7 +136,7 @@ commands are shared by both looks; only what is shown differs.
 | Shortcuts cheat sheet (`?`) | `ShortcutsHelpOverlay.tsx` | Same, "?" | present (Classic reused) |
 | **Looks panel**: effect per source and master | `LooksPanel.tsx` | `new-look/NlLooksPanel.tsx` | present |
 | **Clips panel**: pick, cue, play, pause, stop, scrub | `ClipPanel.tsx` | `new-look/NlClipPanel.tsx` (same hook) | present |
-| New clip dialog | `NewClipDialog.tsx` | Same dialog | present (Classic reused) |
+| New clip dialog (and its "Clip added" step and bucket browser) | `NewClipDialog.tsx`, `ClipReferenceFields`, `BucketBrowserModal` | Same dialog, new-look fields and buttons ([#401](https://github.com/Eyevinn/open-live-studio/issues/401)) | present |
 | **Guests panel**: invite, copy link, revoke, remove, return mode | `GuestPanel.tsx` | `new-look/NlGuestPanel.tsx` (same hook) | present |
 | Talkback (hold, latch, listen, devices) | `GuestTalkback.tsx` | `NlGuestPanel` talkback | present |
 | **PiP editor panel** | `PipPanel.tsx` | `new-look/NlPipPanel.tsx` (same editor hooks) | present |
