@@ -34,6 +34,7 @@ import { useFtbHold } from './new-look/useFtbHold'
 import { NlAudioPanel } from './new-look/NlAudioPanel'
 import { useLook } from '@/store/look.store'
 import { ProductionWorkspace } from './new-look/ProductionWorkspace'
+import { usePairedBottomRowMin } from './new-look/usePairedBottomRowMin'
 import { LayoutControls, LayoutPicker } from './new-look/LayoutControls'
 import { NlPopOutBar, NlTopBar, type PanelButton } from './new-look/NlTopBar'
 import { useNewLookLayout } from './new-look/useNewLookLayout'
@@ -647,6 +648,9 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
   const panels: Panels = isNewLook
     ? visiblePanels(newLookLayout.layout.panels, popOutAutoHide ? poppedOut : NO_PANELS, shownByHand)
     : classicPanels
+  // With the new-look PGM row on, the bottom row keeps room for the PGM and the
+  // source buttons (OL-134, #399). With it off, the static minimum, as before.
+  const nlBottomRowMin = usePairedBottomRowMin(resizable && !popOutPanel && panels.controller && nlControllerSettings.showPgmRow)
 
   const togglePanel = (key: keyof Panels) => {
     if (popOutPanel) {
@@ -1500,6 +1504,7 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
           locked={newLookLayout.layout.locked}
           onResize={newLookLayout.setSizes}
           onResetPair={newLookLayout.resetPair}
+          bottomRowMin={nlBottomRowMin}
         />
       ) : (
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
