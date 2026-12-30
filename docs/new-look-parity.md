@@ -99,18 +99,18 @@ commands are shared by both looks; only what is shown differs.
 | Save configuration dialog | `SaveConfigDialog.tsx` | "Save to file" → same dialog | present (Classic reused) |
 | Restore from file dialog (secrets step, edit links) | `RestoreConfigDialog.tsx` | "Restore from file" → same dialog | present (Classic reused) |
 | **Sources**: list, type, gateway, uplink, warnings, copy address | `SourcesPanel.tsx` | `NlSourcesTab.tsx` | present |
-| New source dialog (SRT/EFP/HTML/clip) | `SourcesPanel:NewSourceDialog` | Same dialog | present (Classic reused) |
-| Edit source dialog (SRT direction, clip and bucket browser, audio tracks, HTML sign-in window and credential) | `SourcesPanel` edit dialog, `SrtDirectionFields`, `ClipReferenceFields`, `BucketBrowserModal`, `AudioTracksFields` | `NlSourceEditPanel.tsx` (same fields) | present |
+| New source dialog (SRT/EFP/HTML/clip) | `SourcesPanel:NewSourceDialog` | Same dialog with new-look contents since OL-137 part 1 ([#403](https://github.com/Eyevinn/open-live-studio/issues/403)): "New source", sentence-case labels, new-look fields and buttons, the chosen type and Save in purple, errors and warnings in the warning colour with their text. The clip reference fields get the new look in [#401](https://github.com/Eyevinn/open-live-studio/issues/401) | present |
+| Edit source dialog (SRT direction, clip and bucket browser, audio tracks, HTML sign-in window and credential) | `SourcesPanel` edit dialog, `SrtDirectionFields`, `ClipReferenceFields`, `BucketBrowserModal`, `AudioTracksFields` | `NlSourceEditPanel.tsx` (same fields); the SRT and audio track fields have new-look contents since #403 (`useFieldClasses`, `nlForm`), the clip fields and bucket browser in #401 | present |
 | Audio streams dialog | `AudioStreamsModal.tsx` | "Tracks" → same dialog | present (Classic reused) |
 | Delete source dialog | `SourcesPanel` | `NlDeleteDialog.tsx` (says where it is used) | present |
 | **Gateways**: health, devices, inputs | `GatewaysPanel.tsx` | `NlGatewaysTab.tsx` | present |
-| **Storage**: list, free space, new (S3 / TAMS), edit, test, delete | `StoragePanel.tsx`, `TamsStorageFields` | `NlStorageTab.tsx` (same `TamsStorageFields`) | present |
+| **Storage**: list, free space, new (S3 / TAMS), edit, test, delete | `StoragePanel.tsx`, `TamsStorageFields` | `NlStorageTab.tsx` (same `TamsStorageFields`, with new-look contents since #403) | present |
 | **Intercom**: status, URL and keys, test, save, remove | `IntercomPanel.tsx` | `NlIntercomTab.tsx` | present |
 | **Graphics**: list, new, edit, delete | `GraphicsPanel.tsx` (SetupPage) | `NlGraphicsTab.tsx` | present |
 | **Outputs**: list, copy viewer address, status | `OutputsPanel.tsx` | `NlOutputsTab.tsx` | present |
 | Output health "DOWN" | `OutputsPanel:StatusBadge` | `OutputStatusMark` | intentionally dropped: "The backend's `down` is not read as a Problem: it is also what every output of a production that is not running reads" (`lib/outputStatus.ts`) |
-| New output dialog (SRT/EFP, RTMP, recording, TAMS) | `OutputsPanel:NewOutputDialog` | Same dialog | present (Classic reused) |
-| Edit output dialog | `OutputsPanel` | `NlOutputPanel.tsx:NlOutputEditPanel` (same fields) | present |
+| New output dialog (SRT/EFP, RTMP, recording, TAMS) | `OutputsPanel:NewOutputDialog` | Same dialog with new-look contents since #403: "New output", sentence-case labels, new-look fields and buttons, the chosen type, platform and Save in purple, errors and warnings in the warning colour with their text | present |
+| Edit output dialog | `OutputsPanel` | `NlOutputPanel.tsx:NlOutputEditPanel` (same fields); the SRT, RTMP, recording storage and TAMS fields have new-look contents since #403 | present |
 | Delete output dialog | `OutputsPanel` | `NlDeleteDialog` | present |
 | **Recordings**: filters, refresh, upload notices, download | `RecordingsPanel.tsx` | `NlRecordingsTab.tsx` (same hook) | present |
 | Recording player dialog | `RecordingPlayerModal.tsx` | Same dialog | present (Classic reused) |
