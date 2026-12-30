@@ -39,8 +39,8 @@ commands are shared by both looks; only what is shown differs.
 | Left menu (logo, I/O, Productions, active page) | `layout/NavBar.tsx` | Own menu (`NlNavBar`): purple mark, "Control room" / "Inputs and outputs" with icon and name, current page by tint, bar and `aria-current`; Control room always opens the list of productions (OL-124a, #368) | present |
 | Connection status (Open Live, Strom, database) | `ui/ConnectionStatus.tsx` in the menu | `NlConnectionStatus` in the same file: dot and word, same polling, details on hover or focus (OL-124a, #368) | present |
 | Page header | `layout/PageHeader.tsx` | Same header on Control room; Inputs and outputs and the production screen have their own | present (control room header restyle in #365) |
-| Idle warning across pages ("Open mixer") | `layout/GlobalIdleBanner.tsx` | Same, in `Shell` | present (Classic reused) |
-| Toasts | `ui/ToastContainer.tsx` | Same | present (Classic reused) |
+| Idle warning across pages ("Open mixer") | `layout/GlobalIdleBanner.tsx` | Same component, in `Shell`, with a new-look branch (OL-137 part 3, #405): warning colour with a clock icon like the mixer's own warning, sans font, "idle" in lower case, no orange; same countdown, texts and "Open mixer" link (new-look button style, visible focus) | present |
+| Toasts | `ui/ToastContainer.tsx` | Same component, same strip and place (#398), with a new-look branch (OL-137 part 3, #405): sans font, no red, orange or monospace; an error has a warning-colour bar and warning icon (and "Error:" for screen readers), an info message a neutral bar and "i" icon; Reconnect and close are `NlButton`s with a visible focus; same lifetime, close and Reconnect | present |
 | Error page | `ErrorBoundary.tsx` | Same | present (Classic reused) |
 | OSC sign-in, connection check, keep-alive | `hooks/useOscAuth`, `useConnectionCheck`, `useSessionKeepAlive` in `Shell` | Same | present |
 | Phone tier (read-only notice, tally strip) | `OperatorLiteNotice`, `PhoneTallyStrip` | Same branch in both looks | present (Classic reused) |
@@ -70,10 +70,10 @@ commands are shared by both looks; only what is shown differs.
 | Classic | Where in Classic | Where in the new look | Result |
 |---|---|---|---|
 | Name, air time | `ProductionsPanel:CreateProductionModal` | `NlProductionOptionsPage:NlNewProductionPage`, General | present |
-| Sources (rows, + New input, at least two) | `SlotRow` | Sources section, same `SlotRow`; + new source from the page | present (Classic reused) |
-| Graphics (DSK) | `GfxSlotRow` | Graphics section, same row | present (Classic reused) |
-| Guest slots | `GuestSlotsField` | Guests section, same field | present (Classic reused) |
-| Outputs (+ New output) | `OutputSlotRow` | Outputs section, same row | present (Classic reused) |
+| Sources (rows, + New input, at least two) | `SlotRow` | Sources section, `SlotRow` in its new-look version since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) (new-look select and ✕, missing source in the warning colour with an icon); + new source from the page | present |
+| Graphics (DSK) | `GfxSlotRow` | Graphics section, `GfxSlotRow` in its new-look version since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) | present |
+| Guest slots | `GuestSlotsField` | Guests section, `GuestSlotsField` in its new-look version since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) (sentence case, no orange) | present |
+| Outputs (+ New output) | `OutputSlotRow` | Outputs section, `OutputSlotRow` in its new-look version since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) (Recording and TAMS tags without red or capitals, a refusal in the warning colour with an icon) | present |
 | Settings groups (Strom, PGM, Multiviewer, Audio, PiP, AUX send routing) | `ProductionConfigFields` | Picture quality / Audio / PiP / Advanced, `NlPropertyFields` (all 13 settings) | present, with help text (#383) |
 | Load saved config / save as config | `CreateProductionModal` | "Load saved settings" / "Save these settings" | present |
 | Cancel / Create | `CreateProductionModal` | Back (asks about unsaved changes) / Create | present |
@@ -83,11 +83,11 @@ commands are shared by both looks; only what is shown differs.
 | Classic | Where in Classic | Where in the new look | Result |
 |---|---|---|---|
 | Name, air time (read-only while live) | `ProductionsPanel:ProductionOptionsModal` | `NlProductionOptionsPage`, General | present |
-| Sources: assign, unassign, remove, move, missing source, live list | `SlotRow`, `SourceAssignmentBadge` | Sources section, same parts; plus source check | present (Classic reused) |
-| Recording: program and per source, S3 and TAMS | `RecordTargets` | `NlRecordingGrid` (same targets) | present |
-| Graphics (DSK) | `GfxSlotRow` | Graphics section | present (Classic reused) |
-| Guest slots with recording, read-only while live | `GuestSlotsField`, `GuestSlotBadge` | Guests section | present (Classic reused) |
-| Outputs: assign, unassign, one Recording / one TAMS | `OutputSlotRow` | Outputs section | present (Classic reused) |
+| Sources: assign, unassign, remove, move, missing source, live list | `SlotRow`, `SourceAssignmentBadge` | Sources section, both in their new-look version since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) (a missing source in the warning colour with an icon, not red); plus source check | present |
+| Recording: program and per source, S3 and TAMS | `RecordTargets`, `CaptureFlowIndicator` | `NlRecordingGrid` (same targets). Since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) the TAMS capture mark (`CaptureFlowIndicator`) and "Recording now" (`RecordingNowMark`) next to the boxes have their new-look version: sentence case, no red for a problem (writing is `--nl-next`, starting/stalled/error is `--nl-warning`, the label says which; "Recording now" has an `--nl-on-air` dot with the text). The rest of the grid is still to do | present |
+| Graphics (DSK) | `GfxSlotRow` | Graphics section, new-look version since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) | present |
+| Guest slots with recording, read-only while live | `GuestSlotsField`, `GuestSlotBadge`, `RecordTargets` | Guests section, all in their new-look version since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) (purple record boxes, an error in the warning colour with an icon, "Recording now" in sentence case with an on-air dot while live) | present |
+| Outputs: assign, unassign, one Recording / one TAMS | `OutputSlotRow`, `RecordingTag`, `TamsTag` | Outputs section, new-look version since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) | present |
 | Settings (saved on Done), load saved config | `ProductionConfigFields` | `NlPropertyFields` sections, "Load saved settings" | present, with help text (#383) |
 | Live notice, Done | `ProductionOptionsModal` | Banner and section notes, Done | present |
 
@@ -136,7 +136,7 @@ commands are shared by both looks; only what is shown differs.
 | Shortcuts cheat sheet (`?`) | `ShortcutsHelpOverlay.tsx` | Same, "?", with new-look contents (#406) | present |
 | **Looks panel**: effect per source and master | `LooksPanel.tsx` | `new-look/NlLooksPanel.tsx` | present |
 | **Clips panel**: pick, cue, play, pause, stop, scrub | `ClipPanel.tsx` | `new-look/NlClipPanel.tsx` (same hook) | present |
-| New clip dialog | `NewClipDialog.tsx` | Same dialog | present (Classic reused) |
+| New clip dialog (and its "Clip added" step and bucket browser) | `NewClipDialog.tsx`, `ClipReferenceFields`, `BucketBrowserModal` | Same dialog, new-look fields and buttons ([#401](https://github.com/Eyevinn/open-live-studio/issues/401)) | present |
 | **Guests panel**: invite, copy link, revoke, remove, return mode | `GuestPanel.tsx` | `new-look/NlGuestPanel.tsx` (same hook) | present |
 | Talkback (hold, latch, listen, devices) | `GuestTalkback.tsx` | `NlGuestPanel` talkback | present |
 | **PiP editor panel** | `PipPanel.tsx` | `new-look/NlPipPanel.tsx` (same editor hooks) | present |
