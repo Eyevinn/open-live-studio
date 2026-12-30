@@ -1,6 +1,6 @@
 import { cn } from '@/lib/cn'
 import type { ReactNode } from 'react'
-import { LookToggle } from '@/components/look/LookToggle'
+import { LookToggle, WhatWasMissingBar } from '@/components/look/LookToggle'
 
 interface PageHeaderProps {
   title: ReactNode
@@ -12,6 +12,7 @@ interface PageHeaderProps {
 
 export function PageHeader({ title, subtitle, center, actions, className }: PageHeaderProps) {
   return (
+    <>
     <div className={cn(
       'flex items-center justify-between px-4 h-14 border-b border-white flex-shrink-0 bg-black',
       className,
@@ -31,5 +32,8 @@ export function PageHeader({ title, subtitle, center, actions, className }: Page
       {/* Try the new look / Back to Classic (OL-118b, #372). */}
       <LookToggle />
     </div>
+    {/* "What was missing?" after Back to Classic: in the page flow under the header, covering nothing (OL-133, #398). */}
+    <WhatWasMissingBar />
+    </>
   )
 }
