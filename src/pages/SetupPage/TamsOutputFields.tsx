@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { inputCls, labelCls } from '@/components/ui/SrtDirectionFields'
+import { useFieldClasses } from '@/components/ui/SrtDirectionFields'
+import { nlForm } from '@/components/new-look/nlForm'
+import { useLook } from '@/store/look.store'
 import { storageConnectionsApi, type ApiTamsStorageConnection, type TamsDefaultsView } from '@/lib/api'
 import {
   NO_TAMS_STORAGE,
@@ -81,6 +83,8 @@ function retentionDefaultLabel(defaults: TamsDefaultsView | null): string {
  * shown as the placeholder.
  */
 export function TamsOutputFields({ form, onChange, storage, defaults, onOpenStorage }: Props) {
+  const nl = useLook() === 'new'
+  const c = useFieldClasses()
   const d = defaults?.defaults
   const segment = segmentForDelay(form, d?.segmentMs)
   const delay = segment !== null ? expectedDelayText(expectedDelayMs(segment)) : null
@@ -89,27 +93,27 @@ export function TamsOutputFields({ form, onChange, storage, defaults, onOpenStor
   return (
     <>
       {defaults?.capability.state === 'missing' && (
-        <p role="alert" className="text-xs text-amber-400 border border-amber-700 rounded px-2 py-1">{TAMS_CAPABILITY_MISSING}</p>
+        <p role="alert" className={nl ? `${nlForm.callout} ${nlForm.warning}` : 'text-xs text-amber-400 border border-amber-700 rounded px-2 py-1'}>{TAMS_CAPABILITY_MISSING}</p>
       )}
 
       <div>
-        <label className={labelCls} htmlFor="tams-output-storage">Storage</label>
+        <label className={c.label} htmlFor="tams-output-storage">Storage</label>
         {!storage.loaded ? (
           storage.error ? (
-            <p className="text-xs text-red-400">
+            <p className={c.error}>
               Could not load storage connections: {storage.error}{' '}
-              <button type="button" className="underline hover:text-orange-500" onClick={storage.reload}>Retry</button>
+              <button type="button" className={c.link} onClick={storage.reload}>Retry</button>
             </p>
           ) : (
-            <p className="text-xs text-[--color-text-muted]">Loading storage connections…</p>
+            <p className={c.muted}>Loading storage connections…</p>
           )
         ) : storage.connections.length === 0 && !form.connectionId ? (
           <>
-            <p className="text-sm text-amber-400">{NO_TAMS_STORAGE}</p>
-            <p className="text-xs text-[--color-text-muted] mt-1">
+            <p className={nl ? nlForm.warning : 'text-sm text-amber-400'}>{NO_TAMS_STORAGE}</p>
+            <p className={`${c.muted} mt-1`}>
               A TAMS output writes to a TAMS gateway storage connection.{' '}
               {onOpenStorage
-                ? <button type="button" className="underline text-[--color-accent] hover:text-orange-500" onClick={onOpenStorage}>Add one in the Storage tab</button>
+                ? <button type="button" className={nl ? nlForm.link : 'underline text-[--color-accent] hover:text-orange-500'} onClick={onOpenStorage}>Add one in the Storage tab</button>
                 : 'Add one in the Storage tab'}
               .
             </p>
@@ -119,7 +123,7 @@ export function TamsOutputFields({ form, onChange, storage, defaults, onOpenStor
             id="tams-output-storage"
             value={form.connectionId}
             onChange={(e) => onChange({ connectionId: e.target.value })}
-            className={inputCls}
+            className={c.input}
           >
             {!form.connectionId && <option value="">— choose a TAMS gateway —</option>}
             {storage.connections.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -129,7 +133,7 @@ export function TamsOutputFields({ form, onChange, storage, defaults, onOpenStor
       </div>
 
       <div>
-        <label className={labelCls} htmlFor="tams-output-segment">Segment length (ms)</label>
+        <label className={c.label} htmlFor="tams-output-segment">Segment length (ms)</label>
         <input
           id="tams-output-segment"
           type="number"
@@ -138,19 +142,19 @@ export function TamsOutputFields({ form, onChange, storage, defaults, onOpenStor
           value={form.segmentMs}
           placeholder={d ? String(d.segmentMs) : 'instance default'}
           onChange={(e) => onChange({ segmentMs: e.target.value })}
-          className={inputCls}
+          className={c.input}
         />
-        <p className="text-[10px] text-[--color-text-muted] mt-1">{TAMS_SEGMENT_HELP}</p>
-        {delay && <p data-testid="tams-output-delay" className="text-xs text-[--color-text-primary] mt-0.5">{delay}</p>}
+        <p className={nl ? `${nlForm.hint} mt-1` : 'text-[10px] text-[--color-text-muted] mt-1'}>{TAMS_SEGMENT_HELP}</p>
+        {delay && <p data-testid="tams-output-delay" className={nl ? `${nlForm.value} mt-0.5` : 'text-xs text-[--color-text-primary] mt-0.5'}>{delay}</p>}
       </div>
 
       <div>
-        <label className={labelCls} htmlFor="tams-output-retention">Rolling buffer</label>
+        <label className={c.label} htmlFor="tams-output-retention">Rolling buffer</label>
         <select
           id="tams-output-retention"
           value={form.retention}
           onChange={(e) => onChange({ retention: e.target.value as RetentionChoice })}
-          className={inputCls}
+          className={c.input}
         >
           <option value="default">{retentionDefaultLabel(defaults)}</option>
           <option value="all">Keep all</option>
@@ -165,12 +169,12 @@ export function TamsOutputFields({ form, onChange, storage, defaults, onOpenStor
             value={form.retentionS}
             placeholder="seconds, e.g. 14400"
             onChange={(e) => onChange({ retentionS: e.target.value })}
-            className={`${inputCls} mt-1`}
+            className={`${c.input} mt-1`}
           />
         )}
       </div>
 
-      <p className="text-[10px] text-[--color-text-muted]">
+      <p className={nl ? nlForm.hint : 'text-[10px] text-[--color-text-muted]'}>
         An empty field uses the instance default. Which feeds are captured is chosen per production, on its TAMS output slot.
       </p>
     </>
