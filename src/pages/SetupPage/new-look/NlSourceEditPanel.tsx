@@ -1,5 +1,5 @@
 import { useId, type KeyboardEvent, type ReactNode } from 'react'
-import { NlButton, NlPanel, NlTextField } from '@/components/new-look'
+import { NlButton, NlPanel, NlTextField, nlForm } from '@/components/new-look'
 import { InlineCopyButton } from '@/components/ui/InlineCopyButton'
 import { ClipReferenceFields } from '@/components/ui/ClipReferenceFields'
 import { DirectionToggle, ListenerFields, RELAY_LABEL, RelayFields, RemovePassphraseButton, RunWithoutPassphrase, SrtWarning } from '@/components/ui/SrtDirectionFields'
@@ -224,7 +224,7 @@ export function NlSourceEditPanel({ editor, stromHost, onClose }: NlSourceEditPa
               type="checkbox"
               checked={t.authEnabled}
               onChange={(e) => { setEditTarget({ ...t, authEnabled: e.target.checked }); setAuthError(null) }}
-              className="accent-[var(--nl-accent)]"
+              className={nlForm.checkbox}
             />
             Interactive (Popup)
           </label>

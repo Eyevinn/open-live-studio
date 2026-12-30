@@ -1,4 +1,4 @@
-import { useState, useEffect, type ReactNode } from 'react'
+import { useState, useEffect, useId, type ReactNode } from 'react'
 import { useEditFromLink } from '@/hooks/useEditFromLink'
 import { useSourcesStore, type Source } from '@/store/sources.store'
 import { useProductionsStore, type Production } from '@/store/productions.store'
@@ -18,7 +18,10 @@ import { Button } from '@/components/ui/Button'
 import { StatusDot } from '@/components/ui/StatusDot'
 import { Modal } from '@/components/ui/Modal'
 import { InlineCopyButton } from '@/components/ui/InlineCopyButton'
-import { DirectionToggle, ListenerFields, RELAY_LABEL, RelayFields, RemovePassphraseButton, RunWithoutPassphrase, SrtWarning, inputCls, labelCls, listenerPortFor, listenerReady, useListenerPortMode, useSrtOffer } from '@/components/ui/SrtDirectionFields'
+import { DirectionToggle, ListenerFields, RELAY_LABEL, RelayFields, RemovePassphraseButton, RunWithoutPassphrase, SrtWarning, inputCls, labelCls, listenerPortFor, listenerReady, useFieldClasses, useListenerPortMode, useSrtOffer } from '@/components/ui/SrtDirectionFields'
+import { NlButton } from '@/components/new-look/NlButton'
+import { nlForm } from '@/components/new-look/nlForm'
+import { useLook } from '@/store/look.store'
 import { ClipReferenceFields } from '@/components/ui/ClipReferenceFields'
 import { emptyClipRef, parseClipRef, serializeClipRef, validateClipRef, type ClipRefState } from '@/lib/clipRef'
 import { useIsPhone } from '@/hooks/usePhoneLayout'
@@ -199,6 +202,13 @@ export function NewSourceDialog({ open, onClose, onCreated, intro }: NewSourceDi
   const updateSourceAuth = useSourcesStore((s) => s.updateSourceAuth)
   const portMode = useListenerPortMode()
   const offer = useSrtOffer()
+  const nl = useLook() === 'new'
+  const c = useFieldClasses()
+  const nameId = useId()
+  const typeLabelId = useId()
+  const addressId = useId()
+  const headerNameId = useId()
+  const credentialId = useId()
   // server-info `srt` follows Strom (capabilities, relays, ports): read it
   // again whenever the dialog opens, so the choices are current.
   useEffect(() => {
@@ -348,60 +358,83 @@ export function NewSourceDialog({ open, onClose, onCreated, intro }: NewSourceDi
     onClose()
   }
 
+  function chooseStreamType(t: StreamType) {
+    setNewStreamType(t)
+    setNewAddress('')
+    setNewClipRef({ ...emptyClipRef })
+    setAddAddressError(null)
+    setNewAudioTracks([{ stream: '0', label: '' }])
+    setNewAudioStreamError(null)
+    setNewAuthEnabled(false)
+    setNewAuthHeaderName(DEFAULT_HEADER_NAME)
+    setNewAuthHeaderValue('')
+    setNewAuthError(null)
+  }
+
   return (
     <Modal
       open={open}
-      title="New Source"
+      // New look (OL-137, #403): sentence case title and labels, new-look
+      // buttons, the chosen type in purple; the fields and checks are the same.
+      title={nl ? 'New source' : 'New Source'}
       onClose={close}
-      footer={
+      footer={nl ? (
+        <div className="flex justify-end gap-2">
+          <NlButton onClick={close}>Cancel</NlButton>
+          <NlButton variant="primary" onClick={() => { void handleAdd() }} disabled={!addReady}>Save</NlButton>
+        </div>
+      ) : (
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={close}>Cancel</Button>
           <Button variant="active" onClick={() => { void handleAdd() }} disabled={!addReady}>Save</Button>
         </div>
-      }
+      )}
     >
       <div className="flex flex-col gap-3">
         {intro}
         <div>
-          <label className={labelCls}>Name</label>
+          <label className={c.label} htmlFor={nl ? nameId : undefined}>Name</label>
           <input
+            id={nl ? nameId : undefined}
             type="text"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="Camera 4 — Closeup"
-            className={inputCls}
+            className={c.input}
           />
         </div>
-        <div>
-          <label className={labelCls}>Stream Type</label>
-          <div className="grid grid-cols-2 gap-2">
-            {CREATABLE_STREAM_TYPES.map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => {
-                  setNewStreamType(t)
-                  setNewAddress('')
-                  setNewClipRef({ ...emptyClipRef })
-                  setAddAddressError(null)
-                  setNewAudioTracks([{ stream: '0', label: '' }])
-                  setNewAudioStreamError(null)
-                  setNewAuthEnabled(false)
-                  setNewAuthHeaderName(DEFAULT_HEADER_NAME)
-                  setNewAuthHeaderValue('')
-                  setNewAuthError(null)
-                }}
-                className={`py-2 rounded text-sm border transition-colors ${
-                  newStreamType === t
-                    ? 'bg-[var(--color-accent)] border-[var(--color-accent)] text-white'
-                    : 'bg-[var(--color-surface-2)] border-[var(--color-border-strong)] text-[var(--color-text-muted)] hover:text-orange-500'
-                }`}
-              >
-                {STREAM_TYPE_LABELS[t]}
-              </button>
-            ))}
+        {nl ? (
+          <div role="group" aria-labelledby={typeLabelId}>
+            <span id={typeLabelId} className={nlForm.label}>Stream type</span>
+            <div className="grid grid-cols-2 gap-2">
+              {CREATABLE_STREAM_TYPES.map((t) => (
+                <NlButton key={t} selected={newStreamType === t} className="w-full" onClick={() => chooseStreamType(t)}>
+                  {STREAM_TYPE_LABELS[t]}
+                </NlButton>
+              ))}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div>
+            <label className={labelCls}>Stream Type</label>
+            <div className="grid grid-cols-2 gap-2">
+              {CREATABLE_STREAM_TYPES.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => chooseStreamType(t)}
+                  className={`py-2 rounded text-sm border transition-colors ${
+                    newStreamType === t
+                      ? 'bg-[var(--color-accent)] border-[var(--color-accent)] text-white'
+                      : 'bg-[var(--color-surface-2)] border-[var(--color-border-strong)] text-[var(--color-text-muted)] hover:text-orange-500'
+                  }`}
+                >
+                  {STREAM_TYPE_LABELS[t]}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {isSrt(newStreamType) && (
           <DirectionToggle
             value={newDirection}
@@ -441,29 +474,30 @@ export function NewSourceDialog({ open, onClose, onCreated, intro }: NewSourceDi
           />
         ) : STREAM_TYPE_HAS_ADDRESS[newStreamType] && (
           <div>
-            <label className={labelCls}>{isSrt(newStreamType) ? "Sender's address" : 'Address'}</label>
+            <label className={c.label} htmlFor={nl ? addressId : undefined}>{isSrt(newStreamType) ? "Sender's address" : 'Address'}</label>
             <input
+              id={nl ? addressId : undefined}
               type="text"
               value={newAddress}
               onChange={(e) => { setNewAddress(e.target.value); setAddAddressError(null) }}
               placeholder={isSrt(newStreamType) ? 'srt://sender.example.com:9000?mode=caller' : 'https://example.com/overlay'}
-              className={inputCls}
+              className={c.input}
             />
-            {addAddressError && <p className="text-xs text-red-400 mt-1">{addAddressError}</p>}
+            {addAddressError && <p className={`${c.error} mt-1`}>{addAddressError}</p>}
           </div>
         )}
         {newStreamType === 'html' && (
-          <div className="flex flex-col gap-2 rounded border border-[--color-border] bg-[--color-surface-2] p-3">
-            <label className="flex items-center gap-2 cursor-pointer">
+          <div className={nl ? nlForm.group : 'flex flex-col gap-2 rounded border border-[--color-border] bg-[--color-surface-2] p-3'}>
+            <label className={nl ? nlForm.checkLabel : 'flex items-center gap-2 cursor-pointer'}>
               <input
                 type="checkbox"
                 checked={newAuthEnabled}
                 onChange={(e) => { setNewAuthEnabled(e.target.checked); setNewAuthError(null) }}
-                className="accent-[var(--color-accent)]"
+                className={nl ? nlForm.checkbox : 'accent-[var(--color-accent)]'}
               />
-              <span className="text-sm text-[--color-text-primary]">Interactive (Popup)</span>
+              <span className={nl ? 'text-[13px]' : 'text-sm text-[--color-text-primary]'}>Interactive (Popup)</span>
             </label>
-            <p className="text-xs text-[--color-text-muted]">
+            <p className={nl ? nlForm.hint : 'text-xs text-[--color-text-muted]'}>
               Store a scoped header credential (e.g. a bearer token) for this source now, rather
               than in a separate Edit step. The interactive login popup is available once the
               source exists — open Edit Source after creating it to use it.
@@ -471,40 +505,42 @@ export function NewSourceDialog({ open, onClose, onCreated, intro }: NewSourceDi
             {newAuthEnabled && (
               <>
                 <div>
-                  <label className={labelCls}>Header name</label>
+                  <label className={c.label} htmlFor={nl ? headerNameId : undefined}>Header name</label>
                   <input
+                    id={nl ? headerNameId : undefined}
                     type="text"
                     value={newAuthHeaderName}
                     placeholder={DEFAULT_HEADER_NAME}
                     onChange={(e) => { setNewAuthHeaderName(e.target.value); setNewAuthError(null) }}
-                    className={inputCls}
+                    className={c.input}
                   />
                 </div>
                 <div>
-                  <label className={labelCls}>Credential value</label>
+                  <label className={c.label} htmlFor={nl ? credentialId : undefined}>Credential value</label>
                   <input
+                    id={nl ? credentialId : undefined}
                     type="password"
                     autoComplete="off"
                     value={newAuthHeaderValue}
                     placeholder="Bearer …"
                     onChange={(e) => { setNewAuthHeaderValue(e.target.value); setNewAuthError(null) }}
-                    className={inputCls}
+                    className={c.input}
                   />
                   {newAuthHeaderValue && (
-                    <p className="text-xs text-[--color-text-muted] mt-1 font-mono">
+                    <p className={nl ? `${nlForm.hint} mt-1 nl-mono` : 'text-xs text-[--color-text-muted] mt-1 font-mono'}>
                       captured: {maskCredential(newAuthHeaderValue)}
                     </p>
                   )}
                 </div>
-                {newAuthError && <p className="text-xs text-red-400">{newAuthError}</p>}
+                {newAuthError && <p className={c.error}>{newAuthError}</p>}
               </>
             )}
           </div>
         )}
         {STREAM_TYPE_HAS_LATENCY[newStreamType] && (
           <div>
-            <label className={labelCls} htmlFor="new-latency">
-              Latency <span className="normal-case opacity-60">(ms, {LATENCY_MIN_MS}-{LATENCY_MAX_MS}, default {LATENCY_DEFAULT_MS})</span>
+            <label className={c.label} htmlFor="new-latency">
+              Latency <span className={c.aside}>(ms, {LATENCY_MIN_MS}-{LATENCY_MAX_MS}, default {LATENCY_DEFAULT_MS})</span>
             </label>
             <input
               id="new-latency"
@@ -514,9 +550,9 @@ export function NewSourceDialog({ open, onClose, onCreated, intro }: NewSourceDi
               value={newLatency}
               placeholder={String(LATENCY_DEFAULT_MS)}
               onChange={(e) => { setNewLatency(e.target.value); setAddLatencyError(null) }}
-              className={inputCls}
+              className={c.input}
             />
-            {addLatencyError && <p className="text-xs text-red-400 mt-1">{addLatencyError}</p>}
+            {addLatencyError && <p className={`${c.error} mt-1`}>{addLatencyError}</p>}
           </div>
         )}
         {supportsAudioStreamSelection(newStreamType) && (
@@ -529,7 +565,7 @@ export function NewSourceDialog({ open, onClose, onCreated, intro }: NewSourceDi
             hint={`Enter the 0-based audio stream index. Add a track for each stream that needs its own mixer strip. ${AUDIO_STREAMS_WHERE_HINT} Takes effect on the next production activation.`}
           />
         )}
-        {addSaveError && <p role="alert" className="text-xs text-red-400">{addSaveError}</p>}
+        {addSaveError && <p role="alert" className={c.error}>{addSaveError}</p>}
       </div>
     </Modal>
   )

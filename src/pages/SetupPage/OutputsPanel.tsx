@@ -1,4 +1,4 @@
-import { useState, useEffect, type ReactNode } from 'react'
+import { useState, useEffect, useId, type ReactNode } from 'react'
 import { useEditFromLink } from '@/hooks/useEditFromLink'
 import { useOutputsStore, type OutputType, type Output } from '@/store/outputs.store'
 import { useProductionsStore, type Production } from '@/store/productions.store'
@@ -10,7 +10,10 @@ import { Modal } from '@/components/ui/Modal'
 import { Badge } from '@/components/ui/Badge'
 import { StatusDot } from '@/components/ui/StatusDot'
 import { InlineCopyButton } from '@/components/ui/InlineCopyButton'
-import { DirectionToggle, ListenerFields, RELAY_LABEL, RelayFields, RemovePassphraseButton, RunWithoutPassphrase, SrtWarning, inputCls, labelCls, listenerPortFor, listenerReady, useListenerPortMode, useSrtOffer } from '@/components/ui/SrtDirectionFields'
+import { DirectionToggle, ListenerFields, RELAY_LABEL, RelayFields, RemovePassphraseButton, RunWithoutPassphrase, SrtWarning, inputCls, labelCls, listenerPortFor, listenerReady, useFieldClasses, useListenerPortMode, useSrtOffer } from '@/components/ui/SrtDirectionFields'
+import { NlButton } from '@/components/new-look/NlButton'
+import { nlForm } from '@/components/new-look/nlForm'
+import { useLook } from '@/store/look.store'
 import { RtmpFields, RTMP_PLATFORM_LABELS, streamKeyError, customUrlMissing } from '@/components/ui/RtmpDestinationFields'
 import { useStorageStore } from '@/store/storage.store'
 import { hasPendingSecret, usePendingSecretsStore } from '@/store/pendingSecrets.store'
@@ -148,18 +151,20 @@ export function RecordingStorageField({ value, onChange, current, onOpenStorage 
   const loadError = useStorageStore((s) => s.loadError)
   const fetchStorage = useStorageStore((s) => s.fetchAll)
   const { options, available } = recordingStorageOptions(connections, current)
+  const nl = useLook() === 'new'
+  const c = useFieldClasses()
 
   if (!loaded) {
     return (
       <div>
-        <label className={labelCls}>Storage</label>
+        <label className={c.label}>Storage</label>
         {loadError ? (
-          <p className="text-xs text-red-400">
+          <p className={c.error}>
             Could not load storage connections: {loadError}{' '}
-            <button type="button" className="underline hover:text-orange-500" onClick={() => void fetchStorage()}>Retry</button>
+            <button type="button" className={c.link} onClick={() => void fetchStorage()}>Retry</button>
           </p>
         ) : (
-          <p className="text-xs text-[--color-text-muted]">Loading storage connections…</p>
+          <p className={c.muted}>Loading storage connections…</p>
         )}
       </div>
     )
@@ -168,12 +173,12 @@ export function RecordingStorageField({ value, onChange, current, onOpenStorage 
   if (!available && current === undefined) {
     return (
       <div>
-        <label className={labelCls}>Storage</label>
-        <p className="text-sm text-amber-400">{NO_STORAGE_AVAILABLE}</p>
-        <p className="text-xs text-[--color-text-muted] mt-1">
+        <label className={c.label}>Storage</label>
+        <p className={nl ? nlForm.warning : 'text-sm text-amber-400'}>{NO_STORAGE_AVAILABLE}</p>
+        <p className={`${c.muted} mt-1`}>
           This server has no default storage and no recording storage connection with a default bucket.{' '}
           {onOpenStorage
-            ? <button type="button" className="underline text-[--color-accent] hover:text-orange-500" onClick={onOpenStorage}>Add one in the Storage tab</button>
+            ? <button type="button" className={nl ? nlForm.link : 'underline text-[--color-accent] hover:text-orange-500'} onClick={onOpenStorage}>Add one in the Storage tab</button>
             : 'Add one in the Storage tab'}
           .
         </p>
@@ -183,13 +188,13 @@ export function RecordingStorageField({ value, onChange, current, onOpenStorage 
 
   return (
     <div>
-      <label className={labelCls}>Storage</label>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className={inputCls}>
+      <label className={c.label}>Storage</label>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className={c.input}>
         {options.map((o) => (
           <option key={o.value || '__default__'} value={o.value} disabled={o.disabled}>{o.label}</option>
         ))}
       </select>
-      <p className="text-xs text-[--color-text-muted] mt-1">
+      <p className={`${c.muted} mt-1`}>
         Where the recording is uploaded when the production is deactivated. Offers the default storage and connections with the role Recordings or Clips and recordings.
       </p>
     </div>
@@ -236,6 +241,11 @@ export function NewOutputDialog({ open, onClose, onCreated, onOpenStorage, intro
   const storageConnections = useStorageStore((s) => s.connections)
   const storageLoaded = useStorageStore((s) => s.loaded)
   const fetchStorage = useStorageStore((s) => s.fetchAll)
+  const nl = useLook() === 'new'
+  const c = useFieldClasses()
+  const nameId = useId()
+  const typeLabelId = useId()
+  const urlId = useId()
   // server-info `srt` follows Strom (capabilities, relays, ports): read it
   // again whenever the dialog opens, so the choices are current.
   useEffect(() => {
@@ -377,48 +387,69 @@ export function NewOutputDialog({ open, onClose, onCreated, onOpenStorage, intro
   return (
     <Modal
       open={open}
-      title="New Output"
+      // New look (OL-137, #403): sentence case title, new-look buttons, the
+      // chosen type in purple; the fields and checks are the same.
+      title={nl ? 'New output' : 'New Output'}
       onClose={close}
-      footer={
+      footer={nl ? (
+        <div className="flex justify-end gap-2">
+          <NlButton onClick={close}>Cancel</NlButton>
+          <NlButton variant="primary" onClick={() => void handleAdd()} disabled={!addReady}>Save</NlButton>
+        </div>
+      ) : (
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={close}>Cancel</Button>
           <Button variant="active" onClick={() => void handleAdd()} disabled={!addReady}>
             Save
           </Button>
         </div>
-      }
+      )}
     >
       <div className="flex flex-col gap-3">
         {intro}
         <div>
-          <label className={labelCls}>Name</label>
+          <label className={c.label} htmlFor={nl ? nameId : undefined}>Name</label>
           <input
+            id={nl ? nameId : undefined}
             type="text"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder={newType === 'recording' ? 'Program recording' : newType === 'tams' ? 'TAMS 1 s' : 'Program SRT'}
-            className={inputCls}
+            className={c.input}
           />
         </div>
-        <div>
-          <label className={labelCls}>Type</label>
-          <div className="grid grid-cols-2 gap-2">
-            {CREATABLE_OUTPUT_TYPES.map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => { setNewType(t); setAddError(null) }}
-                className={`py-2 rounded text-sm border transition-colors ${
-                  newType === t
-                    ? 'bg-[var(--color-accent)] border-[var(--color-accent)] text-white'
-                    : 'bg-[var(--color-surface-2)] border-[var(--color-border-strong)] text-[var(--color-text-muted)] hover:text-orange-500'
-                }`}
-              >
-                {OUTPUT_TYPE_LABELS[t]}
-              </button>
-            ))}
+        {nl ? (
+          <div role="group" aria-labelledby={typeLabelId}>
+            <span id={typeLabelId} className={nlForm.label}>Type</span>
+            <div className="grid grid-cols-2 gap-2">
+              {CREATABLE_OUTPUT_TYPES.map((t) => (
+                <NlButton key={t} selected={newType === t} className="w-full" onClick={() => { setNewType(t); setAddError(null) }}>
+                  {OUTPUT_TYPE_LABELS[t]}
+                </NlButton>
+              ))}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div>
+            <label className={labelCls}>Type</label>
+            <div className="grid grid-cols-2 gap-2">
+              {CREATABLE_OUTPUT_TYPES.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => { setNewType(t); setAddError(null) }}
+                  className={`py-2 rounded text-sm border transition-colors ${
+                    newType === t
+                      ? 'bg-[var(--color-accent)] border-[var(--color-accent)] text-white'
+                      : 'bg-[var(--color-surface-2)] border-[var(--color-border-strong)] text-[var(--color-text-muted)] hover:text-orange-500'
+                  }`}
+                >
+                  {OUTPUT_TYPE_LABELS[t]}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {newType === 'tams' ? (
           <TamsOutputFields
             form={{ ...newTams, connectionId: newTamsConnection }}
@@ -475,20 +506,21 @@ export function NewOutputDialog({ open, onClose, onCreated, onOpenStorage, intro
               />
             ) : (
               <div>
-                <label className={labelCls}>Destination address</label>
+                <label className={c.label} htmlFor={nl ? urlId : undefined}>Destination address</label>
                 <input
+                  id={nl ? urlId : undefined}
                   type="text"
                   value={newUrl}
                   onChange={(e) => { setNewUrl(e.target.value); setAddUrlError(null) }}
                   placeholder="srt://cdn.example.com:9000?mode=caller"
-                  className={inputCls}
+                  className={c.input}
                 />
-                {addUrlError && <p className="text-xs text-red-400 mt-1">{addUrlError}</p>}
+                {addUrlError && <p className={`${c.error} mt-1`}>{addUrlError}</p>}
               </div>
             )}
           </>
         )}
-        {addError && <p className="text-xs text-red-400" role="alert">{addError}</p>}
+        {addError && <p className={c.error} role="alert">{addError}</p>}
       </div>
     </Modal>
   )
