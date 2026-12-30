@@ -163,6 +163,28 @@ describe('SplitGroup dividers', () => {
     expect(onResize).toHaveBeenLastCalledWith({ videoRow: 540, bottomRow: 460 })
   })
 
+  it('a larger minimum passed by the caller sets the area\'s min-height and stops the divider there (OL-134, #399)', () => {
+    px = { videoRow: 600, bottomRow: 400 }
+    const onResize = vi.fn()
+    const rows: SplitArea[] = [{ id: 'videoRow', label: 'video row', node: null }, { id: 'bottomRow', label: 'bottom row', node: null }]
+    const props = { direction: 'column' as const, areas: rows, sizes: DEFAULT_SIZES as Sizes, locked: false, onResize, onResetPair: vi.fn() }
+    const { container, rerender } = render(<SplitGroup {...props} minSizes={{ bottomRow: 380 }} />)
+    const area = (id: AreaKey) => container.querySelector<HTMLElement>(`[data-area="${id}"]`)!
+    expect(area('bottomRow').style.minHeight).toBe('380px')
+    expect(area('videoRow').style.minHeight).toBe('230px')
+    const divider = screen.getByRole('separator', { name: 'Resize video row and bottom row' })
+    fireEvent.pointerDown(divider, { button: 0, pointerId: 1, clientY: 100 })
+    fireEvent.pointerMove(divider, { pointerId: 1, clientY: 200 })
+    // 400 - 380: the bottom row gives at most 20 px, not the 130 px down to the static 270.
+    expect(screen.getByTestId('divider-drag-line').style.transform).toBe('translateY(20px)')
+    fireEvent.pointerUp(divider, { pointerId: 1 })
+    expect(onResize).toHaveBeenLastCalledWith({ videoRow: 620, bottomRow: 380 })
+
+    // Without it, the static minimum again.
+    rerender(<SplitGroup {...props} />)
+    expect(area('bottomRow').style.minHeight).toBe('270px')
+  })
+
   it('a double-click resets the two neighbours', () => {
     const { divider, onResetPair } = setup()
     fireEvent.doubleClick(divider)

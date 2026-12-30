@@ -44,7 +44,11 @@ export const AREA_KEYS: readonly AreaKey[] = [
 ]
 const PANEL_KEYS: readonly PanelKey[] = ['multiviewer', 'pgm', 'controller', 'fx', 'clip', 'guests', 'pip', 'audio']
 
-/** Smallest usable size in px: width for panels, height for the two rows (#311, requirement 2). */
+/**
+ * Smallest usable size in px: width for panels, height for the two rows (#311,
+ * requirement 2). A split may raise one for now through `SplitGroup`'s
+ * `minSizes` (the bottom row with the controller's PGM row on, OL-134 #399).
+ */
 export const MIN_SIZES: Readonly<Sizes> = {
   multiviewer: 320,
   pgm: 320,
@@ -216,15 +220,17 @@ export interface MeasuredArea {
  * How far the divider between `a` and `b` may move (px, negative = towards
  * `a`) without either going below its minimum. Returns `[0, 0]` when neither
  * can give anything, e.g. both are already at their minimum and the row scrolls.
+ * `minSizes` replaces `MIN_SIZES` where a split has a larger minimum for now
+ * (the bottom row with the controller's PGM row on, OL-134 #399).
  */
-export function dividerRange(a: MeasuredArea, b: MeasuredArea): [number, number] {
-  const lo = Math.min(0, MIN_SIZES[a.id] - a.px)
-  const hi = Math.max(0, b.px - MIN_SIZES[b.id])
+export function dividerRange(a: MeasuredArea, b: MeasuredArea, minSizes: Readonly<Sizes> = MIN_SIZES): [number, number] {
+  const lo = Math.min(0, minSizes[a.id] - a.px)
+  const hi = Math.max(0, b.px - minSizes[b.id])
   return [lo, hi]
 }
 
-export function clampDelta(a: MeasuredArea, b: MeasuredArea, delta: number): number {
-  const [lo, hi] = dividerRange(a, b)
+export function clampDelta(a: MeasuredArea, b: MeasuredArea, delta: number, minSizes: Readonly<Sizes> = MIN_SIZES): number {
+  const [lo, hi] = dividerRange(a, b, minSizes)
   return Math.min(hi, Math.max(lo, delta))
 }
 
@@ -233,11 +239,11 @@ export function clampDelta(a: MeasuredArea, b: MeasuredArea, delta: number): num
  * weights for every area of the split (their measured px, with the two
  * neighbours changed), or `null` when nothing moves.
  */
-export function moveDivider(areas: readonly MeasuredArea[], index: number, delta: number): Partial<Sizes> | null {
+export function moveDivider(areas: readonly MeasuredArea[], index: number, delta: number, minSizes: Readonly<Sizes> = MIN_SIZES): Partial<Sizes> | null {
   const a = areas[index - 1]
   const b = areas[index]
   if (!a || !b) return null
-  const d = clampDelta(a, b, delta)
+  const d = clampDelta(a, b, delta, minSizes)
   if (d === 0) return null
   const next: Partial<Sizes> = {}
   for (const area of areas) next[area.id] = cleanWeight(Math.round(area.px), DEFAULT_SIZES[area.id])
