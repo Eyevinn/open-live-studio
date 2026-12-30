@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import type { AreaKey, Sizes } from '@/lib/panel-layout'
 import { SplitGroup, type SplitArea } from './SplitGroup'
 
@@ -18,9 +19,15 @@ interface ProductionWorkspaceProps {
   locked: boolean
   onResize: (sizes: Partial<Sizes>) => void
   onResetPair: (a: AreaKey, b: AreaKey) => void
+  /**
+   * The bottom row's minimum height in px when it must be larger than
+   * `MIN_SIZES.bottomRow` (OL-134, #399: the controller's PGM row is on).
+   * Undefined keeps the static minimum.
+   */
+  bottomRowMin?: number
 }
 
-export function ProductionWorkspace({ videoAreas, bottomAreas, sizes, locked, onResize, onResetPair }: ProductionWorkspaceProps) {
+export function ProductionWorkspace({ videoAreas, bottomAreas, sizes, locked, onResize, onResetPair, bottomRowMin }: ProductionWorkspaceProps) {
   const split = { sizes, locked, onResize, onResetPair }
   const rows: SplitArea[] = []
   if (videoAreas.length > 0) {
@@ -40,10 +47,12 @@ export function ProductionWorkspace({ videoAreas, bottomAreas, sizes, locked, on
       node: <SplitGroup direction="row" areas={bottomAreas} className="flex-1 overflow-x-auto overflow-y-hidden" {...split} />,
     })
   }
+  const rowMins = useMemo(() => (bottomRowMin === undefined ? undefined : { bottomRow: bottomRowMin }), [bottomRowMin])
   return (
     <SplitGroup
       direction="column"
       areas={rows}
+      minSizes={rowMins}
       className="nl-surface flex-1 overflow-y-auto overflow-x-hidden"
       {...split}
     />
