@@ -56,10 +56,10 @@ commands are shared by both looks; only what is shown differs.
 | Open the production screen (Studio link, click on an active row) | `ProductionsPanel` | "Open production" | present |
 | Options (button, click on an inactive row) | `ProductionsPanel` | "Options" → Production options page | present |
 | Recordings shortcut | `ProductionsPanel` row | More menu → Recordings | present |
-| Save to file | `SaveProductionDialog` | More menu → same dialog | present (Classic reused) |
+| Save to file | `SaveProductionDialog` | More menu → same dialog, with new-look contents since OL-137 part 4 ([#406](https://github.com/Eyevinn/open-live-studio/issues/406)) | present |
 | Delete, and its dialog | `ProductionsPanel` | More menu → same question in `NlDialog` (OL-124c) | present |
-| Restore from file | `RestoreConfigDialog` | "Restore from file" → same dialog | present (Classic reused) |
-| Copy links (WHIP in, WHEP program, SRT out, WHEP outputs) | `ProductionEndpointPills` | Same, on the running card | present (Classic reused) |
+| Restore from file | `RestoreConfigDialog` | "Restore from file" → same dialog, with new-look contents in every step (#406) | present |
+| Copy links (WHIP in, WHEP program, SRT out, WHEP outputs) | `ProductionEndpointPills` | Same, on the running card: new-look `InlineCopyButton`, labels in sentence case ("WHIP in", "WHEP out: Program", "SRT out") (#406) | present |
 | On Air, people connected, idle countdown, "Idle timeout" | `ProductionsPanel` badges | `NlControlRoom` card and row | present |
 | Deleted sources/outputs/graphics warnings, activation warnings, recording-without-output warning, secrets to set before going live | `ProductionsPanel` badges and tooltips | `NlControlRoom` text on card and row | present |
 | "Production deactivated" / "went idle" dialog | `ProductionsPage/index.tsx` | Same notice in `NlDialog` (OL-124c) | present |
@@ -96,12 +96,12 @@ commands are shared by both looks; only what is shown differs.
 | Classic | Where in Classic | Where in the new look | Result |
 |---|---|---|---|
 | Seven tabs, `?tab=`, `?edit=`, `?focus=`, `?production=` | `SetupPage/index.tsx` | `new-look/NlInputsOutputsPage.tsx` (same query handling) | present |
-| Save configuration dialog | `SaveConfigDialog.tsx` | "Save to file" → same dialog | present (Classic reused) |
-| Restore from file dialog (secrets step, edit links) | `RestoreConfigDialog.tsx` | "Restore from file" → same dialog | present (Classic reused) |
+| Save configuration dialog | `SaveConfigDialog.tsx` | "Save to file" → same dialog, with new-look contents (#406) | present |
+| Restore from file dialog (secrets step, edit links) | `RestoreConfigDialog.tsx` | "Restore from file" → same dialog, with new-look contents in every step, the secrets step included (#406) | present |
 | **Sources**: list, type, gateway, uplink, warnings, copy address | `SourcesPanel.tsx` | `NlSourcesTab.tsx` | present |
 | New source dialog (SRT/EFP/HTML/clip) | `SourcesPanel:NewSourceDialog` | Same dialog with new-look contents since OL-137 part 1 ([#403](https://github.com/Eyevinn/open-live-studio/issues/403)): "New source", sentence-case labels, new-look fields and buttons, the chosen type and Save in purple, errors and warnings in the warning colour with their text. The clip reference fields get the new look in [#401](https://github.com/Eyevinn/open-live-studio/issues/401) | present |
 | Edit source dialog (SRT direction, clip and bucket browser, audio tracks, HTML sign-in window and credential) | `SourcesPanel` edit dialog, `SrtDirectionFields`, `ClipReferenceFields`, `BucketBrowserModal`, `AudioTracksFields` | `NlSourceEditPanel.tsx` (same fields); the SRT and audio track fields have new-look contents since #403 (`useFieldClasses`, `nlForm`), the clip fields and bucket browser in #401 | present |
-| Audio streams dialog | `AudioStreamsModal.tsx` | "Tracks" → same dialog | present (Classic reused) |
+| Audio streams dialog | `AudioStreamsModal.tsx` | "Tracks" → same dialog, with new-look contents (#406) | present |
 | Delete source dialog | `SourcesPanel` | `NlDeleteDialog.tsx` (says where it is used) | present |
 | **Gateways**: health, devices, inputs | `GatewaysPanel.tsx` | `NlGatewaysTab.tsx` | present |
 | **Storage**: list, free space, new (S3 / TAMS), edit, test, delete | `StoragePanel.tsx`, `TamsStorageFields` | `NlStorageTab.tsx` (same `TamsStorageFields`, with new-look contents since #403) | present |
@@ -113,7 +113,7 @@ commands are shared by both looks; only what is shown differs.
 | Edit output dialog | `OutputsPanel` | `NlOutputPanel.tsx:NlOutputEditPanel` (same fields); the SRT, RTMP, recording storage and TAMS fields have new-look contents since #403 | present |
 | Delete output dialog | `OutputsPanel` | `NlDeleteDialog` | present |
 | **Recordings**: filters, refresh, upload notices, download | `RecordingsPanel.tsx` | `NlRecordingsTab.tsx` (same hook) | present |
-| Recording player dialog | `RecordingPlayerModal.tsx` | Same dialog | present (Classic reused) |
+| Recording player dialog | `RecordingPlayerModal.tsx` | Same dialog, with new-look contents (#406) | present |
 | Delete recording dialog | `RecordingsPanel` | `NlDeleteDialog` | present |
 
 ## Production screen (`/studio`)
@@ -132,8 +132,8 @@ commands are shared by both looks; only what is shown differs.
 | DSK | `DskPanel.tsx` | `NlControllerPanel:NlDskRow` | present |
 | Macros | `MacroBar.tsx` | none | intentionally dropped: hidden in both looks, "Macros panel is deliberately hidden (implementation preserved in code, not wired into the UI yet)" (`MACROS_ENABLED = false`) |
 | Controller options dialog (visible transitions, video and audio delay per source) | `ControllerOptionsContent` in `index.tsx` | `new-look/NlControllerSettings.tsx` (favourite transitions, delays) | present |
-| Keyboard shortcuts dialog (rebind, reset, import/export) | `KeyboardShortcutsDialog.tsx`, `keymapFile.ts` | Same dialog, "Keys" | present (Classic reused) |
-| Shortcuts cheat sheet (`?`) | `ShortcutsHelpOverlay.tsx` | Same, "?" | present (Classic reused) |
+| Keyboard shortcuts dialog (rebind, reset, import/export) | `KeyboardShortcutsDialog.tsx`, `keymapFile.ts` | Same dialog, "Keys", with new-look contents (#406) | present |
+| Shortcuts cheat sheet (`?`) | `ShortcutsHelpOverlay.tsx` | Same, "?", with new-look contents (#406) | present |
 | **Looks panel**: effect per source and master | `LooksPanel.tsx` | `new-look/NlLooksPanel.tsx` | present |
 | **Clips panel**: pick, cue, play, pause, stop, scrub | `ClipPanel.tsx` | `new-look/NlClipPanel.tsx` (same hook) | present |
 | New clip dialog (and its "Clip added" step and bucket browser) | `NewClipDialog.tsx`, `ClipReferenceFields`, `BucketBrowserModal` | Same dialog, new-look fields and buttons ([#401](https://github.com/Eyevinn/open-live-studio/issues/401)) | present |
@@ -142,7 +142,7 @@ commands are shared by both looks; only what is shown differs.
 | **PiP editor panel** | `PipPanel.tsx` | `new-look/NlPipPanel.tsx` (same editor hooks) | present |
 | **Audio panel**: faders, On, AFV, PFL, AFL, groups, monitor, AUX, meters, loudness | `AudioPanel.tsx` | `new-look/NlAudioPanel.tsx` (same commands) | present |
 | Shorter faders on tablet | `AudioPanel faderHeight` | `NlAudioPanel faderHeight` (#384) | present |
-| Audio processing (gain, HPF, gate, compressor, EQ, limiter) | `ProcessingPanel.tsx` (slide-over) | `new-look/NlEffectsPanel.tsx` | present |
+| Audio processing (gain, HPF, gate, compressor, EQ, limiter) | `ProcessingPanel.tsx` (slide-over) | `new-look/NlEffectsPanel.tsx`; its number fields (`ParamControl`) have the new style and the warning colour since #406 | present |
 | Audio options dialog (AFV ramp up/down) | `index.tsx` Audio Options modal | `NlAudioPanel` settings, AFV fade times | present |
 | Toasts (e.g. PiP without background on take) | `index.tsx` | Same | present |
 

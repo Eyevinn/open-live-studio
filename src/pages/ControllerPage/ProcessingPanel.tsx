@@ -26,6 +26,7 @@ import {
 } from '@/lib/audio-processing'
 import type { ProcSetCoalescer } from '@/lib/audio-proc-sender'
 import { useAudioProcessingStore } from '@/store/audioProcessing.store'
+import { useLook } from '@/store/look.store'
 
 // Channel-strip / main-bus processing view (OL-25b, studio#231). A slide-over
 // on the right edge, so the mixer keeps its height. Every change goes out as an
@@ -73,6 +74,13 @@ export function ParamControl({ id, range, label, value, rejected, onChange }: {
   const draftNum = draft === null ? null : Number(draft)
   const draftInvalid = draft !== null && (draft.trim() === '' || draftNum === null || !isInRange(draftNum, range))
 
+  // The new look's effects panel (NlEffectsPanel) reuses this control. There
+  // it gets the new look's label, field and slider, purple focus, and the
+  // warning colour instead of red (OL-137 part 4, #406). Same limits, keys
+  // and messages; Classic's classes below are unchanged.
+  const isNewLook = useLook() === 'new'
+  const bad = draftInvalid || rejected
+
   const commitDraft = () => {
     if (draft === null) return
     if (draftInvalid || draftNum === null) return // out of range: never sent; stays red until fixed or Esc
@@ -84,7 +92,7 @@ export function ParamControl({ id, range, label, value, rejected, onChange }: {
   return (
     <div className="py-0.5">
       <div className="flex items-center gap-2">
-        <label htmlFor={`${id}-num`} className="text-[10px] text-zinc-400 w-16 shrink-0">{label}</label>
+        <label htmlFor={`${id}-num`} className={isNewLook ? 'text-[11px] text-[var(--nl-text-muted)] w-16 shrink-0' : 'text-[10px] text-zinc-400 w-16 shrink-0'}>{label}</label>
         <input
           type="range"
           min={0} max={SLIDER_STEPS} step={1}
@@ -100,7 +108,12 @@ export function ParamControl({ id, range, label, value, rejected, onChange }: {
             setDraft(null)
             onChange(v)
           }}
-          className={cn('flex-1 h-1 cursor-pointer', rejected ? 'accent-red-500' : 'accent-teal-500')}
+          className={isNewLook
+            ? cn(
+              'flex-1 h-1 cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nl-accent)]',
+              rejected ? 'accent-[var(--nl-warning)]' : 'accent-[var(--nl-accent)]',
+            )
+            : cn('flex-1 h-1 cursor-pointer', rejected ? 'accent-red-500' : 'accent-teal-500')}
         />
         <input
           id={`${id}-num`}
@@ -115,15 +128,22 @@ export function ParamControl({ id, range, label, value, rejected, onChange }: {
             if (e.key === 'Enter') commitDraft()
             else if (e.key === 'Escape') { e.stopPropagation(); setDraft(null) }
           }}
-          className={cn(
-            'w-14 bg-zinc-900 border rounded px-1 py-0.5 text-[10px] font-mono text-right tabular-nums text-zinc-200',
-            draftInvalid || rejected ? 'border-red-500' : 'border-zinc-700',
-          )}
+          className={isNewLook
+            ? cn(
+              'nl-mono w-14 h-6 px-1 rounded-[var(--nl-radius-control)] bg-[var(--nl-field)] text-[11px] text-right tabular-nums text-[var(--nl-text)] border',
+              'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--nl-accent)]',
+              bad ? 'border-[var(--nl-warning)]' : 'border-transparent',
+            )
+            : cn(
+              'w-14 bg-zinc-900 border rounded px-1 py-0.5 text-[10px] font-mono text-right tabular-nums text-zinc-200',
+              draftInvalid || rejected ? 'border-red-500' : 'border-zinc-700',
+            )}
         />
-        <span className="text-[9px] text-zinc-500 w-6 shrink-0">{range.unit}</span>
+        <span className={isNewLook ? 'text-[10px] text-[var(--nl-text-muted)] w-6 shrink-0' : 'text-[9px] text-zinc-500 w-6 shrink-0'}>{range.unit}</span>
       </div>
       {draftInvalid && (
-        <p role="alert" className="text-[9px] text-red-400 pl-[4.5rem]">
+        <p role="alert" className={isNewLook ? 'm-0 text-[11px] text-[var(--nl-warning)] pl-[4.5rem]' : 'text-[9px] text-red-400 pl-[4.5rem]'}>
+          {isNewLook && <span aria-hidden="true">⚠ </span>}
           {`Must be ${range.min} to ${range.max} ${range.unit} — not sent`}
         </p>
       )}

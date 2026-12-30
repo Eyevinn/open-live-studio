@@ -1622,6 +1622,11 @@ function statusErrorMessage(err: unknown, action: 'activate' | 'deactivate', nam
  * list and the new-look control room (OL-115).
  */
 export function ProductionEndpointPills({ production, outputs, stromHost }: { production: Production; outputs: readonly ApiOutput[]; stromHost?: string }) {
+  // The new look writes the labels in sentence case (OL-137 part 4, #406);
+  // Classic's stay as they were. The addresses are the same.
+  const isNewLook = useLook() === 'new'
+  const IN = isNewLook ? 'in' : 'IN'
+  const OUT = isNewLook ? 'out' : 'OUT'
   return (
     <>
       {production.whipEndpoints?.filter((ep) => !production.sources.some((s) => s.mixerInput === ep.mixerInput && isGuestSlotAssignment(s))).map((ep) => {
@@ -1629,13 +1634,13 @@ export function ProductionEndpointPills({ production, outputs, stromHost }: { pr
         return (
           <InlineCopyButton
             key={ep.mixerInput}
-            label={`WHIP IN: Input ${idx !== undefined ? parseInt(idx, 10) + 1 : ep.mixerInput}`}
+            label={`WHIP ${IN}: Input ${idx !== undefined ? parseInt(idx, 10) + 1 : ep.mixerInput}`}
             value={ep.url}
           />
         )
       })}
       {production.pgmWhepEndpoint && (
-        <InlineCopyButton label="WHEP OUT: PGM" value={production.pgmWhepEndpoint} />
+        <InlineCopyButton label={isNewLook ? 'WHEP out: Program' : 'WHEP OUT: PGM'} value={production.pgmWhepEndpoint} />
       )}
       {production.outputAssignments?.flatMap((a) => {
         const out = outputs.find((o) => o.id === a.outputId)
@@ -1647,11 +1652,11 @@ export function ProductionEndpointPills({ production, outputs, stromHost }: { pr
           ? stripPassphrase(out.url)
           : dialInAddress(out.url, out.connect, stromHost)
         if (!dial) return []
-        return [<InlineCopyButton key={a.outputId} label={`SRT OUT: ${out.name}`} value={dial} />]
+        return [<InlineCopyButton key={a.outputId} label={`SRT ${OUT}: ${out.name}`} value={dial} />]
       })}
       {production.whepOutputUrls?.map((w) => {
         const out = outputs.find((o) => o.id === w.outputId)
-        return <InlineCopyButton key={w.outputId} label={`WHEP OUT: ${out?.name ?? 'Output'}`} value={w.url} />
+        return <InlineCopyButton key={w.outputId} label={`WHEP ${OUT}: ${out?.name ?? 'Output'}`} value={w.url} />
       })}
     </>
   )
