@@ -58,10 +58,6 @@ export function useWebRTC(whepEndpoint?: string | null): void {
       }, 1000)
     }
 
-    // authToken is resolved once per endpoint mount — not reactive state,
-    // so token resolution never triggers a second connect cycle.
-    let authToken: string | undefined
-
     const triggerRetry = () => {
       if (cancelled) return
       clearProgramStream()
@@ -99,6 +95,21 @@ export function useWebRTC(whepEndpoint?: string | null): void {
         clientRef.current = null
       }
       setConnectionState('connecting')
+      // Resolve the API token on every attempt, not once per mount: the SAT
+      // lives ~1 h, so a reconnect after that with a token captured at mount
+      // is rejected by ice-servers/whep-proxy and the viewer stays on
+      // SIGNAL LOST until reload (#396). getApiToken() caches and refreshes
+      // the token itself, so this is a cache hit on most attempts.
+      void getApiToken()
+        .catch(() => undefined)
+        .then((authToken) => {
+          // Unmounted, endpoint changed, or a newer attempt started meanwhile.
+          if (cancelled || generation !== myGen) return
+          openClient(myGen, authToken)
+        })
+    }
+
+    const openClient = (myGen: number, authToken: string | undefined) => {
       const client = new WhepClient(whepEndpoint, {
         onVideoTrack: (stream) => {
           if (cancelled || generation !== myGen) return
@@ -163,14 +174,7 @@ export function useWebRTC(whepEndpoint?: string | null): void {
     }
     window.addEventListener('online', handleOnline)
 
-    // Fetch token once, then connect. Retries reuse the same token variable.
-    getApiToken()
-      .catch(() => undefined)
-      .then((token) => {
-        if (cancelled) return
-        authToken = token
-        connect()
-      })
+    connect()
 
     return () => {
       cancelled = true
