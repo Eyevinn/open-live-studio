@@ -3,6 +3,7 @@ import {
   DEFAULT_PANELS,
   DEFAULT_SIZES,
   MIN_SIZES,
+  dividerRange,
   NEW_LOOK_LAYOUT_KEY,
   READY_LAYOUTS,
   applyReadyLayout,
@@ -84,6 +85,16 @@ describe('new-look panel layout (OL-108a, #325)', () => {
       expect(moveDivider(atMin, 1, -40)).toBeNull()
       expect(moveDivider(areas, 1, 0)).toBeNull()
       expect(moveDivider(areas, 5, 10)).toBeNull()
+    })
+
+    it('uses larger minimums when a split passes them (the bottom row with the PGM row on, OL-134 #399)', () => {
+      const rows = [{ id: 'videoRow' as const, px: 400 }, { id: 'bottomRow' as const, px: 300 }]
+      const mins = { ...MIN_SIZES, bottomRow: 371 }
+      // Without the override the bottom row may shrink to 270; with it, not below 371 (here it is already lower).
+      expect(dividerRange(rows[0]!, rows[1]!)).toEqual([-170, 30])
+      expect(dividerRange(rows[0]!, rows[1]!, mins)).toEqual([-170, 0])
+      expect(moveDivider(rows, 1, 20, mins)).toBeNull()
+      expect(moveDivider(rows, 1, -20, mins)).toEqual({ videoRow: 380, bottomRow: 320 })
     })
   })
 

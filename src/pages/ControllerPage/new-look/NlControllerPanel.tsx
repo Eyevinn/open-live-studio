@@ -3,6 +3,7 @@ import { NlButton, NlPanel, NlStatus } from '@/components/new-look'
 import { cn } from '@/lib/cn'
 import { pipShowsBlackBehind } from '@/lib/pip'
 import { layoutControllerButtons } from '@/lib/controller-grid'
+import { PAIRED_ROW_MIN_PX } from '@/lib/paired-controller-height'
 import { formatChord, previewSelectActionId, type ActionId, type BusSlot, type Keymap } from '@/lib/keymap'
 import { MutedMicIcon } from '@/components/ui/MutedMicIcon'
 import { GuestDroppedBadge } from '@/components/ui/GuestDroppedBadge'
@@ -155,10 +156,44 @@ export function NlControllerPanel(props: NlControllerPanelProps) {
   // PGM button and a source button have the same rows (OL-127, #374): the two
   // rows share the free height equally and never go under 32 px. With it off,
   // a source button never gets less than its own 44 px.
-  const gridColumns = `repeat(${grid.cols}, minmax(0, 1fr))`
-  const gridRows = `repeat(${grid.rows}, ${settings.showPgmRow ? PAIRED_ROW_SIZE : SOURCE_ROW_SIZE})`
-  const sourceGridStyle: CSSProperties = { gridTemplateColumns: gridColumns, gridTemplateRows: gridRows }
-  const pgmGridStyle: CSSProperties = { gridTemplateColumns: gridColumns, gridTemplateRows: gridRows }
+  //
+  // Both rows use this one template object, and their areas get the same
+  // share of the height and the same label width, so a PGM button and the
+  // source button below it always have the same size and place (OL-134, #399).
+  const paired = settings.showPgmRow
+  const gridStyle: CSSProperties = {
+    gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))`,
+    gridTemplateRows: `repeat(${grid.rows}, ${paired ? PAIRED_ROW_SIZE : SOURCE_ROW_SIZE})`,
+  }
+  // Tighter with the PGM row on, so two rows of each fit in a laptop window (OL-134, #399).
+  const gridGap = paired ? 'gap-1' : 'gap-1.5'
+
+  const sourceGrid = (
+    <div
+      role="group"
+      aria-label={paired ? undefined : 'Sources'}
+      aria-labelledby={paired ? 'nl-source-row-label' : undefined}
+      data-testid="nl-source-buttons"
+      data-rows={grid.rows}
+      data-cols={grid.cols}
+      data-placement={grid.fromMultiview ? 'multiview' : 'own'}
+      className={cn('grid flex-1', paired && 'min-w-0', gridGap)}
+      style={gridStyle}
+    >
+      {cells.map((b, cell) => (b === null
+        ? <EmptyCell key={`empty-${cell}`} />
+        : (
+          <SourceButton
+            key={b.id}
+            model={b}
+            cutTarget={shiftHeld && !b.onAir}
+            paired={paired}
+            onClick={(e) => (e.shiftKey ? onCutToAir(b.target) : onSelect(b.target))}
+          />
+        )
+      ))}
+    </div>
+  )
 
   return (
     <NlPanel
@@ -177,50 +212,46 @@ export function NlControllerPanel(props: NlControllerPanelProps) {
       }
     >
       <div className="flex flex-col flex-1 min-h-0 gap-2">
-        {/* The PGM row and the source buttons: these scroll when the panel is too low for them. */}
-        <div data-testid="nl-controller-sources" className="flex flex-col flex-1 min-h-0 gap-2 overflow-y-auto">
+        {/*
+          The PGM row and the source buttons. With the PGM row off, one area
+          that scrolls when the panel is too low. With it on (OL-134, #399),
+          each has its own area that scrolls, with an equal share of the
+          height, so the PGM row can never push the source buttons out of
+          sight; the bottom row keeps room for both (usePairedBottomRowMin).
+        */}
+        <div
+          data-testid="nl-controller-sources"
+          className={cn('flex flex-col flex-1 min-h-0', paired ? 'gap-1.5' : 'gap-2 overflow-y-auto')}
+        >
           {buttons.length === 0 ? (
             <p className="m-0 text-xs text-[var(--nl-text-muted)]">No sources in this production.</p>
           ) : (
             <>
-              {settings.showPgmRow && (
-                <div data-testid="nl-pgm-area" className="flex flex-col gap-1 flex-1">
-                  <RowLabel id="nl-pgm-row-label">PGM: a click cuts to air</RowLabel>
-                  <div role="group" aria-labelledby="nl-pgm-row-label" data-testid="nl-pgm-row" data-rows={grid.rows} data-cols={grid.cols} className="grid gap-1.5 flex-1" style={pgmGridStyle}>
-                    {cells.map((b, cell) => (b === null
-                      ? <EmptyCell key={`empty-${cell}`} />
-                      : <PgmButton key={b.id} model={b} onCut={() => onCutToAir(b.target)} />
-                    ))}
+              {paired && (
+                <div data-testid="nl-pgm-area" className={PAIRED_AREA_CLASS}>
+                  <div className="flex flex-1 gap-1.5">
+                    <RowLabel id="nl-pgm-row-label" short="PGM">PGM: a click cuts to air</RowLabel>
+                    <div role="group" aria-labelledby="nl-pgm-row-label" data-testid="nl-pgm-row" data-rows={grid.rows} data-cols={grid.cols} className={cn('grid flex-1 min-w-0', gridGap)} style={gridStyle}>
+                      {cells.map((b, cell) => (b === null
+                        ? <EmptyCell key={`empty-${cell}`} />
+                        : <PgmButton key={b.id} model={b} onCut={() => onCutToAir(b.target)} />
+                      ))}
+                    </div>
                   </div>
                 </div>
               )}
-              <div data-testid="nl-source-area" className="flex flex-col gap-1 flex-1">
-                {settings.showPgmRow && <RowLabel id="nl-source-row-label">Sources: a click chooses next, Shift+click cuts to air</RowLabel>}
-                <div
-                  role="group"
-                  aria-label={settings.showPgmRow ? undefined : 'Sources'}
-                  aria-labelledby={settings.showPgmRow ? 'nl-source-row-label' : undefined}
-                  data-testid="nl-source-buttons"
-                  data-rows={grid.rows}
-                  data-cols={grid.cols}
-                  data-placement={grid.fromMultiview ? 'multiview' : 'own'}
-                  className="grid gap-1.5 flex-1"
-                  style={sourceGridStyle}
-                >
-                  {cells.map((b, cell) => (b === null
-                    ? <EmptyCell key={`empty-${cell}`} />
-                    : (
-                      <SourceButton
-                        key={b.id}
-                        model={b}
-                        cutTarget={shiftHeld && !b.onAir}
-                        paired={settings.showPgmRow}
-                        onClick={(e) => (e.shiftKey ? onCutToAir(b.target) : onSelect(b.target))}
-                      />
-                    )
-                  ))}
+              {paired ? (
+                <div data-testid="nl-source-area" className={PAIRED_AREA_CLASS}>
+                  <div className="flex flex-1 gap-1.5">
+                    <RowLabel id="nl-source-row-label" short="Next">Sources: a click chooses next, Shift+click cuts to air</RowLabel>
+                    {sourceGrid}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div data-testid="nl-source-area" className="flex flex-col gap-1 flex-1">
+                  {sourceGrid}
+                </div>
+              )}
             </>
           )}
         </div>
@@ -255,12 +286,29 @@ export function NlControllerPanel(props: NlControllerPanelProps) {
 /** A source row with the PGM row off: never lower than a source button (`min-h-11`), and shares out any spare height. */
 const SOURCE_ROW_SIZE = 'minmax(2.75rem, 1fr)'
 /** A row with the PGM row on, the same in both: never lower than 32 px (`min-h-8`), and shares out any spare height. */
-const PAIRED_ROW_SIZE = 'minmax(32px, 1fr)'
+const PAIRED_ROW_SIZE = `minmax(${PAIRED_ROW_MIN_PX}px, 1fr)`
+/**
+ * The PGM area and the source area with the PGM row on (OL-134, #399): each
+ * scrolls on its own, and both grow from 0 by the same share (`flex-1` is
+ * `1 1 0%`), so they are always equally high.
+ */
+const PAIRED_AREA_CLASS = 'flex flex-col flex-1 min-h-0 overflow-y-auto'
 
 const hintKey = (key: string | undefined) => (key ? ` · ${key}` : '')
 
-function RowLabel({ id, children }: { id: string; children: string }) {
-  return <span id={id} className="text-[11px] font-medium text-[var(--nl-text-muted)]">{children}</span>
+/**
+ * A row's label with the PGM row on: a short word in a narrow column at the
+ * left of the row (OL-134, #399), so it takes no height. The full text names
+ * the row's group for assistive technology and shows as a tooltip. Both
+ * labels have the same width, so both grids have the same columns.
+ */
+function RowLabel({ id, short, children }: { id: string; short: string; children: string }) {
+  return (
+    <span id={id} title={children} className="shrink-0 w-9 pt-1 text-[11px] font-medium leading-tight text-[var(--nl-text-muted)]">
+      <span aria-hidden="true">{short}</span>
+      <span className="sr-only">{children}</span>
+    </span>
+  )
 }
 
 /** A multiviewer tile with no button (an input with no source): keeps the cell empty. */

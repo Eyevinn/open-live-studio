@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { MIN_SIZES, moveDivider, dividerRange, type AreaKey, type MeasuredArea, type Sizes } from '@/lib/panel-layout'
 
@@ -34,12 +34,19 @@ interface SplitGroupProps {
   locked: boolean
   onResize: (sizes: Partial<Sizes>) => void
   onResetPair: (a: AreaKey, b: AreaKey) => void
+  /**
+   * Larger minimums than `MIN_SIZES` for some areas, for now (OL-134, #399:
+   * the bottom row while the controller's PGM row is on). Used for the area's
+   * `min-width` / `min-height` and for how far a divider may move.
+   */
+  minSizes?: Partial<Sizes>
   className?: string
 }
 
-export function SplitGroup({ direction, areas, sizes, locked, onResize, onResetPair, className }: SplitGroupProps) {
+export function SplitGroup({ direction, areas, sizes, locked, onResize, onResetPair, minSizes: minOverrides, className }: SplitGroupProps) {
   const elements = useRef(new Map<AreaKey, HTMLElement>())
   const isRow = direction === 'row'
+  const minSizes = useMemo<Sizes>(() => ({ ...MIN_SIZES, ...minOverrides }), [minOverrides])
 
   const measure = useCallback((): MeasuredArea[] => areas.map(({ id }) => {
     const rect = elements.current.get(id)?.getBoundingClientRect()
@@ -65,10 +72,10 @@ export function SplitGroup({ direction, areas, sizes, locked, onResize, onResetP
                   const m = measure()
                   const a = m[i - 1]
                   const b = m[i]
-                  return a && b ? dividerRange(a, b) : [0, 0]
+                  return a && b ? dividerRange(a, b, minSizes) : [0, 0]
                 }}
                 onMove={(delta) => {
-                  const next = moveDivider(measure(), i, delta)
+                  const next = moveDivider(measure(), i, delta, minSizes)
                   if (next) onResize(next)
                 }}
                 onReset={() => onResetPair(prev.id, area.id)}
@@ -83,7 +90,7 @@ export function SplitGroup({ direction, areas, sizes, locked, onResize, onResetP
               className={cn('flex min-w-0 min-h-0 overflow-hidden', area.className)}
               style={{
                 flex: `${sizes[area.id]} 1 0px`,
-                ...(isRow ? { minWidth: MIN_SIZES[area.id] } : { minHeight: MIN_SIZES[area.id] }),
+                ...(isRow ? { minWidth: minSizes[area.id] } : { minHeight: minSizes[area.id] }),
               }}
             >
               {area.node}
