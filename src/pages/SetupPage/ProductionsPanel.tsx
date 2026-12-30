@@ -1,7 +1,7 @@
 import { useState, useEffect, useId, type ReactNode } from 'react'
 import { getProgramMode } from '@/store/programClock.store'
 import { Link, useNavigate } from 'react-router'
-import { useProductionsStore, type Production } from '@/store/productions.store'
+import { ACTIVATION_POLL_TIMEOUT_MS, ActivationFailedError, useProductionsStore, type Production } from '@/store/productions.store'
 import { useProductionStore } from '@/store/production.store'
 import { useSourcesStore } from '@/store/sources.store'
 import { useGraphicsStore } from '@/store/graphics.store'
@@ -1467,9 +1467,17 @@ function CreateProductionModal({ onClose, onCreated }: CreateModalProps) {
  * Message for a failed activate/deactivate. A fetch that rejects without an
  * HTTP response (Safari: "TypeError: Load failed") does not mean the backend
  * stopped: deactivation keeps running server-side, so say so instead of
- * inviting an immediate retry.
+ * inviting an immediate retry. An accepted activation that went back to
+ * inactive names the production and the backend's reason when it sent one
+ * (studio#394).
  */
-function statusErrorMessage(err: unknown, action: 'activate' | 'deactivate'): string {
+function statusErrorMessage(err: unknown, action: 'activate' | 'deactivate', name = 'The production'): string {
+  if (err instanceof ActivationFailedError) {
+    if (err.timedOut) {
+      return `${name} did not start within ${Math.round(ACTIVATION_POLL_TIMEOUT_MS / 1000)} seconds. It may still be starting; check its status before trying again.`
+    }
+    return err.reason ? `${name} did not start: ${err.reason}` : `${name} did not start.`
+  }
   if (err instanceof ApiError) return err.message
   const verb = action === 'activate' ? 'activating' : 'deactivating'
   return `Lost contact with the server while ${verb}. It may still finish; check the production's status before trying again.`
@@ -1600,11 +1608,17 @@ export function ProductionsPanel() {
   const deleteTarget = deleteTargetId ? productions.find((p) => p.id === deleteTargetId) : null
   const saveFileProd = saveFileId ? productions.find((p) => p.id === saveFileId) : null
 
+  /** Clears the row's error when its production is activated or deactivated again (or dismissed). */
+  const clearStatusError = (id: string) => setStatusError((e) => (e?.prodId === id ? null : e))
+
   function activate(id: string) {
-    setStatusError(null)
+    clearStatusError(id)
+    const name = productions.find((p) => p.id === id)?.name
+    // Only a production that reached `active` becomes the selected one: a
+    // failed activation rejects (studio#394) and shows the error on its row.
     updateStatus(id, 'active')
       .then(() => setActiveProduction(id))
-      .catch((err: unknown) => setStatusError({ prodId: id, message: statusErrorMessage(err, 'activate') }))
+      .catch((err: unknown) => setStatusError({ prodId: id, message: statusErrorMessage(err, 'activate', name) }))
   }
 
   function missingSecretsOf(prod: Production) {
@@ -1618,7 +1632,7 @@ export function ProductionsPanel() {
   function confirmDeactivate(target: Production) {
     const id = target.id
     setDeactivateTarget(null)
-    setStatusError(null)
+    clearStatusError(id)
     updateStatus(id, 'inactive')
       .then(() => {
         if (useProductionStore.getState().activeProductionId === id) setActiveProduction(null)
@@ -1723,6 +1737,7 @@ export function ProductionsPanel() {
             isLoading={isLoading}
             stromHost={stromHost}
             statusError={statusError}
+            onDismissStatusError={clearStatusError}
             missingSecretsOf={missingSecretsOf}
             onNew={() => setAddOpen(true)}
             onRestore={() => setRestoreOpen(true)}
@@ -1923,7 +1938,17 @@ export function ProductionsPanel() {
                   </p>
                 )}
                 {statusError?.prodId === prod.id && (
-                  <p className="text-xs text-red-400 mt-0.5">{statusError.message}</p>
+                  <div role="alert" className="flex items-start gap-2 text-xs text-red-400 mt-0.5">
+                    <span className="min-w-0">{statusError.message}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); clearStatusError(prod.id) }}
+                      aria-label={`Dismiss error for ${prod.name}`}
+                      className="shrink-0 underline text-[--color-text-muted] hover:text-[--color-text-primary]"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
                 )}
               </div>
               <div className="flex gap-2 shrink-0">

@@ -41,6 +41,8 @@ export interface NlControlRoomProps {
   isLoading?: boolean
   stromHost?: string
   statusError: StatusError | null
+  /** Hides the production's activate/deactivate error (studio#394). */
+  onDismissStatusError: (id: string) => void
   missingSecretsOf: (production: Production) => MissingSecret[]
   onNew: () => void
   onRestore: () => void
@@ -200,7 +202,7 @@ interface RunningCardProps {
 }
 
 function RunningCard({ production: p, now, props, isPlaying, picture, watchable, pictureRef, soundOn, onSound, onShowPicture, onRetry }: RunningCardProps) {
-  const { outputs, pendingStatus, isPhone, stromHost, statusError, onOptions, onDeactivate } = props
+  const { outputs, pendingStatus, isPhone, stromHost, onOptions, onDeactivate } = props
   const pending = pendingStatus[p.id]
   const runningFor = formatRunningFor(p.startedAt, now)
   const health = outputHealth(p, outputs)
@@ -275,7 +277,7 @@ function RunningCard({ production: p, now, props, isPlaying, picture, watchable,
             {p.activationWarnings.map((w, i) => <li key={i}>{w.message}</li>)}
           </ul>
         )}
-        {statusError?.prodId === p.id && <p role="alert" className="m-0 text-xs text-[var(--nl-warning)]">{statusError.message}</p>}
+        <StatusErrorAlert production={p} props={props} />
       </div>
 
       <div className="flex flex-row md:flex-col gap-2 items-stretch">
@@ -401,8 +403,22 @@ function CardPicture({ name, hasEndpoint, isPlaying, picture, watchable, picture
 // The list of the other productions
 // ---------------------------------------------------------------------------
 
+/** The production's activate/deactivate error, kept until dismissed or the next try (studio#394). */
+function StatusErrorAlert({ production: p, props }: { production: Production; props: NlControlRoomProps }) {
+  const { statusError, onDismissStatusError } = props
+  if (statusError?.prodId !== p.id) return null
+  return (
+    <div role="alert" className="flex items-start gap-2 text-xs text-[var(--nl-warning)]">
+      <span className="min-w-0 pt-1">{statusError.message}</span>
+      <NlButton size="sm" variant="ghost" className="shrink-0" onClick={() => onDismissStatusError(p.id)} aria-label={`Dismiss error for ${p.name}`}>
+        Dismiss
+      </NlButton>
+    </div>
+  )
+}
+
 function OtherRow({ production: p, props, onActivate }: { production: Production; props: NlControlRoomProps; onActivate: () => void }) {
-  const { outputs, productions, pendingStatus, isPhone, statusError, onOptions, missingSecretsOf } = props
+  const { outputs, productions, pendingStatus, isPhone, onOptions, missingSecretsOf } = props
   const catalogueSources = useSourcesStore((s) => s.sources)
   const pending = pendingStatus[p.id]
   const isActivating = p.status === 'activating' || pending === 'activate'
@@ -445,7 +461,7 @@ function OtherRow({ production: p, props, onActivate }: { production: Production
             </p>
           )}
           <DeletionWarnings production={p} />
-          {statusError?.prodId === p.id && <p role="alert" className="m-0 text-xs text-[var(--nl-warning)]">{statusError.message}</p>}
+          <StatusErrorAlert production={p} props={props} />
         </div>
       </div>
       <div className="text-xs text-[var(--nl-text-muted)]">

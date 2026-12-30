@@ -135,3 +135,14 @@ export function parseOutputErrors(msg: Record<string, unknown>): OutputError[] |
   }
   return errors
 }
+
+/**
+ * Reads the optional `activationError` of a production body: why the last
+ * activation failed. Forward-compatible (studio#394): undefined for an older
+ * backend that does not send it, or for a blank or non-string value.
+ */
+export function readActivationError(body: unknown): string | undefined {
+  if (body === null || typeof body !== 'object') return undefined
+  const value = (body as Record<string, unknown>)['activationError']
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
+}

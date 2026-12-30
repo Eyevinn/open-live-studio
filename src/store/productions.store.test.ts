@@ -25,7 +25,7 @@ vi.mock('@/lib/api', () => ({
 
 // Imported after the mock is registered.
 import { productionsApi } from '@/lib/api'
-import { useProductionsStore, type Production } from './productions.store'
+import { ACTIVATION_POLL_TIMEOUT_MS, ActivationFailedError, useProductionsStore, type Production } from './productions.store'
 import { audioStreamWarningsByInput, type ActivationWarning } from '@/lib/activation-warnings'
 import type { MultiviewGrid } from '@/lib/controller-grid'
 
@@ -166,6 +166,102 @@ describe('useProductionsStore.updateStatus', () => {
       p1: 'activate',
       p2: 'activate',
     })
+  })
+})
+
+describe('useProductionsStore.updateStatus activation outcome (studio#394)', () => {
+  // The poll-timeout path logs a warning; keep the test output quiet.
+  let warnSpy: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    vi.useFakeTimers()
+    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    warnSpy.mockRestore()
+  })
+
+  /** Starts an activate the backend accepts with `activating`, and settles it. */
+  async function activateAndSettle(ms = 5000) {
+    vi.mocked(productionsApi.activate).mockResolvedValue(makeApiProduction({ status: 'activating' }))
+    const result = useProductionsStore.getState().updateStatus('p1', 'active').then(
+      () => ({ ok: true as const }),
+      (err: unknown) => ({ ok: false as const, err }),
+    )
+    await vi.advanceTimersByTimeAsync(ms)
+    return result
+  }
+
+  it('rejects with ActivationFailedError when activating goes back to inactive', async () => {
+    vi.mocked(productionsApi.get).mockResolvedValue(makeApiProduction({ status: 'inactive' }))
+
+    const result = await activateAndSettle()
+
+    expect(result.ok).toBe(false)
+    const err = !result.ok ? result.err : undefined
+    expect(err).toBeInstanceOf(ActivationFailedError)
+    expect((err as ActivationFailedError).reason).toBeUndefined()
+    expect((err as ActivationFailedError).timedOut).toBe(false)
+    const state = useProductionsStore.getState()
+    expect(state.productions[0]?.status).toBe('inactive')
+    expect(state.pendingStatus['p1']).toBeUndefined()
+  })
+
+  it('passes the backend activationError through as the reason', async () => {
+    vi.mocked(productionsApi.get)
+      .mockResolvedValueOnce(makeApiProduction({ status: 'activating' }))
+      .mockResolvedValueOnce(makeApiProduction({ status: 'inactive', activationError: 'This Strom cannot run HTML sources (cefsrc missing)' }))
+
+    const result = await activateAndSettle()
+
+    expect(result.ok).toBe(false)
+    const err = !result.ok ? result.err : undefined
+    expect(err).toBeInstanceOf(ActivationFailedError)
+    expect((err as ActivationFailedError).reason).toBe('This Strom cannot run HTML sources (cefsrc missing)')
+    expect(productionsApi.get).toHaveBeenCalledTimes(2)
+    expect(useProductionsStore.getState().pendingStatus['p1']).toBeUndefined()
+  })
+
+  it('rejects when activating ends as ended', async () => {
+    vi.mocked(productionsApi.get).mockResolvedValue(makeApiProduction({ status: 'ended', endedReason: 'flow-error' }))
+
+    const result = await activateAndSettle()
+
+    expect(result.ok).toBe(false)
+    expect(!result.ok && result.err).toBeInstanceOf(ActivationFailedError)
+    expect(useProductionsStore.getState().pendingStatus['p1']).toBeUndefined()
+  })
+
+  it('rejects with a timed-out ActivationFailedError when polling times out', async () => {
+    vi.mocked(productionsApi.get).mockResolvedValue(makeApiProduction({ status: 'activating' }))
+
+    const result = await activateAndSettle(ACTIVATION_POLL_TIMEOUT_MS + 5000)
+
+    expect(result.ok).toBe(false)
+    const err = !result.ok ? result.err : undefined
+    expect(err).toBeInstanceOf(ActivationFailedError)
+    expect((err as ActivationFailedError).timedOut).toBe(true)
+    expect(useProductionsStore.getState().pendingStatus['p1']).toBeUndefined()
+  })
+
+  it('resolves when activating reaches active', async () => {
+    vi.mocked(productionsApi.get)
+      .mockResolvedValueOnce(makeApiProduction({ status: 'activating' }))
+      .mockResolvedValueOnce(makeApiProduction({ status: 'active', stromFlowId: 'flow-1' }))
+
+    const result = await activateAndSettle()
+
+    expect(result.ok).toBe(true)
+    const state = useProductionsStore.getState()
+    expect(state.productions[0]).toMatchObject({ status: 'active', stromFlowId: 'flow-1' })
+    expect(state.pendingStatus['p1']).toBeUndefined()
+  })
+
+  it('does not treat a deactivate that ends inactive as a failure', async () => {
+    useProductionsStore.setState({ productions: [makeProduction({ status: 'active' })] })
+    vi.mocked(productionsApi.deactivate).mockResolvedValue(makeApiProduction({ status: 'inactive' }))
+
+    await expect(useProductionsStore.getState().updateStatus('p1', 'inactive')).resolves.toBeUndefined()
   })
 })
 
