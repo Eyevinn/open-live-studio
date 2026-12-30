@@ -70,10 +70,10 @@ commands are shared by both looks; only what is shown differs.
 | Classic | Where in Classic | Where in the new look | Result |
 |---|---|---|---|
 | Name, air time | `ProductionsPanel:CreateProductionModal` | `NlProductionOptionsPage:NlNewProductionPage`, General | present |
-| Sources (rows, + New input, at least two) | `SlotRow` | Sources section, same `SlotRow`; + new source from the page | present (Classic reused) |
-| Graphics (DSK) | `GfxSlotRow` | Graphics section, same row | present (Classic reused) |
-| Guest slots | `GuestSlotsField` | Guests section, same field | present (Classic reused) |
-| Outputs (+ New output) | `OutputSlotRow` | Outputs section, same row | present (Classic reused) |
+| Sources (rows, + New input, at least two) | `SlotRow` | Sources section, `SlotRow` in its new-look version since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) (new-look select and ✕, missing source in the warning colour with an icon); + new source from the page | present |
+| Graphics (DSK) | `GfxSlotRow` | Graphics section, `GfxSlotRow` in its new-look version since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) | present |
+| Guest slots | `GuestSlotsField` | Guests section, `GuestSlotsField` in its new-look version since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) (sentence case, no orange) | present |
+| Outputs (+ New output) | `OutputSlotRow` | Outputs section, `OutputSlotRow` in its new-look version since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) (Recording and TAMS tags without red or capitals, a refusal in the warning colour with an icon) | present |
 | Settings groups (Strom, PGM, Multiviewer, Audio, PiP, AUX send routing) | `ProductionConfigFields` | Picture quality / Audio / PiP / Advanced, `NlPropertyFields` (all 13 settings) | present, with help text (#383) |
 | Load saved config / save as config | `CreateProductionModal` | "Load saved settings" / "Save these settings" | present |
 | Cancel / Create | `CreateProductionModal` | Back (asks about unsaved changes) / Create | present |
@@ -83,11 +83,11 @@ commands are shared by both looks; only what is shown differs.
 | Classic | Where in Classic | Where in the new look | Result |
 |---|---|---|---|
 | Name, air time (read-only while live) | `ProductionsPanel:ProductionOptionsModal` | `NlProductionOptionsPage`, General | present |
-| Sources: assign, unassign, remove, move, missing source, live list | `SlotRow`, `SourceAssignmentBadge` | Sources section, same parts; plus source check | present (Classic reused) |
-| Recording: program and per source, S3 and TAMS | `RecordTargets` | `NlRecordingGrid` (same targets) | present |
-| Graphics (DSK) | `GfxSlotRow` | Graphics section | present (Classic reused) |
-| Guest slots with recording, read-only while live | `GuestSlotsField`, `GuestSlotBadge` | Guests section | present (Classic reused) |
-| Outputs: assign, unassign, one Recording / one TAMS | `OutputSlotRow` | Outputs section | present (Classic reused) |
+| Sources: assign, unassign, remove, move, missing source, live list | `SlotRow`, `SourceAssignmentBadge` | Sources section, both in their new-look version since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) (a missing source in the warning colour with an icon, not red); plus source check | present |
+| Recording: program and per source, S3 and TAMS | `RecordTargets`, `CaptureFlowIndicator` | `NlRecordingGrid` (same targets). Since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) the TAMS capture mark (`CaptureFlowIndicator`) and "Recording now" (`RecordingNowMark`) next to the boxes have their new-look version: sentence case, no red for a problem (writing is `--nl-next`, starting/stalled/error is `--nl-warning`, the label says which; "Recording now" has an `--nl-on-air` dot with the text). The rest of the grid is still to do | present |
+| Graphics (DSK) | `GfxSlotRow` | Graphics section, new-look version since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) | present |
+| Guest slots with recording, read-only while live | `GuestSlotsField`, `GuestSlotBadge`, `RecordTargets` | Guests section, all in their new-look version since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) (purple record boxes, an error in the warning colour with an icon, "Recording now" in sentence case with an on-air dot while live) | present |
+| Outputs: assign, unassign, one Recording / one TAMS | `OutputSlotRow`, `RecordingTag`, `TamsTag` | Outputs section, new-look version since [#404](https://github.com/Eyevinn/open-live-studio/issues/404) | present |
 | Settings (saved on Done), load saved config | `ProductionConfigFields` | `NlPropertyFields` sections, "Load saved settings" | present, with help text (#383) |
 | Live notice, Done | `ProductionOptionsModal` | Banner and section notes, Done | present |
 
