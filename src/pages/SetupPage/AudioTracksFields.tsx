@@ -1,7 +1,18 @@
 import type { AudioStreamInfo } from '@/lib/api'
 import { MAX_AUDIO_TRACKS, audioStreamLabel, MAX_AUDIO_TRACK_LABEL_LENGTH, moveAudioTrackRow, nextAudioTrackRow, type AudioTrackRow } from '@/lib/audio-tracks'
+import type { ComponentProps } from 'react'
 import { Button } from '@/components/ui/Button'
-import { inputCls, labelCls } from '@/components/ui/SrtDirectionFields'
+import { useFieldClasses } from '@/components/ui/SrtDirectionFields'
+import { NlButton } from '@/components/new-look/NlButton'
+import { nlForm } from '@/components/new-look/nlForm'
+import { useLook } from '@/store/look.store'
+
+/** Classic's small ghost button, or the new look's (OL-137, #403). */
+function RowButton({ nl, ...props }: { nl: boolean } & ComponentProps<'button'>) {
+  return nl
+    ? <NlButton variant="ghost" size="sm" {...props} />
+    : <Button variant="ghost" size="sm" {...props} />
+}
 
 /**
  * The audio track list of an MPEG-TS/SRT source (studio#286, OL-91b): one row
@@ -25,13 +36,15 @@ export function AudioTracksFields({ idPrefix, rows, onChange, streams, streamsSa
   error?: string | null
   hint?: React.ReactNode
 }) {
+  const nl = useLook() === 'new'
+  const c = useFieldClasses()
   const showLabels = rows.length > 1 || rows.some((r) => r.label !== '')
   const update = (i: number, patch: Partial<AudioTrackRow>) =>
     onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))
 
   return (
     <div>
-      <label className={labelCls} htmlFor={idPrefix}>{rows.length > 1 ? 'Audio tracks' : 'Audio stream'}</label>
+      <label className={c.label} htmlFor={idPrefix}>{rows.length > 1 ? 'Audio tracks' : 'Audio stream'}</label>
       <div className="space-y-1.5">
         {rows.map((row, i) => {
           const id = i === 0 ? idPrefix : `${idPrefix}-${i}`
@@ -45,7 +58,7 @@ export function AudioTracksFields({ idPrefix, rows, onChange, streams, streamsSa
                   value={row.stream}
                   disabled={tracksLocked}
                   onChange={(e) => update(i, { stream: e.target.value })}
-                  className={inputCls}
+                  className={c.input}
                 >
                   {!streams.some((st) => String(st.index) === row.stream) && (
                     <option value={row.stream}>Stream {row.stream} (current)</option>
@@ -66,7 +79,7 @@ export function AudioTracksFields({ idPrefix, rows, onChange, streams, streamsSa
                   value={row.stream}
                   disabled={tracksLocked}
                   onChange={(e) => update(i, { stream: e.target.value })}
-                  className={inputCls}
+                  className={c.input}
                 />
               )}
               {showLabels && (
@@ -78,26 +91,26 @@ export function AudioTracksFields({ idPrefix, rows, onChange, streams, streamsSa
                   placeholder={/^\d+$/.test(row.stream.trim()) ? `A${Number(row.stream) + 1}` : 'Label'}
                   value={row.label}
                   onChange={(e) => update(i, { label: e.target.value })}
-                  className={inputCls}
+                  className={c.input}
                 />
               )}
               {rows.length > 1 && (
                 <>
-                  <Button
-                    variant="ghost" size="sm" aria-label={`Move track ${n} up`} title="Move up"
+                  <RowButton
+                    nl={nl} aria-label={`Move track ${n} up`} title="Move up"
                     disabled={tracksLocked || i === 0}
                     onClick={() => onChange(moveAudioTrackRow(rows, i, -1))}
-                  >↑</Button>
-                  <Button
-                    variant="ghost" size="sm" aria-label={`Move track ${n} down`} title="Move down"
+                  >↑</RowButton>
+                  <RowButton
+                    nl={nl} aria-label={`Move track ${n} down`} title="Move down"
                     disabled={tracksLocked || i === rows.length - 1}
                     onClick={() => onChange(moveAudioTrackRow(rows, i, 1))}
-                  >↓</Button>
-                  <Button
-                    variant="ghost" size="sm" aria-label={`Remove track ${n}`} title="Remove"
+                  >↓</RowButton>
+                  <RowButton
+                    nl={nl} aria-label={`Remove track ${n}`} title="Remove"
                     disabled={tracksLocked}
                     onClick={() => onChange(rows.filter((_, j) => j !== i))}
-                  >×</Button>
+                  >×</RowButton>
                 </>
               )}
             </div>
@@ -105,13 +118,13 @@ export function AudioTracksFields({ idPrefix, rows, onChange, streams, streamsSa
         })}
       </div>
       {rows.length < MAX_AUDIO_TRACKS && !tracksLocked && (
-        <Button
-          variant="ghost" size="sm" className="mt-1"
+        <RowButton
+          nl={nl} className="mt-1"
           onClick={() => onChange([...rows, nextAudioTrackRow(rows, streams?.map((st) => st.index))])}
-        >+ Add track</Button>
+        >+ Add track</RowButton>
       )}
-      {error && <p className="text-xs text-red-400 mt-1">{error}</p>}
-      {hint && <p className="mt-1 text-xs text-[--color-text-muted] opacity-70">{hint}</p>}
+      {error && <p className={`${c.error} mt-1`}>{error}</p>}
+      {hint && <p className={nl ? `mt-1 ${nlForm.hint}` : 'mt-1 text-xs text-[--color-text-muted] opacity-70'}>{hint}</p>}
     </div>
   )
 }
