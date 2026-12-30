@@ -39,8 +39,8 @@ commands are shared by both looks; only what is shown differs.
 | Left menu (logo, I/O, Productions, active page) | `layout/NavBar.tsx` | Own menu (`NlNavBar`): purple mark, "Control room" / "Inputs and outputs" with icon and name, current page by tint, bar and `aria-current`; Control room always opens the list of productions (OL-124a, #368) | present |
 | Connection status (Open Live, Strom, database) | `ui/ConnectionStatus.tsx` in the menu | `NlConnectionStatus` in the same file: dot and word, same polling, details on hover or focus (OL-124a, #368) | present |
 | Page header | `layout/PageHeader.tsx` | Same header on Control room; Inputs and outputs and the production screen have their own | present (control room header restyle in #365) |
-| Idle warning across pages ("Open mixer") | `layout/GlobalIdleBanner.tsx` | Same, in `Shell` | present (Classic reused) |
-| Toasts | `ui/ToastContainer.tsx` | Same | present (Classic reused) |
+| Idle warning across pages ("Open mixer") | `layout/GlobalIdleBanner.tsx` | Same component, in `Shell`, with a new-look branch (OL-137 part 3, #405): warning colour with a clock icon like the mixer's own warning, sans font, "idle" in lower case, no orange; same countdown, texts and "Open mixer" link (new-look button style, visible focus) | present |
+| Toasts | `ui/ToastContainer.tsx` | Same component, same strip and place (#398), with a new-look branch (OL-137 part 3, #405): sans font, no red, orange or monospace; an error has a warning-colour bar and warning icon (and "Error:" for screen readers), an info message a neutral bar and "i" icon; Reconnect and close are `NlButton`s with a visible focus; same lifetime, close and Reconnect | present |
 | Error page | `ErrorBoundary.tsx` | Same | present (Classic reused) |
 | OSC sign-in, connection check, keep-alive | `hooks/useOscAuth`, `useConnectionCheck`, `useSessionKeepAlive` in `Shell` | Same | present |
 | Phone tier (read-only notice, tally strip) | `OperatorLiteNotice`, `PhoneTallyStrip` | Same branch in both looks | present (Classic reused) |
