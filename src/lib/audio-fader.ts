@@ -73,14 +73,24 @@ export function formatVolumeDb(vol: number): string {
 
 // ── New-look fader cap (OL-126c, #378) ──────────────────────────────────────
 
-/** The new-look fader cap: the range input's thumb, about 26 × 38 px. */
-export const FADER_CAP_WIDTH_PX = 26
-export const FADER_CAP_HEIGHT_PX = 38
+/**
+ * The new-look fader cap: the range input's thumb, 20 × 26 px (OL-135, #400).
+ * Keep in step with the `.nl-fader` thumb sizes in src/index.css (a test checks).
+ */
+export const FADER_CAP_WIDTH_PX = 20
+export const FADER_CAP_HEIGHT_PX = 26
+/**
+ * The cap's column: the slot and the dB marks across it, with the cap centred
+ * on it. Wider than the cap, so the marks keep their width (OL-135, #400).
+ */
+export const FADER_COLUMN_WIDTH_PX = 26
+/** Where the input (as wide as the cap) sits in the column, so the cap is centred on the slot. */
+export const FADER_CAP_LEFT_PX = (FADER_COLUMN_WIDTH_PX - FADER_CAP_WIDTH_PX) / 2
 /** Space between the cap and the dB values beside it, and the values' column (px). */
 export const FADER_VALUES_GAP_PX = 2
 export const FADER_VALUES_WIDTH_PX = 16
 /** The whole new-look fader: the cap's column (slot and marks under it) and the dB values. */
-export const FADER_WIDTH_PX = FADER_CAP_WIDTH_PX + FADER_VALUES_GAP_PX + FADER_VALUES_WIDTH_PX
+export const FADER_WIDTH_PX = FADER_COLUMN_WIDTH_PX + FADER_VALUES_GAP_PX + FADER_VALUES_WIDTH_PX
 
 /**
  * Where the cap's white line (its centre) is, in px from the top of a fader
