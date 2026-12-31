@@ -297,6 +297,14 @@ describe('NlAudioPanel — AUX tabs (OL-111b)', () => {
     expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(tab('Main').id)
   })
 
+  it('wraps the tabs rather than grow wider than the panel header when there are many AUX buses (OL-139)', () => {
+    renderPanel({ numAuxBuses: 6 })
+    const tablist = screen.getByRole('tablist', { name: 'Audio mix' })
+    expect(within(tablist).getAllByRole('tab')).toHaveLength(7)
+    expect(tablist.className).toContain('flex-wrap')
+    expect(tablist.className).toContain('min-w-0')
+  })
+
   it('an AUX tab has the AUX master and a send level and On per channel, sending what Classic sends', () => {
     vi.useFakeTimers()
     const send = renderPanel({ auxBusPre: { 1: true, 2: false } })
@@ -453,6 +461,44 @@ describe('NlAudioPanel — loudness on Main (OL-111b)', () => {
     expect(loudness().getAttribute('aria-label')).toMatch(/Peak above -1 dBTP/)
     fireEvent.click(loudness())
     expect(within(screen.getByRole('region', { name: 'Loudness of the program' })).getByText(/The peak has been above -1 dBTP/)).toBeTruthy()
+  })
+
+  it('the details sit beside the strips, not above them, so every On button stays in view (OL-139)', () => {
+    renderPanel({ loudnessOn: true })
+    fireEvent.click(loudness())
+    const details = screen.getByRole('region', { name: 'Loudness of the program' })
+    const strips = document.querySelector('[data-audio-strips]')
+    if (!strips) throw new Error('no strip row')
+    // Not stacked above the strip row (where it took the faders' height) ...
+    expect(details.compareDocumentPosition(strips) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(0)
+    // ... but in a capped side column in the same row, scrolling on its own.
+    const side = details.closest('[data-audio-side]')
+    if (!side?.parentElement) throw new Error('no side column')
+    expect(side.parentElement.contains(strips)).toBe(true)
+    expect(side.className).toMatch(/shrink-0/)
+    expect(side.className).toMatch(/w-\[min\(320px,calc\(100%-84px\)\)\]/)
+    expect(details.className).toMatch(/overflow-y-auto/)
+    expect(strips.parentElement?.className).toMatch(/flex-1/)
+    // Every On button is still there and works.
+    for (const name of ['Cam 1', 'Cam 2']) {
+      const on = within(strip(name)).getByRole('button', { name: 'On' })
+      expect(on.getAttribute('aria-pressed')).toBe('true')
+      fireEvent.click(on)
+      expect(within(strip(name)).getByRole('button', { name: 'On' }).getAttribute('aria-pressed')).toBe('false')
+    }
+  })
+
+  it('with the effects open as well, the details and effects share the side column (OL-139)', () => {
+    renderPanel({ loudnessOn: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Full' }))
+    fireEvent.click(loudness())
+    fireEvent.click(within(strip('Cam 1')).getByRole('button', { name: 'Cam 1 effects' }))
+    const details = screen.getByRole('region', { name: 'Loudness of the program' })
+    const side = details.closest('[data-audio-side]')
+    expect(side?.querySelectorAll('[data-audio-side]').length).toBe(0)
+    expect(side?.className).toMatch(/w-\[min\(640px,calc\(100%-84px\)\)\]/)
+    expect(details.className).toMatch(/max-h-\[45%\]/)
+    expect(within(strip('Cam 2')).getByRole('button', { name: 'On' })).toBeTruthy()
   })
 
   it('is on Main only, not in an AUX tab', () => {

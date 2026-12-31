@@ -670,13 +670,13 @@ function LoudnessButton({ open, onToggle }: { open: boolean; onToggle: () => voi
 }
 
 /** Loudness details: the average, a bar for right now, the last 3 s, the highest true peak and "Start again". */
-function LoudnessDetails({ send, onClose }: { send: SendFn; onClose: () => void }) {
+function LoudnessDetails({ send, onClose, className }: { send: SendFn; onClose: () => void; className?: string }) {
   const { momentary, shortTerm, integrated, truePeak } = useMainLoudness()
   const status = loudnessStatus(integrated)
   const peakOver = truePeakOver(truePeak)
   const highest = highestTruePeakDbtp(truePeak)
   return (
-    <div role="region" aria-label="Loudness of the program" className="flex flex-col px-3 py-2 rounded-[var(--nl-radius-control)] bg-[var(--nl-button)]/40 shrink-0 max-w-[420px]">
+    <div role="region" aria-label="Loudness of the program" className={cn('flex flex-col px-3 py-2 rounded-[var(--nl-radius-control)] bg-[var(--nl-button)]/40 min-h-0 overflow-y-auto', className)}>
       <div className="flex items-baseline gap-2">
         <span className="text-xs font-semibold">Loudness of the program</span>
         <span className="flex-1" />
@@ -866,7 +866,9 @@ function AudioTabs({ tabs, active, onChange, panelId }: { tabs: readonly { id: s
     refs.current.get(tab.id)?.focus()
   }
   return (
-    <div role="tablist" aria-label="Audio mix" className="flex gap-0.5">
+    // OL-139: wraps onto a second line when there are more AUX tabs than fit
+    // the header, so it never grows wider than the panel.
+    <div role="tablist" aria-label="Audio mix" className="flex flex-wrap min-w-0 gap-0.5">
       {tabs.map((tab, i) => {
         const selected = tab.id === active
         return (
@@ -908,7 +910,8 @@ function ChannelDetails({ elementId, label, numGroups, send, fxOpen, onToggleFx,
     send({ type: 'GRP_SEND_SET', elementId, grpBus: bus, level: 1, enabled: next })
   }
   return (
-    <div role="region" aria-label={`${label}: effects and groups`} className="flex flex-wrap items-center gap-1.5 px-2 py-1.5 rounded-[var(--nl-radius-control)] bg-[var(--nl-button)]/40 shrink-0">
+    // Capped with its own scroll (OL-139): when it wraps in a narrow panel it must not take the strips' height.
+    <div role="region" aria-label={`${label}: effects and groups`} className="flex flex-wrap items-center gap-1.5 px-2 py-1.5 rounded-[var(--nl-radius-control)] bg-[var(--nl-button)]/40 shrink-0 max-h-[68px] overflow-y-auto">
       <span className="text-xs font-semibold truncate max-w-[12rem]">{label}</span>
       {numGroups > 0 && <span className="text-xs text-[var(--nl-text-muted)]">Groups</span>}
       {Array.from({ length: numGroups }, (_, i) => i + 1).map((bus) => (
@@ -1350,7 +1353,6 @@ export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, 
           className="flex flex-col gap-1.5 flex-1 min-h-0"
           {...(tabs.length > 1 && { id: tabsId, role: 'tabpanel', 'aria-labelledby': `${tabsId}-tab-${tab}` })}
         >
-          {loudnessOpen && <LoudnessDetails send={send} onClose={() => setLoudnessOpen(false)} />}
           {showDetails && details && (
             <ChannelDetails
               elementId={details.elementId}
@@ -1430,17 +1432,33 @@ export function NlAudioPanel({ send, numGroups = 2, numAuxBuses = 2, auxBusPre, 
           </div>
           {row.overflow && !showFx && <EdgeMark outside={row.outside} numGroups={groupBuses.length} onScroll={row.scroll} />}
           </div>
-          {showFx && procTarget && (
-            // At least one strip's width stays beside it, so the channel being edited is always visible.
-            <NlEffectsPanel
-              elementId={procTarget.elementId}
-              label={procTarget.label}
-              channels={fxChannels}
-              coalescer={coalescer}
-              onSwitch={switchProcessing}
-              onClose={closeProcessing}
-              className="shrink-0 w-[min(640px,calc(100%-84px))]"
-            />
+          {(loudnessOpen || (showFx && procTarget)) && (
+            // Beside the strips, never above them (OL-139): the strips keep their full
+            // height, so every fader and On button stays in view. At least one strip's
+            // width stays beside it, so the channel being edited is always visible.
+            <div
+              data-audio-side=""
+              className={cn('flex flex-col gap-1.5 shrink-0 min-h-0', showFx ? 'w-[min(640px,calc(100%-84px))]' : 'w-[min(320px,calc(100%-84px))]')}
+            >
+              {loudnessOpen && (
+                <LoudnessDetails
+                  send={send}
+                  onClose={() => setLoudnessOpen(false)}
+                  className={showFx ? 'shrink-0 max-h-[45%]' : undefined}
+                />
+              )}
+              {showFx && procTarget && (
+                <NlEffectsPanel
+                  elementId={procTarget.elementId}
+                  label={procTarget.label}
+                  channels={fxChannels}
+                  coalescer={coalescer}
+                  onSwitch={switchProcessing}
+                  onClose={closeProcessing}
+                  className="flex-1"
+                />
+              )}
+            </div>
           )}
           </div>
         </div>

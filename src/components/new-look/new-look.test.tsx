@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { NlButton, NlDialog, NlPanel, NlSelectField, NlStatus, NlSurface, NlTextField } from '.'
 import { Modal } from '@/components/ui/Modal'
 import { useLookStore } from '@/store/look.store'
@@ -137,11 +137,80 @@ describe('NlPanel help (#382)', () => {
     expect(screen.queryByRole('tooltip')).toBeNull()
   })
 
-  it('keeps the help button out of the panel actions, next to the title', () => {
+  it('keeps the help button out of the panel actions, right after the title, in its own slot that never shrinks (OL-139)', () => {
     render(<NlPanel title="Audio" help="Drag a fader." actions={<NlButton>More</NlButton>}>x</NlPanel>)
     const heading = screen.getByRole('heading', { name: 'Audio' })
-    expect(heading.parentElement?.contains(helpButton())).toBe(true)
-    expect(heading.parentElement?.contains(screen.getByRole('button', { name: 'More' }))).toBe(false)
+    const slot = helpButton().closest('[data-panel-help]')
+    const actions = screen.getByRole('button', { name: 'More' }).closest('[data-panel-actions]')
+    expect(heading.contains(helpButton())).toBe(false)
+    expect(slot?.parentElement).toBe(heading.parentElement)
+    expect(heading.nextElementSibling).toBe(slot)
+    expect(slot?.className).toContain('shrink-0')
+    expect(slot?.contains(screen.getByRole('button', { name: 'More' }))).toBe(false)
+    expect(actions?.parentElement).toBe(heading.parentElement)
+  })
+})
+
+describe('NlPanel header at a narrow width (OL-139)', () => {
+  // jsdom does no layout: give the heading the widths a narrow panel would.
+  function sizeHeading(heading: HTMLElement, textWidth: number, boxWidth: number) {
+    Object.defineProperty(heading, 'scrollWidth', { configurable: true, get: () => textWidth })
+    heading.getBoundingClientRect = () => ({ width: boxWidth, height: 18, top: 0, left: 0, right: boxWidth, bottom: 18, x: 0, y: 0, toJSON: () => ({}) })
+  }
+
+  it('the title gives way before the actions, and the actions wrap rather than run under the "i"', () => {
+    render(<NlPanel title="Clips" help="Play a clip." actions={<NlButton>More</NlButton>}>x</NlPanel>)
+    const heading = screen.getByRole('heading', { name: 'Clips' })
+    expect(heading.className).toContain('min-w-0')
+    expect(heading.className).toContain('shrink-[1000]')
+    expect(heading.className).toContain('whitespace-nowrap')
+    expect(heading.className).not.toContain('truncate')
+    const actions = screen.getByRole('button', { name: 'More' }).closest('[data-panel-actions]')
+    expect(actions?.className).toContain('flex-wrap')
+    expect(actions?.className).toContain('min-w-0')
+  })
+
+  it('pushes the actions to the end only while they fit, so one too-wide action never overflows back over the "i" (OL-139)', () => {
+    render(<NlPanel title="Audio" help="Drag a fader." actions={<NlButton>More</NlButton>}>x</NlPanel>)
+    const actions = screen.getByRole('button', { name: 'More' }).closest('[data-panel-actions]')
+    expect(actions?.className).toContain('[justify-content:safe_flex-end]')
+    // Plain justify-end would push an overflowing child out of the start edge.
+    expect(actions?.className.split(/\s+/)).not.toContain('justify-end')
+  })
+
+  it('hides a title that is cut off (never "C."), keeps it for screen readers, and shows it again when it fits', () => {
+    const callbacks: ResizeObserverCallback[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: ResizeObserverCallback) { callbacks.push(cb) }
+      observe() {}
+      disconnect() {}
+    })
+    try {
+      render(<NlPanel title="Clips" help="Play a clip.">x</NlPanel>)
+      const heading = screen.getByRole('heading', { name: 'Clips' })
+      expect(heading.className).not.toContain('opacity-0')
+      const resize = () => act(() => { for (const cb of callbacks) cb([], {} as ResizeObserver) })
+
+      sizeHeading(heading, 34, 9)
+      resize()
+      expect(heading.getAttribute('data-title-cut')).toBe('true')
+      expect(heading.className).toContain('opacity-0')
+      // Still the panel's accessible heading.
+      expect(screen.getByRole('heading', { name: 'Clips' })).toBe(heading)
+      expect(screen.getByRole('button', { name: 'About the Clips panel' })).toBeTruthy()
+
+      sizeHeading(heading, 34, 34)
+      resize()
+      expect(heading.hasAttribute('data-title-cut')).toBe(false)
+      expect(heading.className).not.toContain('opacity-0')
+
+      // Sub-pixel rounding alone does not hide a name that fits.
+      sizeHeading(heading, 35, 34.4)
+      resize()
+      expect(heading.hasAttribute('data-title-cut')).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 
