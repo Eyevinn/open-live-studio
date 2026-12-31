@@ -866,7 +866,9 @@ function AudioTabs({ tabs, active, onChange, panelId }: { tabs: readonly { id: s
     refs.current.get(tab.id)?.focus()
   }
   return (
-    <div role="tablist" aria-label="Audio mix" className="flex gap-0.5">
+    // OL-139: wraps onto a second line when there are more AUX tabs than fit
+    // the header, so it never grows wider than the panel.
+    <div role="tablist" aria-label="Audio mix" className="flex flex-wrap min-w-0 gap-0.5">
       {tabs.map((tab, i) => {
         const selected = tab.id === active
         return (

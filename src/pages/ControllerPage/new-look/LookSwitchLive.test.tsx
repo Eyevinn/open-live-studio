@@ -19,7 +19,7 @@ import { useOutputsStore } from '@/store/outputs.store'
 import { useKeymapStore } from '@/store/keymap.store'
 import { DEFAULT_KEYMAP } from '@/lib/keymap'
 import { LOOK_STORAGE_KEY } from '@/lib/look'
-import { CLASSIC_CONTROLLER_MIN_WIDTH, ControllerPage } from '../index'
+import { CLASSIC_AUDIO_DESKTOP_MIN_CLASS, CLASSIC_CONTROLLER_MIN_WIDTH, CLASSIC_FIXED_COL_DESKTOP_CLASS, ControllerPage } from '../index'
 
 /** Counts how often the controller connection would open and close, per production. */
 const ws = vi.hoisted(() => ({ send: (() => {}) as (...args: unknown[]) => void, opened: [] as (string | null)[], closed: [] as (string | null)[] }))
@@ -156,6 +156,22 @@ describe('Classic bottom row with every panel open (OL-139)', () => {
     expect(controllerColumn.style.minWidth).toBe(`${CLASSIC_CONTROLLER_MIN_WIDTH}px`)
     // Looks, Clips, PiP and Audio are all beside it.
     expect(row.children.length).toBe(5)
+    // On desktop the fixed columns keep their width (no shrinking) and Audio
+    // has a floor, so a too-full row really overflows and scrolls instead of
+    // Audio collapsing and Looks/Clips/PiP shrinking. Desktop-only classes, so
+    // the <=1024 px `.panel-col-fixed { flex-shrink: 1 }` rule still wins there.
+    const fixedCols = Array.from(row.querySelectorAll<HTMLElement>(':scope > .panel-col-fixed'))
+    expect(fixedCols).toHaveLength(3)
+    for (const col of fixedCols) {
+      expect(col.className.split(/\s+/)).toContain(CLASSIC_FIXED_COL_DESKTOP_CLASS)
+      expect(col.style.flexShrink).toBe('')
+    }
+    const audioColumn = row.lastElementChild as HTMLElement
+    expect(audioColumn.dataset.testid).toBe('classic-audio-col')
+    expect(audioColumn.className.split(/\s+/)).toContain(CLASSIC_AUDIO_DESKTOP_MIN_CLASS)
+    expect(CLASSIC_FIXED_COL_DESKTOP_CLASS).toBe('min-[1025px]:shrink-0')
+    expect(CLASSIC_AUDIO_DESKTOP_MIN_CLASS).toMatch(/^min-\[1025px\]:min-w-\[(\d+)px\]$/)
+    expect(Number(/(\d+)px\]$/.exec(CLASSIC_AUDIO_DESKTOP_MIN_CLASS)![1])).toBeGreaterThanOrEqual(12 + 2 + 20 + 145)
     // The source buttons are there and work.
     send.mockClear()
     fireEvent.click(within(controllerColumn).getAllByRole('button', { name: /CAM 3/ }).find((b) => !b.hasAttribute('disabled'))!)

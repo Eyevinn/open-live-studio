@@ -170,6 +170,14 @@ describe('NlPanel header at a narrow width (OL-139)', () => {
     expect(actions?.className).toContain('min-w-0')
   })
 
+  it('pushes the actions to the end only while they fit, so one too-wide action never overflows back over the "i" (OL-139)', () => {
+    render(<NlPanel title="Audio" help="Drag a fader." actions={<NlButton>More</NlButton>}>x</NlPanel>)
+    const actions = screen.getByRole('button', { name: 'More' }).closest('[data-panel-actions]')
+    expect(actions?.className).toContain('[justify-content:safe_flex-end]')
+    // Plain justify-end would push an overflowing child out of the start edge.
+    expect(actions?.className.split(/\s+/)).not.toContain('justify-end')
+  })
+
   it('hides a title that is cut off (never "C."), keeps it for screen readers, and shows it again when it fits', () => {
     const callbacks: ResizeObserverCallback[] = []
     vi.stubGlobal('ResizeObserver', class {

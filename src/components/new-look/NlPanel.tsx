@@ -27,7 +27,10 @@ export function NlPanel({ title, actions, help, className, children, ...props }:
         // actions) and is left out when it can't be read in full; the "i" has
         // its own slot that never shrinks, so nothing can slide over it; and
         // when even the actions don't fit they wrap onto a second line rather
-        // than run under the "i" or out of the panel.
+        // than run under the "i" or out of the panel. The actions are pushed to
+        // the end only while they fit ("safe"): a single action wider than the
+        // room starts at the box's start edge instead of overflowing back over
+        // the "i" and the title.
         <header className="flex items-center gap-1.5 min-h-[29px] shrink-0">
           {title !== undefined && (
             <h2
@@ -48,7 +51,7 @@ export function NlPanel({ title, actions, help, className, children, ...props }:
             </span>
           )}
           {actions !== undefined && (
-            <div data-panel-actions="" className="ml-auto flex flex-wrap items-center justify-end gap-1.5 min-w-0 py-0.5">{actions}</div>
+            <div data-panel-actions="" className="ml-auto flex flex-wrap items-center [justify-content:safe_flex-end] gap-1.5 min-w-0 py-0.5">{actions}</div>
           )}
         </header>
       )}

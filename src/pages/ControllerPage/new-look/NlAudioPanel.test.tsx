@@ -297,6 +297,14 @@ describe('NlAudioPanel — AUX tabs (OL-111b)', () => {
     expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(tab('Main').id)
   })
 
+  it('wraps the tabs rather than grow wider than the panel header when there are many AUX buses (OL-139)', () => {
+    renderPanel({ numAuxBuses: 6 })
+    const tablist = screen.getByRole('tablist', { name: 'Audio mix' })
+    expect(within(tablist).getAllByRole('tab')).toHaveLength(7)
+    expect(tablist.className).toContain('flex-wrap')
+    expect(tablist.className).toContain('min-w-0')
+  })
+
   it('an AUX tab has the AUX master and a send level and On per channel, sending what Classic sends', () => {
     vi.useFakeTimers()
     const send = renderPanel({ auxBusPre: { 1: true, 2: false } })
