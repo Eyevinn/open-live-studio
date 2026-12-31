@@ -18,6 +18,7 @@ import { useGraphicsStore } from '@/store/graphics.store'
 import { useOutputsStore } from '@/store/outputs.store'
 import { useKeymapStore } from '@/store/keymap.store'
 import { DEFAULT_KEYMAP } from '@/lib/keymap'
+import { LOOK_STORAGE_KEY } from '@/lib/look'
 import { POP_OUT_AUTO_HIDE_KEY, POP_OUT_PANELS, popOutChannelName, type PopOutMessage } from '@/lib/pop-out'
 import { NEW_LOOK_LAYOUT_KEY, READY_LAYOUTS, applyReadyLayout, defaultLayout, type PanelKey } from '@/lib/panel-layout'
 import { useToastStore } from '@/store/toast.store'
@@ -92,7 +93,7 @@ afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
-  useLookStore.setState({ look: 'classic', askingWhatWasMissing: false })
+  useLookStore.setState({ look: 'classic' })
   useProductionStore.setState(initialProduction, true)
   useToastStore.setState({ toasts: [] })
   localStorage.clear()
@@ -195,8 +196,10 @@ describe('switching the look in a pop-out window (OL-118b, #372)', () => {
       expect(screen.queryByTestId('nl-pop-out')).toBeNull()
       expect(screen.queryByText('home')).toBeNull()
       expect(screen.queryByText(/studio page/)).toBeNull()
-      // The Classic window of the same panel, with the optional question and the way back.
-      expect(screen.getByRole('dialog', { name: 'What was missing in the new look?' })).toBeTruthy()
+      // The Classic window of the same panel, saved, with no question or dialog after it (OL-138, #415).
+      expect(localStorage.getItem(LOOK_STORAGE_KEY)).toBe('classic')
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.queryByRole('button', { name: /GitHub issue/ })).toBeNull()
       expect(screen.getByRole('button', { name: 'Try the new look' })).toBeTruthy()
       expect(useProductionStore.getState().activeProductionId).toBe('p1')
       expect(send).not.toHaveBeenCalled()
@@ -469,15 +472,14 @@ describe('keyboard shortcuts', () => {
 })
 
 /**
- * OL-133 (#398): Studio's messages and the "what was missing?" question never
- * cover a control. jsdom does no layout, so the overlap check is structural: a
- * message or the question is its own row in the page flow (no fixed, absolute
+ * OL-133 (#398): Studio's messages never cover a control. jsdom does no
+ * layout, so the overlap check is structural: a message strip is its own row in the page flow (no fixed, absolute
  * or sticky positioning on it or anything above it), it comes before the
  * controls in the same column and so pushes them down, and no control is
  * inside it. That holds whatever the window size, checked at both sizes from
  * the issue.
  */
-describe('messages and the question never cover a control (OL-133, #398)', () => {
+describe('messages never cover a control (OL-133, #398)', () => {
   const SIZES = [[1495, 776], [800, 600]] as const
   const FLOATING = /(^|\s)(fixed|absolute|sticky)(\s|$)/
 
@@ -516,7 +518,7 @@ describe('messages and the question never cover a control (OL-133, #398)', () =>
     expect(first.contains(controls)).toBe(false)
     expect(controls.contains(first)).toBe(false)
     expect(first.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(within(first).queryAllByRole('button').every((b) => ['Dismiss', 'Reconnect', 'No thanks', 'Open a GitHub issue'].includes(b.getAttribute('aria-label') ?? b.textContent ?? ''))).toBe(true)
+    expect(within(first).queryAllByRole('button').every((b) => ['Dismiss', 'Reconnect'].includes(b.getAttribute('aria-label') ?? b.textContent ?? ''))).toBe(true)
     expect(within(controls).getAllByRole('button').length).toBeGreaterThan(0)
   }
 
@@ -588,44 +590,38 @@ describe('messages and the question never cover a control (OL-133, #398)', () =>
     },
   )
 
-  it.each(SIZES)('in the Classic controller pop-out at %ix%i: "what was missing?" sits between the bar and AUTO / FTB', (w, h) => {
+  it.each(SIZES)('Back to Classic in the controller pop-out at %ix%i: no question, the bar sits right above AUTO / FTB (OL-138, #415)', (w, h) => {
     setWindowSize(w, h)
     renderPane('controller')
     fireEvent.click(screen.getByRole('button', { name: 'Back to Classic' }))
 
-    const question = screen.getByRole('dialog', { name: 'What was missing in the new look?' })
-    expectInFlow(question)
-    const auto = screen.getByRole('button', { name: 'AUTO' })
-    const ftb = screen.getByRole('button', { name: 'FTB' })
-    expect(question.contains(auto)).toBe(false)
-    expect(question.contains(ftb)).toBe(false)
-    // The bar, then the question, then the controls: the question pushes them down.
-    const toggle = screen.getByRole('button', { name: 'Try the new look' })
-    expect(toggle.compareDocumentPosition(question) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(question.compareDocumentPosition(auto) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(question.compareDocumentPosition(ftb) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(question.contains(toggle)).toBe(false)
-
-    fireEvent.click(screen.getByRole('button', { name: 'No thanks' }))
+    expect(useLookStore.getState().look).toBe('classic')
+    expect(localStorage.getItem(LOOK_STORAGE_KEY)).toBe('classic')
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(screen.getByRole('button', { name: 'AUTO' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /GitHub issue/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'No thanks' })).toBeNull()
+    // Nothing is inserted between the pane bar and the controls.
+    const toggle = screen.getByRole('button', { name: 'Try the new look' })
+    const bar = toggle.parentElement!.parentElement!
+    const auto = screen.getByRole('button', { name: 'AUTO' })
+    expect(bar.nextElementSibling!.contains(auto)).toBe(true)
+    expect(screen.getByRole('button', { name: 'FTB' })).toBeTruthy()
   })
 
-  it('on the Classic production screen: "what was missing?" sits under the header, above the controller', () => {
+  it('Back to Classic on the production screen: no question, Classic is there (OL-138, #415)', () => {
     setWindowSize(1495, 776)
     renderMain()
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Classic' }))
-    const question = screen.getByRole('dialog', { name: 'What was missing in the new look?' })
-    expectInFlow(question)
-    for (const name of ['AUTO', 'FTB']) {
-      for (const b of screen.queryAllByRole('button', { name })) {
-        expect(question.contains(b)).toBe(false)
-        expect(question.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-      }
-    }
+    fireEvent.click(within(screen.getByTestId('nl-top-bar')).getByRole('button', { name: 'Back to Classic' }))
+    expect(useLookStore.getState().look).toBe('classic')
+    expect(localStorage.getItem(LOOK_STORAGE_KEY)).toBe('classic')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('button', { name: /GitHub issue/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'No thanks' })).toBeNull()
+    expect(screen.queryByTestId('nl-top-bar')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Try the new look' })).toBeTruthy()
   })
 
-  it('the Classic controller pane sizes itself again when the question takes room, not only on a window resize', () => {
+  it('the Classic controller pane sizes itself again when its own room changes, not only on a window resize', () => {
     const observed: Element[] = []
     const callbacks: ResizeObserverCallback[] = []
     vi.stubGlobal('ResizeObserver', class {

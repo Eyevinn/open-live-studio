@@ -4,8 +4,8 @@
  * screen stays on the same production, and nothing reaches the production —
  * no controller message, no REST write, and the controller connection is not
  * closed or reopened, so program, sound and recording carry on. Switched ten
- * times (five round trips), closing the "what was missing?" question between
- * rounds, so nothing builds up from one switch to the next.
+ * times (five round trips), so nothing builds up from one switch to the next.
+ * Back to Classic in the top bar asks nothing afterwards (OL-138, #415).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
@@ -18,7 +18,7 @@ import { useGraphicsStore } from '@/store/graphics.store'
 import { useOutputsStore } from '@/store/outputs.store'
 import { useKeymapStore } from '@/store/keymap.store'
 import { DEFAULT_KEYMAP } from '@/lib/keymap'
-import { LOOK_STORAGE_KEY, MISSING_QUESTION } from '@/lib/look'
+import { LOOK_STORAGE_KEY } from '@/lib/look'
 import { ControllerPage } from '../index'
 
 /** Counts how often the controller connection would open and close, per production. */
@@ -87,7 +87,7 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
-  useLookStore.setState({ look: 'classic', askingWhatWasMissing: false })
+  useLookStore.setState({ look: 'classic' })
   useProductionStore.setState(initialProduction, true)
   localStorage.clear()
 })
@@ -109,24 +109,21 @@ describe('switching the look during a live production (OL-118b, #372)', () => {
     for (let round = 1; round <= 5; round++) {
       fireEvent.click(within(screen.getByTestId('nl-top-bar')).getByRole('button', { name: 'Back to Classic' }))
 
-      // Classic's production screen, same production, with the question asked once.
+      // Classic's production screen, same production, and no question or dialog (OL-138, #415).
       expect(useLookStore.getState().look).toBe('classic')
       expect(localStorage.getItem(LOOK_STORAGE_KEY)).toBe('classic')
       expect(screen.queryByTestId('nl-top-bar')).toBeNull()
       expect(screen.getByText('Evening news')).toBeTruthy()
       expect(useProductionStore.getState().activeProductionId).toBe('p1')
-      expect(screen.getAllByRole('dialog', { name: MISSING_QUESTION })).toHaveLength(1)
-
-      // Close the "what was missing?" question before switching back.
-      fireEvent.click(screen.getByRole('button', { name: 'No thanks' }))
-      expect(screen.queryByRole('dialog', { name: MISSING_QUESTION })).toBeNull()
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'No thanks' })).toBeNull()
 
       fireEvent.click(screen.getByRole('button', { name: 'Try the new look' }))
       expect(useLookStore.getState().look).toBe('new')
       expect(localStorage.getItem(LOOK_STORAGE_KEY)).toBe('new')
       expect(screen.getAllByTestId('nl-top-bar')).toHaveLength(1)
       expect(screen.getByTestId('nl-top-bar').textContent).toContain('Evening news')
-      expect(screen.queryByRole('dialog', { name: MISSING_QUESTION })).toBeNull()
+      expect(screen.queryByRole('dialog')).toBeNull()
       // Nothing builds up between rounds: the connection is the same one.
       expect(ws.closed).toEqual([])
       expect(ws.opened).toEqual(opened)

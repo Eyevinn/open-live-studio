@@ -27,37 +27,6 @@ export const LOOK_ATTRIBUTE = 'data-look'
  */
 export const LOOK_TOGGLE_VISIBLE = true
 
-/** Where the "what was missing?" answer is filed (OL-118a, #371). */
-export const LOOK_FEEDBACK_NEW_ISSUE_URL = 'https://github.com/Eyevinn/open-live-studio/issues/new'
-
-/** The one optional question asked after "Back to Classic" (OL-118a, #371). */
-export const MISSING_QUESTION = 'What was missing in the new look?'
-
-const ISSUE_TITLE_PREFIX = 'New look: '
-const ISSUE_TITLE_MAX = 60
-
-/**
- * A pre-filled "new issue" page on GitHub for a "what was missing?" answer, or
- * `null` when there is nothing to send. Only builds a link: the user reads it
- * on GitHub and sends it themselves — Studio never posts it.
- */
-export function missingFeatureIssueUrl(answer: string): string | null {
-  const text = answer.trim()
-  if (text === '') return null
-  const firstLine = (text.split('\n')[0] ?? '').trim()
-  const summary = firstLine.length > ISSUE_TITLE_MAX ? `${firstLine.slice(0, ISSUE_TITLE_MAX - 1).trimEnd()}…` : firstLine
-  const title = `${ISSUE_TITLE_PREFIX}${summary}`
-  const body = [
-    `**${MISSING_QUESTION}**`,
-    '',
-    text,
-    '',
-    '---',
-    '_Written in the question after "Back to Classic" in Open Live Studio._',
-  ].join('\n')
-  return `${LOOK_FEEDBACK_NEW_ISSUE_URL}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`
-}
-
 type ReadableStorage = Pick<Storage, 'getItem'>
 type WritableStorage = Pick<Storage, 'setItem'>
 

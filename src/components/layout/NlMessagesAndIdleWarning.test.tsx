@@ -32,7 +32,7 @@ function allClassNames(root: Element): string {
 }
 
 function setLook(look: Look) {
-  useLookStore.setState({ look, askingWhatWasMissing: false })
+  useLookStore.setState({ look })
 }
 
 beforeEach(() => {

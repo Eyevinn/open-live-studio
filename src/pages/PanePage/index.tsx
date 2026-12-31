@@ -22,7 +22,7 @@ import type { PipConfig } from '@/store/production.store'
 import { useKeymapStore } from '@/store/keymap.store'
 import { useKeymapDispatcher, type ActionHandlers } from '@/lib/keymap'
 import { useLook } from '@/store/look.store'
-import { LookToggle, WhatWasMissingBar } from '@/components/look/LookToggle'
+import { LookToggle } from '@/components/look/LookToggle'
 import { isPopOutPanel } from '@/lib/pop-out'
 import type { PanelKey } from '@/lib/panel-layout'
 import { ControllerPage } from '@/pages/ControllerPage'
@@ -127,7 +127,7 @@ function PipIcon() {
 
 /**
  * Calls `onResize` whenever `el` changes size — on a window resize, and also
- * when a bar above it (the "what was missing?" question) takes room
+ * when something above it in the page flow takes or gives back room
  * (OL-133, #398). Falls back to window resize where ResizeObserver is missing.
  * Returns the cleanup.
  */
@@ -165,7 +165,7 @@ function ControllerPaneContent({ onCut, onAuto, onFtb, onSelectPvw, onSetOvl, on
     }
     const raf = requestAnimationFrame(compute)
     // Recompute whenever the pane's own room changes, not only on a window resize:
-    // the "what was missing?" bar pushes the pane down without resizing the window (OL-133, #398).
+    // content above the pane can push it down without resizing the window (OL-133, #398).
     const stopObserving = observeSize(containerRef.current, compute)
     return () => { cancelAnimationFrame(raf); stopObserving() }
   }, [])
@@ -187,18 +187,13 @@ function ControllerPaneContent({ onCut, onAuto, onFtb, onSelectPvw, onSetOvl, on
 
 function PaneBar({ children }: { children: React.ReactNode }) {
   return (
-    <>
-      <div className="flex items-center gap-2 shrink-0 px-2 py-1 border-b border-zinc-800 text-[--color-text-muted]">
-        {children}
-        {/* Try the new look (OL-118b, #372). */}
-        <div className="ml-auto flex items-center">
-          <LookToggle />
-        </div>
+    <div className="flex items-center gap-2 shrink-0 px-2 py-1 border-b border-zinc-800 text-[--color-text-muted]">
+      {children}
+      {/* Try the new look (OL-118b, #372). */}
+      <div className="ml-auto flex items-center">
+        <LookToggle />
       </div>
-      {/* "What was missing?" after Back to Classic in a pop-out: a bar in the flow under the
-          pane bar that pushes the pane down, never a card over AUTO / FTB (OL-133, #398). */}
-      <WhatWasMissingBar />
-    </>
+    </div>
   )
 }
 
