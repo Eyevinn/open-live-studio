@@ -16,7 +16,7 @@ import { InPageLeaveContext, type InPageLeaveRequest } from '@/pages/SetupPage/n
 import { ProductionsPage } from '.'
 
 vi.mock('@/hooks/usePhoneLayout', () => ({ useIsPhone: () => false }))
-vi.mock('@/components/look/LookToggle', () => ({ LookToggle: () => <button type="button">Look toggle</button>, WhatWasMissingBar: () => null }))
+vi.mock('@/components/look/LookToggle', () => ({ LookToggle: () => <button type="button">Look toggle</button> }))
 vi.mock('@/pages/SetupPage/ConfigsPanel', () => ({ ConfigsPanel: () => <p>Classic configs content</p> }))
 
 // A stand-in for the productions list that can hold unsaved changes.

@@ -11,6 +11,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { sourcesApi, type AudioStreamsResponse } from '@/lib/api'
 import { formatCheckTime } from '@/lib/source-check'
+import { LOOK_STORAGE_KEY } from '@/lib/look'
 import { useLookStore } from '@/store/look.store'
 import { useSourcesStore, type Source } from '@/store/sources.store'
 import { useProductionsStore, type Production } from '@/store/productions.store'
@@ -181,7 +182,9 @@ describe('switching the look on Inputs and outputs (OL-118b, #372)', () => {
     expect(useLookStore.getState().look).toBe('classic')
     expect(screen.getByText('I/O')).toBeTruthy()
     expect(screen.getByText('Classic graphics content')).toBeTruthy()
-    expect(screen.getByRole('dialog', { name: 'What was missing in the new look?' })).toBeTruthy()
+    // Saved, and no question or dialog after the switch (OL-138, #415).
+    expect(localStorage.getItem(LOOK_STORAGE_KEY)).toBe('classic')
+    expect(screen.queryByRole('dialog')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Try the new look' }))
     expect(useLookStore.getState().look).toBe('new')

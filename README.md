@@ -38,7 +38,7 @@ Studio has two looks for the same functions:
 
 **How to switch:** use the **Try the new look** / **Back to Classic** button in the page header, the top bar of the production screen or the bar of a pop-out window. You stay on the same page and production. Adding `?look=new` or `?look=classic` to the address also works, for example `/studio?production=<id>&look=new`. Looks, Clips and Guests pop out only in the new look; **Back to Classic** in one of those windows opens the production's Studio page in Classic.
 
-Switching only changes your own screen, so it is safe during a live production. The choice is saved per browser (in `localStorage`) and is never sent to the production, so two people on the same production can each use their own look. After **Back to Classic**, Studio asks one optional question: what was missing? An answer opens a new GitHub issue, filled in for you to send. Studio sends nothing by itself.
+Switching only changes your own screen, so it is safe during a live production. The choice is saved per browser (in `localStorage`) and is never sent to the production, so two people on the same production can each use their own look.
 
 ## Requirements
 
