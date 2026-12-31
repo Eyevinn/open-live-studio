@@ -15,6 +15,7 @@ import { DskPanel } from './DskPanel'
 import { MacroBar } from './MacroBar'
 import { PipPanel } from './PipPanel'
 import { LooksPanel } from './LooksPanel'
+import { looksSourcesFromSlots, useMixerInputs } from './useMixerInputs'
 import { ClipPanel } from './ClipPanel'
 import { GuestPanel } from './GuestPanel'
 import { AudioPanel } from './AudioPanel'
@@ -539,6 +540,14 @@ interface ControllerPageProps {
   popOut?: PanelKey
 }
 
+/**
+ * Narrowest Classic controller column (OL-139): its padding (2 x 12), the
+ * TransitionPanel frame (2), the 40 px PGM/PVW label column and its border
+ * (41), the tile row's padding (8), three 56 px source buttons with their 1 px
+ * gaps (170) and the 224 px transition column with its border (225).
+ */
+export const CLASSIC_CONTROLLER_MIN_WIDTH = 24 + 2 + 41 + 8 + 3 * 56 + 2 + 225
+
 export function ControllerPage({ popOut }: ControllerPageProps = {}) {
   const isTablet = useIsTablet()
   const isPhone = useIsPhone()
@@ -548,6 +557,7 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
   const refreshOneProduction = useProductionsStore((s) => s.refreshOne)
   const fetchSources = useSourcesStore((s) => s.fetchAll)
   const sources = useSourcesStore((s) => s.sources)
+  const { slots: mixerSlots } = useMixerInputs()
   const fetchGraphics = useGraphicsStore((s) => s.fetchAll)
   const fetchOutputs = useOutputsStore((s) => s.fetchAll)
   const activeProduction = useProductionsStore((s) => s.productions.find((p) => p.id === activeProductionId))
@@ -1279,10 +1289,8 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
       classic={classicControllerContent}
     />
   )
-  const looksSources = sortedSources.map((s) => {
-    const src = sources.find((src) => src.id === s.sourceId)
-    return { mixerInput: s.mixerInput, name: src?.name ?? s.mixerInput }
-  })
+  // The controller's names for every input, test pictures and guests included (OL-139).
+  const looksSources = looksSourcesFromSlots(mixerSlots)
   // Looks, Clips, Guests and PiP: the new look's versions (OL-113, #316) use the
   // same state and commands as Classic's, which renders exactly as before.
   const fxContent = (
@@ -1526,9 +1534,12 @@ export function ControllerPage({ popOut }: ControllerPageProps = {}) {
 
         {/* Controller + Audio row — fixed height on desktop, wraps and grows on tablet */}
         {showBottomRow && (
-          <div className="flex flex-none pt-2 pb-3 gap-0 bottom-panel-row" style={{ height: 392 }}>
+          // Classic (OL-139): the row scrolls sideways rather than squeeze the
+          // controller's source buttons to nothing when Looks, Clips, PiP and
+          // Audio are open beside it.
+          <div className={cn('flex flex-none pt-2 pb-3 gap-0 bottom-panel-row', !isNewLook && 'overflow-x-auto')} style={{ height: 392 }}>
             {panels.controller && (
-              <div className="px-3 flex flex-col gap-2 min-w-0 flex-1 h-full">
+              <div className="px-3 flex flex-col gap-2 min-w-0 flex-1 h-full" style={isNewLook ? undefined : { minWidth: CLASSIC_CONTROLLER_MIN_WIDTH }}>
                 {controllerContent}
               </div>
             )}

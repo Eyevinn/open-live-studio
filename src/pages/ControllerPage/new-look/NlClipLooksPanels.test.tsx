@@ -4,8 +4,13 @@
  * through the same controller commands, with labelled controls.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import { useProductionStore } from '@/store/production.store'
+import { useProductionsStore, type Production } from '@/store/productions.store'
+import { useSourcesStore } from '@/store/sources.store'
+import { useGuestsStore, type GuestView } from '@/store/guests.store'
+import { looksSourcesFromSlots, useMixerInputs } from '../useMixerInputs'
+import { LooksPanel } from '../LooksPanel'
 import { NlClipPanel } from './NlClipPanel'
 import { NlLooksPanel } from './NlLooksPanel'
 
@@ -122,5 +127,69 @@ describe('NlLooksPanel', () => {
     useProductionStore.setState({ fxAvailable: false })
     render(<NlLooksPanel sources={sources} send={() => {}} onHide={() => {}} />)
     expect(screen.getByText(/need a GPU node/)).toBeTruthy()
+  })
+})
+
+describe('Looks names (OL-139)', () => {
+  const productionsInitial = useProductionsStore.getState()
+  const sourcesInitial = useSourcesStore.getState()
+  const guestsInitial = useGuestsStore.getState()
+
+  beforeEach(() => {
+    useSourcesStore.setState({
+      sources: [{ id: 'cam-1', name: 'Cam 1', address: '', streamType: 'srt', status: 'active' }],
+    } as Partial<ReturnType<typeof useSourcesStore.getState>>)
+    useProductionsStore.setState({
+      productions: [{
+        id: 'p1', name: 'Show', status: 'active', graphicAssignments: [], outputAssignments: [],
+        sources: [
+          { sourceId: 'cam-1', mixerInput: 'video_in_0' },
+          { sourceId: '__test1__', mixerInput: 'video_in_2' },
+          { sourceId: '__test2__', mixerInput: 'video_in_3' },
+          { sourceId: 'Whip', mixerInput: 'video_in_15', returnFeed: { synced: 'program-minus' } },
+        ],
+      } as Production],
+    })
+    useProductionStore.getState().setActiveProduction('p1')
+    // After the production switch, which clears the guests of the previous one.
+    useGuestsStore.setState({ guests: { g1: { guestId: 'g1', mixerInput: 'video_in_15', state: 'joined', label: 'Anna', muted: false } as GuestView } })
+  })
+
+  afterEach(() => {
+    useProductionsStore.setState(productionsInitial, true)
+    useSourcesStore.setState(sourcesInitial, true)
+    useGuestsStore.setState(guestsInitial, true)
+  })
+
+  const looksSources = () => looksSourcesFromSlots(renderHook(() => useMixerInputs()).result.current.slots)
+
+  it('uses the controller names: sources, both test pictures and a guest, never video_in_N', () => {
+    const { result } = renderHook(() => useMixerInputs())
+    const sources = looksSourcesFromSlots(result.current.slots)
+    expect(sources).toEqual([
+      { mixerInput: 'video_in_0', name: 'Cam 1' },
+      { mixerInput: 'video_in_2', name: 'PINWHEEL' },
+      { mixerInput: 'video_in_3', name: 'COLORS' },
+      { mixerInput: 'video_in_15', name: 'Anna' },
+    ])
+    // Exactly the names on the controller's source buttons.
+    expect(sources.map((s) => s.name)).toEqual(result.current.slots.map((s) => s.name))
+  })
+
+  it('a guest slot with no one joined yet reads "Guest N", as on the controller', () => {
+    useGuestsStore.setState({ guests: {} })
+    expect(looksSources().find((s) => s.mixerInput === 'video_in_15')?.name).toBe('Guest 1')
+  })
+
+  it('the new look and Classic Looks both show them', () => {
+    const sources = looksSources()
+    const { unmount } = render(<NlLooksPanel sources={sources} send={() => {}} onHide={() => {}} />)
+    for (const name of ['Cam 1', 'PINWHEEL', 'COLORS', 'Anna']) expect(screen.getByLabelText(`Effect for ${name}`)).toBeTruthy()
+    expect(screen.queryByText(/video_in_/)).toBeNull()
+    unmount()
+
+    render(<LooksPanel sources={sources} send={() => {}} />)
+    for (const name of ['Cam 1', 'PINWHEEL', 'COLORS', 'Anna']) expect(screen.getByText(name)).toBeTruthy()
+    expect(screen.queryByText(/video_in_/)).toBeNull()
   })
 })

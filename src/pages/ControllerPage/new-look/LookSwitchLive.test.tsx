@@ -19,7 +19,7 @@ import { useOutputsStore } from '@/store/outputs.store'
 import { useKeymapStore } from '@/store/keymap.store'
 import { DEFAULT_KEYMAP } from '@/lib/keymap'
 import { LOOK_STORAGE_KEY, MISSING_QUESTION } from '@/lib/look'
-import { ControllerPage } from '../index'
+import { CLASSIC_CONTROLLER_MIN_WIDTH, ControllerPage } from '../index'
 
 /** Counts how often the controller connection would open and close, per production. */
 const ws = vi.hoisted(() => ({ send: (() => {}) as (...args: unknown[]) => void, opened: [] as (string | null)[], closed: [] as (string | null)[] }))
@@ -142,5 +142,26 @@ describe('switching the look during a live production (OL-118b, #372)', () => {
     expect(useProductionStore.getState().pgmInput).toBe('video_in_0')
     expect(useProductionStore.getState().pvwInput).toBe('video_in_1')
     expect(useProductionsStore.getState().productions[0]?.status).toBe('active')
+  })
+})
+
+describe('Classic bottom row with every panel open (OL-139)', () => {
+  it('keeps room for at least three source buttons and scrolls sideways instead of squeezing them', () => {
+    localStorage.setItem('ol-studio-panels', JSON.stringify({ multiviewer: false, pgm: false, controller: true, audio: true, fx: true, clip: true, pip: true, guests: false }))
+    render(<MemoryRouter initialEntries={['/studio?production=p1']}><ControllerPage /></MemoryRouter>)
+    const row = document.querySelector<HTMLElement>('.bottom-panel-row')
+    if (!row) throw new Error('no bottom row')
+    expect(row.className).toContain('overflow-x-auto')
+    const controllerColumn = row.firstElementChild as HTMLElement
+    expect(within(controllerColumn).getByText('PVW')).toBeTruthy()
+    // 40 px label column + three 56 px source buttons + the 224 px transition column, at least.
+    expect(CLASSIC_CONTROLLER_MIN_WIDTH).toBeGreaterThanOrEqual(40 + 3 * 56 + 224)
+    expect(controllerColumn.style.minWidth).toBe(`${CLASSIC_CONTROLLER_MIN_WIDTH}px`)
+    // Looks, Clips, PiP and Audio are all beside it.
+    expect(row.children.length).toBe(5)
+    // The source buttons are there and work.
+    send.mockClear()
+    fireEvent.click(within(controllerColumn).getAllByRole('button', { name: /CAM 3/ }).find((b) => !b.hasAttribute('disabled'))!)
+    expect(send).toHaveBeenCalled()
   })
 })

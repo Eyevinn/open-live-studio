@@ -73,3 +73,13 @@ export function useMixerInputs(): {
 
   return { slots, recordedInputs, tileWarning }
 }
+
+/**
+ * The Looks panel's sources (OL-139): the controller's own slots and names, so
+ * test pictures and guest slots read as they do on the source buttons (never
+ * the raw `video_in_N`). Classic's Looks upper-cases them in CSS, as Classic's
+ * controller does in TransitionPanel.
+ */
+export function looksSourcesFromSlots(slots: readonly MixerInputSlot[]): Array<{ mixerInput: string; name: string }> {
+  return slots.map(({ mixerInput, name }) => ({ mixerInput, name }))
+}
