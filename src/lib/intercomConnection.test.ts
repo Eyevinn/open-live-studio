@@ -10,7 +10,9 @@ import {
   intercomTestHeadline,
   INTERCOM_NOT_CONFIGURED_TEXT,
   INTERCOM_SOURCE_ENV_TEXT,
+  INTERCOM_NO_KEY_TEXT,
   INTERCOM_SOURCE_STORED_TEXT,
+  WHIP_KEY_HELP_TEXT,
   WHIP_KEY_NOT_VERIFIABLE_TEXT,
   buildSaveInput,
   buildTestInput,
@@ -117,9 +119,20 @@ describe('form', () => {
 describe('buildSaveInput', () => {
   const form = { url: ` ${OSC_URL} `, apiKey: 'secret-api', whipKey: 'secret-whip', clearWhipKey: false }
 
-  it('sends only the URL when the mode is osc or not known (never the mode)', () => {
-    expect(buildSaveInput(form, 'osc')).toEqual({ url: OSC_URL })
+  it('sends only the URL when the mode is not known (never the mode)', () => {
     expect(buildSaveInput(form, null)).toEqual({ url: OSC_URL })
+    expect(buildSaveInput({ ...form, whipKey: '', clearWhipKey: true }, null)).toEqual({ url: OSC_URL })
+  })
+
+  it('sends a typed WHIP key but never the API key in osc mode (studio#419)', () => {
+    expect(buildSaveInput(form, 'osc')).toEqual({ url: OSC_URL, whipKey: 'secret-whip' })
+    expect(buildSaveInput({ ...form, whipKey: '' }, 'osc')).toEqual({ url: OSC_URL })
+  })
+
+  it('clears the WHIP key with null in osc mode when asked', () => {
+    expect(buildSaveInput({ ...form, whipKey: '', clearWhipKey: true }, 'osc')).toEqual({ url: OSC_URL, whipKey: null })
+    // A typed key wins over the removal.
+    expect(buildSaveInput({ ...form, clearWhipKey: true }, 'osc')).toEqual({ url: OSC_URL, whipKey: 'secret-whip' })
   })
 
   it('sends typed keys in direct mode and omits untyped ones', () => {
@@ -144,11 +157,19 @@ describe('buildTestInput', () => {
     expect(buildTestInput({ ...emptyIntercomConnectionForm }, null, null)).toEqual({})
   })
 
-  it('sends unsaved values, keys only in direct mode', () => {
+  it('sends unsaved values, the API key only in direct mode, the WHIP key in both', () => {
     const form = { url: 'https://intercom.example.com', apiKey: 'k', whipKey: 'w', clearWhipKey: false }
     expect(buildTestInput(form, null, null)).toEqual({ url: 'https://intercom.example.com' })
-    expect(buildTestInput(form, 'osc', null)).toEqual({ url: 'https://intercom.example.com' })
+    expect(buildTestInput(form, 'osc', null)).toEqual({ url: 'https://intercom.example.com', whipKey: 'w' })
     expect(buildTestInput(form, 'direct', null)).toEqual({ url: 'https://intercom.example.com', apiKey: 'k', whipKey: 'w' })
+  })
+
+  it('tests the stored osc connection with {} and a typed WHIP key with the URL', () => {
+    const s = status({ whipKeySet: true })
+    expect(buildTestInput(formFromStatus(s), 'osc', s)).toEqual({})
+    expect(buildTestInput({ ...formFromStatus(s), whipKey: 'w' }, 'osc', s)).toEqual({ url: `${OSC_URL}/api/v1`, whipKey: 'w' })
+    // The removal checkbox alone is not a key to test.
+    expect(buildTestInput({ ...formFromStatus(s), clearWhipKey: true }, 'osc', s)).toEqual({ url: `${OSC_URL}/api/v1` })
   })
 })
 
@@ -166,6 +187,12 @@ describe('results and status text', () => {
     expect(whipKeyNote(result({ whipKey: 'not-verifiable' }))).toBe(WHIP_KEY_NOT_VERIFIABLE_TEXT)
     expect(whipKeyNote(result({ whipKey: 'not-set' }))).toBe('No WHIP key set')
     expect(whipKeyNote(result({ whipKey: 'not-used' }))).toBeNull()
+  })
+
+  it('has WHIP key help text and an osc note that names only the API key (studio#419)', () => {
+    expect(WHIP_KEY_HELP_TEXT).toBe('Only needed if the intercom has a WHIP key. Enter the same key here.')
+    expect(INTERCOM_NO_KEY_TEXT).toMatch(/^No API key needed/)
+    expect(INTERCOM_NO_KEY_TEXT).not.toMatch(/^No key needed/)
   })
 
   it('describes the source', () => {

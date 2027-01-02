@@ -23,6 +23,7 @@ import {
   rememberMode,
   sourceText,
   validateIntercomConnectionForm,
+  WHIP_KEY_HELP_TEXT,
   whipKeyNote,
   type IntercomConnectionForm,
   type KnownModes,
@@ -59,10 +60,10 @@ function StatusView({ status }: { status: ApiIntercomConnectionStatus }) {
       {status.problem && <p data-testid="intercom-status-problem" className="text-xs text-amber-300">{status.problem}</p>}
       {status.url && <Fact label="Manager URL" value={status.url} />}
       {status.mode === 'direct' && (
-        <>
-          <Fact label="API key" value={status.tokenSet ? 'set' : 'not set'} testId="intercom-status-api-key" />
-          <Fact label="WHIP key" value={status.whipKeySet ? 'set' : 'not set'} testId="intercom-status-whip-key" />
-        </>
+        <Fact label="API key" value={status.tokenSet ? 'set' : 'not set'} testId="intercom-status-api-key" />
+      )}
+      {status.mode && (
+        <Fact label="WHIP key" value={status.whipKeySet ? 'set' : 'not set'} testId="intercom-status-whip-key" />
       )}
       {status.mode === 'osc' && <Fact label="PAT source" value={status.patSource ?? 'not set'} />}
       {status.updatedAt && <Fact label="Updated" value={new Date(status.updatedAt).toLocaleString()} />}
@@ -94,12 +95,56 @@ function TestResultView({ result }: { result: IntercomConnectionTestResult }) {
 }
 
 /**
+ * Classic's WHIP key field (write-only) and, when a key is stored for this
+ * manager origin, the checkbox that removes it on save. Shown in `direct`
+ * mode (under Advanced) and in `osc` mode (studio#419).
+ */
+function WhipKeyField({ form, patchForm, whipKeyStored }: {
+  form: IntercomConnectionForm
+  patchForm: (next: Partial<IntercomConnectionForm>) => void
+  whipKeyStored: boolean
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div>
+        <label htmlFor="intercom-whip-key" className={labelCls}>WHIP key</label>
+        <input
+          id="intercom-whip-key"
+          type="password"
+          value={form.whipKey}
+          onChange={(e) => patchForm({ whipKey: e.target.value, clearWhipKey: false })}
+          autoComplete="new-password"
+          placeholder={whipKeyStored ? 'WHIP key set (leave empty to keep it)' : 'optional'}
+          aria-describedby="intercom-whip-key-help"
+          className={inputCls}
+        />
+        <p id="intercom-whip-key-help" data-testid="intercom-whip-key-help" className="text-xs text-[--color-text-muted] mt-1">
+          {WHIP_KEY_HELP_TEXT}
+        </p>
+      </div>
+      {whipKeyStored && (
+        <label className="flex items-center gap-2 text-xs text-[--color-text-primary]">
+          <input
+            type="checkbox"
+            checked={form.clearWhipKey}
+            disabled={form.whipKey !== ''}
+            onChange={(e) => patchForm({ clearWhipKey: e.target.checked })}
+          />
+          Remove the stored WHIP key on save
+        </label>
+      )}
+    </div>
+  )
+}
+
+/**
  * The Intercom tab's state (studio#254, OL-48): the status of the Open Intercom
  * manager connection in effect, tests unsaved values, saves and clears it.
  *
  * The auth mode is never inferred here: until a status read or Test returned a
  * `mode` for the URL in the form, only the URL field is shown. The API key
- * (and, under Advanced, the WHIP key) appear only in `direct` mode. Both keys
+ * appears only in `direct` mode; the WHIP key in `direct` (under Advanced) and
+ * `osc` mode (open-live#766, studio#419). Both keys
  * are write-only: they live in this hook's state only while typed, are
  * sent only when non-empty, and are cleared on save. Errors are shown inline
  * once (the API calls are `quiet`).
@@ -136,10 +181,11 @@ export function useIntercomConnectionForm() {
   useEffect(() => { void loadStatus() }, [loadStatus])
 
   const mode = modeForUrl(knownModes, form.url)
-  // The stored keys are only kept for the same manager origin (backend rule).
+  // The stored keys are only kept for the same manager origin (backend rule):
+  // the API key only in `direct` mode, the WHIP key in any mode (open-live#766).
   const sameStoredOrigin =
-    status?.source === 'stored' && status.mode === 'direct' && managerOrigin(form.url) === managerOrigin(status.url)
-  const apiKeyStored = sameStoredOrigin && status?.tokenSet === true
+    status?.source === 'stored' && managerOrigin(form.url) === managerOrigin(status.url)
+  const apiKeyStored = sameStoredOrigin && status?.mode === 'direct' && status.tokenSet === true
   const whipKeyStored = sameStoredOrigin && status?.whipKeySet === true
 
   function patchForm(next: Partial<IntercomConnectionForm>) {
@@ -297,32 +343,14 @@ export function IntercomPanel() {
             </div>
             <details className="rounded border border-[--color-border] px-3 py-2">
               <summary className="text-xs text-[--color-text-muted] cursor-pointer">Advanced</summary>
-              <div className="flex flex-col gap-2 mt-2">
-                <label htmlFor="intercom-whip-key" className={labelCls}>WHIP key</label>
-                <input
-                  id="intercom-whip-key"
-                  type="password"
-                  value={form.whipKey}
-                  onChange={(e) => patchForm({ whipKey: e.target.value, clearWhipKey: false })}
-                  autoComplete="new-password"
-                  placeholder={whipKeyStored ? 'WHIP key set (leave empty to keep it)' : 'optional'}
-                  className={inputCls}
-                />
-                {whipKeyStored && (
-                  <label className="flex items-center gap-2 text-xs text-[--color-text-primary]">
-                    <input
-                      type="checkbox"
-                      checked={form.clearWhipKey}
-                      disabled={form.whipKey !== ''}
-                      onChange={(e) => patchForm({ clearWhipKey: e.target.checked })}
-                    />
-                    Remove the stored WHIP key on save
-                  </label>
-                )}
+              <div className="mt-2">
+                <WhipKeyField form={form} patchForm={patchForm} whipKeyStored={whipKeyStored} />
               </div>
             </details>
           </>
         )}
+
+        {mode === 'osc' && <WhipKeyField form={form} patchForm={patchForm} whipKeyStored={whipKeyStored} />}
 
         <div className="flex items-center gap-2">
           <Button variant="ghost" className="text-white hover:text-orange-500" onClick={() => void handleTest()} disabled={testing}>
