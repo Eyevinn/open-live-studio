@@ -8,7 +8,9 @@ import {
   intercomTestHeadline,
   intercomTestOutcome,
   sourceText,
+  WHIP_KEY_HELP_TEXT,
   whipKeyNote,
+  type IntercomConnectionForm,
 } from '@/lib/intercomConnection'
 import { useIntercomConnectionForm } from '../IntercomPanel'
 import { NlDeleteDialog } from './NlDeleteDialog'
@@ -19,11 +21,13 @@ import { ErrorText, Fact, Hint, Notice, type NoticeTone } from './NlSidePanel'
  * studio#348): the Open Intercom manager connection as a form. It uses the
  * same state and requests as Classic (`useIntercomConnectionForm`), so keys
  * are shown and sent no more than there: they are never read back, only sent
- * when typed and only in `direct` mode, and dropped on save. **Test
+ * when typed and only once the backend reported the mode for the address (the
+ * API key in `direct` mode, the WHIP key in `direct` and `osc` mode,
+ * studio#419), and dropped on save. **Test
  * connection** tests the unsaved values through `POST
  * /api/v1/intercom-connection/test` and says in plain words what worked or
- * what to check. When the manager needs no key, the form says so instead of
- * only hiding the field. `isPhone` shows the status only (ADR-001).
+ * what to check. When the manager needs no API key, the form says so instead
+ * of only hiding the field. `isPhone` shows the status only (ADR-001).
  */
 
 export const INTERCOM_DESCRIPTION =
@@ -51,10 +55,10 @@ function ConnectionStatus({ status }: { status: ApiIntercomConnectionStatus }) {
         {status.url && <Fact label="Manager URL"><span className="nl-mono text-[12px] break-all">{status.url}</span></Fact>}
         {status.mode && <Fact label="Sign-in"><span className="nl-mono text-[12px]">{status.mode === 'direct' ? 'API key (direct)' : 'Access token (osc)'}</span></Fact>}
         {status.mode === 'direct' && (
-          <>
-            <Fact label="API key"><span data-testid="intercom-status-api-key">{status.tokenSet ? 'set' : 'not set'}</span></Fact>
-            <Fact label="WHIP key"><span data-testid="intercom-status-whip-key">{status.whipKeySet ? 'set' : 'not set'}</span></Fact>
-          </>
+          <Fact label="API key"><span data-testid="intercom-status-api-key">{status.tokenSet ? 'set' : 'not set'}</span></Fact>
+        )}
+        {status.mode && (
+          <Fact label="WHIP key"><span data-testid="intercom-status-whip-key">{status.whipKeySet ? 'set' : 'not set'}</span></Fact>
         )}
         {status.mode === 'osc' && <Fact label="Access token from">{status.patSource ?? 'not set'}</Fact>}
         {status.updatedAt && <Fact label="Updated">{new Date(status.updatedAt).toLocaleString()}</Fact>}
@@ -86,6 +90,43 @@ function TestResult({ result }: { result: IntercomConnectionTestResult }) {
       </p>
       {whip && <p data-testid="intercom-test-whip" className="m-0 text-[11px] text-[var(--nl-text-muted)]">{whip}</p>}
     </Notice>
+  )
+}
+
+/**
+ * The WHIP key field (write-only) and, when a key is stored for this manager
+ * origin, the checkbox that removes it on save. Shown in `direct` mode (under
+ * Advanced) and in `osc` mode (studio#419).
+ */
+function WhipKeyField({ form, patchForm, whipKeyStored }: {
+  form: IntercomConnectionForm
+  patchForm: (next: Partial<IntercomConnectionForm>) => void
+  whipKeyStored: boolean
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <NlTextField
+        id="intercom-whip-key"
+        label="WHIP key"
+        type="password"
+        value={form.whipKey}
+        onChange={(e) => patchForm({ whipKey: e.target.value, clearWhipKey: false })}
+        autoComplete="new-password"
+        placeholder={whipKeyStored ? 'WHIP key set (leave empty to keep it)' : 'optional'}
+        hint={WHIP_KEY_HELP_TEXT}
+      />
+      {whipKeyStored && (
+        <label className="flex items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={form.clearWhipKey}
+            disabled={form.whipKey !== ''}
+            onChange={(e) => patchForm({ clearWhipKey: e.target.checked })}
+          />
+          Remove the stored WHIP key on save
+        </label>
+      )}
+    </div>
   )
 }
 
@@ -150,35 +191,21 @@ export function NlIntercomTab({ isPhone }: { isPhone: boolean }) {
                 />
                 <details className="rounded-[var(--nl-radius-control)] bg-[var(--nl-button)] px-3 py-2">
                   <summary className="text-xs text-[var(--nl-text-muted)] cursor-pointer">Advanced</summary>
-                  <div className="flex flex-col gap-2 mt-2">
-                    <NlTextField
-                      id="intercom-whip-key"
-                      label="WHIP key"
-                      type="password"
-                      value={form.whipKey}
-                      onChange={(e) => patchForm({ whipKey: e.target.value, clearWhipKey: false })}
-                      autoComplete="new-password"
-                      placeholder={whipKeyStored ? 'WHIP key set (leave empty to keep it)' : 'optional'}
-                    />
-                    {whipKeyStored && (
-                      <label className="flex items-center gap-2 text-xs">
-                        <input
-                          type="checkbox"
-                          checked={form.clearWhipKey}
-                          disabled={form.whipKey !== ''}
-                          onChange={(e) => patchForm({ clearWhipKey: e.target.checked })}
-                        />
-                        Remove the stored WHIP key on save
-                      </label>
-                    )}
+                  <div className="mt-2">
+                    <WhipKeyField form={form} patchForm={patchForm} whipKeyStored={whipKeyStored} />
                   </div>
                 </details>
               </>
+            ) : mode === 'osc' ? (
+              <>
+                <Fact label="API key">
+                  <span data-testid="intercom-key-note" className="text-[13px]">{INTERCOM_NO_KEY_TEXT}</span>
+                </Fact>
+                <WhipKeyField form={form} patchForm={patchForm} whipKeyStored={whipKeyStored} />
+              </>
             ) : (
               <Fact label="Key">
-                <span data-testid="intercom-key-note" className="text-[13px]">
-                  {mode === 'osc' ? INTERCOM_NO_KEY_TEXT : INTERCOM_KEY_UNKNOWN_TEXT}
-                </span>
+                <span data-testid="intercom-key-note" className="text-[13px]">{INTERCOM_KEY_UNKNOWN_TEXT}</span>
               </Fact>
             )}
 

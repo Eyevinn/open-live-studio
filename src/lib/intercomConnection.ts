@@ -6,7 +6,9 @@
 // returned (status read or Test) for a given manager URL. The manager API key
 // and WHIP key are never read back (only `tokenSet` / `whipKeySet` are), never
 // logged and never toasted; they are only put in a request body when the
-// operator typed one and the backend-reported mode for that URL is `direct`.
+// operator typed one and the backend reported a mode for that URL: the API key
+// only in `direct` mode, the WHIP key in `direct` and `osc` mode (open-live#766,
+// studio#419).
 import type {
   ApiIntercomConnectionStatus,
   IntercomConnectionInput,
@@ -21,9 +23,9 @@ export interface IntercomConnectionForm {
   url: string
   /** Write-only. Never prefilled; only sent in `direct` mode when typed. */
   apiKey: string
-  /** Write-only. Never prefilled; only sent in `direct` mode when typed. */
+  /** Write-only. Never prefilled; only sent when typed and the mode for the URL is known. */
   whipKey: string
-  /** `direct` only: clear the stored WHIP key on save (`whipKey: null`). */
+  /** Clear the stored WHIP key on save (`whipKey: null`); any known mode. */
   clearWhipKey: boolean
 }
 
@@ -106,16 +108,19 @@ export function validateIntercomConnectionForm(form: IntercomConnectionForm): st
 
 /**
  * Builds the `PUT` body. `mode` is never sent (the backend infers it). Keys
- * are only included in `direct` mode, and only when typed: omitting them keeps
- * the stored ones for the same manager origin.
+ * are only included once the backend reported a mode for this URL, and only
+ * when typed: omitting them keeps the stored ones for the same manager origin.
+ * The API key is `direct`-only; the WHIP key (and its removal) is sent in
+ * `direct` and `osc` mode (open-live#766). A backend without #766 refuses a
+ * WHIP key in `osc` mode with a 400, which the form shows; nothing is saved.
  */
 export function buildSaveInput(
   form: IntercomConnectionForm,
   mode: IntercomConnectionMode | null,
 ): IntercomConnectionInput {
   const body: IntercomConnectionInput = { url: form.url.trim() }
-  if (mode !== 'direct') return body
-  if (form.apiKey) body.apiKey = form.apiKey
+  if (mode === null) return body
+  if (mode === 'direct' && form.apiKey) body.apiKey = form.apiKey
   if (form.whipKey) body.whipKey = form.whipKey
   else if (form.clearWhipKey) body.whipKey = null
   return body
@@ -123,8 +128,10 @@ export function buildSaveInput(
 
 /**
  * Builds the `POST /test` body from the UNSAVED form. An untouched form (or an
- * empty URL) tests the connection in effect with `{}`. Keys are only sent in
- * `direct` mode, so a key typed for an earlier URL is never sent to another.
+ * empty URL) tests the connection in effect with `{}`. Keys are only sent once
+ * the backend reported a mode for this very URL (the API key only in `direct`
+ * mode, the WHIP key in both), so a key typed for an earlier URL is never sent
+ * to another.
  */
 export function buildTestInput(
   form: IntercomConnectionForm,
@@ -134,8 +141,8 @@ export function buildTestInput(
   const url = form.url.trim()
   if (!url || isFormUntouched(form, status)) return {}
   const body: IntercomConnectionTestInput = { url }
-  if (mode !== 'direct') return body
-  if (form.apiKey) body.apiKey = form.apiKey
+  if (mode === null) return body
+  if (mode === 'direct' && form.apiKey) body.apiKey = form.apiKey
   if (form.whipKey) body.whipKey = form.whipKey
   return body
 }
@@ -163,6 +170,9 @@ export function intercomTestOutcome(r: IntercomConnectionTestResult): IntercomTe
 }
 
 export const WHIP_KEY_NOT_VERIFIABLE_TEXT = 'WHIP key could not be verified'
+
+/** Help text under the WHIP key field, in both modes (studio#419). */
+export const WHIP_KEY_HELP_TEXT = 'Only needed if the intercom has a WHIP key. Enter the same key here.'
 
 /** Note about the WHIP key in a test result, or null. */
 export function whipKeyNote(r: IntercomConnectionTestResult): string | null {
@@ -214,9 +224,13 @@ export function intercomErrorMessage(err: unknown, fallback: string): string {
 export const INTERCOM_KEY_UNKNOWN_TEXT =
   'Press Test connection to find out whether this manager needs a key.'
 
-/** What the new-look form says when the manager needs no key (`osc` mode), instead of only hiding the field. */
+/**
+ * What the new-look form says about the API key when the manager needs none
+ * (`osc` mode), instead of only hiding the field. It names the API key only,
+ * since an optional WHIP key can still be entered there (studio#419).
+ */
 export const INTERCOM_NO_KEY_TEXT =
-  'No key needed. Open Live signs in to this manager with its own access token.'
+  'No API key needed. Open Live signs in to this manager with its own access token.'
 
 /** What Test connection checks, and what it does not. */
 export const INTERCOM_TEST_SCOPE_TEXT =

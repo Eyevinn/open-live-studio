@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import {
+  ApiError,
   intercomConnectionApi,
   storageConnectionsApi,
   type ApiGateway,
@@ -22,7 +23,13 @@ import {
   type IntercomConnectionTestInput,
   type IntercomConnectionTestResult,
 } from '@/lib/api'
-import { INTERCOM_KEY_UNKNOWN_TEXT, INTERCOM_NO_KEY_TEXT, INTERCOM_TEST_SCOPE_TEXT } from '@/lib/intercomConnection'
+import {
+  INTERCOM_KEY_UNKNOWN_TEXT,
+  INTERCOM_NO_KEY_TEXT,
+  INTERCOM_TEST_SCOPE_TEXT,
+  WHIP_KEY_HELP_TEXT,
+  WHIP_KEY_NOT_VERIFIABLE_TEXT,
+} from '@/lib/intercomConnection'
 import { DELETE_WARNING } from '@/lib/recordings'
 import { useGatewaysStore } from '@/store/gateways.store'
 import { useGraphicsStore } from '@/store/graphics.store'
@@ -347,12 +354,113 @@ describe('Intercom tab (OL-117c)', () => {
     expect(screen.getByTestId('intercom-test-result').getAttribute('data-tone')).toBe('ok')
   })
 
-  it('says that no key is needed instead of only hiding the field', async () => {
+  it('says that no API key is needed instead of only hiding the field, and offers an optional WHIP key', async () => {
     setup(NONE, (body) => result({ ok: true, status: 'ok', mode: 'osc', patSource: 'OscAccessToken', message: 'Manager reachable', url: body.url }))
     await waitFor(() => expect(screen.getByTestId('intercom-status-headline').textContent).toBe('Not configured'))
     await typeUrlAndTest(OSC_URL)
     expect(screen.getByTestId('intercom-key-note').textContent).toBe(INTERCOM_NO_KEY_TEXT)
+    expect(INTERCOM_NO_KEY_TEXT).not.toMatch(/^No key needed/)
     expect(screen.queryByLabelText('Manager API key')).toBeNull()
+    // studio#419: the WHIP key is shown directly, with its help text.
+    const whip = screen.getByLabelText('WHIP key') as HTMLInputElement
+    expect(whip.type).toBe('password')
+    expect(whip.closest('details')).toBeNull()
+    expect(screen.queryByText('Advanced')).toBeNull()
+    expect(document.getElementById(whip.getAttribute('aria-describedby') ?? '')?.textContent).toBe(WHIP_KEY_HELP_TEXT)
+  })
+
+  describe('WHIP key for a hosted (osc) intercom (studio#419)', () => {
+    const WHIP = 'fixture-whip-key'
+    const STORED_OSC: ApiIntercomConnectionStatus = {
+      ...NONE, source: 'stored', configured: true, url: `${OSC_URL}/api/v1`, mode: 'osc', patSource: 'OscAccessToken', updatedAt: TS,
+    }
+    const oscReply = (body: IntercomConnectionTestInput) =>
+      result({ ok: true, status: 'ok', mode: 'osc', patSource: 'OscAccessToken', message: 'Manager reachable', url: body.url, whipKey: body.whipKey ? 'not-verifiable' : 'not-set' })
+
+    it('shows in the status whether a WHIP key is set, without the API key', async () => {
+      setup({ ...STORED_OSC, whipKeySet: true }, oscReply)
+      await waitFor(() => expect(screen.getByTestId('intercom-status-whip-key').textContent).toBe('set'))
+      expect(screen.queryByTestId('intercom-status-api-key')).toBeNull()
+      const whip = screen.getByLabelText('WHIP key') as HTMLInputElement
+      expect(whip.value).toBe('')
+      expect(whip.placeholder).toBe('WHIP key set (leave empty to keep it)')
+    })
+
+    it('tests and saves a typed WHIP key, then shows it only as set', async () => {
+      const set = vi.spyOn(intercomConnectionApi, 'set').mockResolvedValue({ ...STORED_OSC, whipKeySet: true })
+      setup(NONE, oscReply)
+      await waitFor(() => expect(screen.getByTestId('intercom-status-headline').textContent).toBe('Not configured'))
+      await typeUrlAndTest(OSC_URL)
+      fireEvent.change(screen.getByLabelText('WHIP key'), { target: { value: WHIP } })
+      fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+      await waitFor(() => expect(screen.getByTestId('intercom-test-whip').textContent).toBe(WHIP_KEY_NOT_VERIFIABLE_TEXT))
+      expect(testBodies.at(-1)).toEqual({ url: OSC_URL, whipKey: WHIP })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(set).toHaveBeenCalledWith({ url: OSC_URL, whipKey: WHIP }))
+      await waitFor(() => expect(screen.getByTestId('intercom-status-whip-key').textContent).toBe('set'))
+      expect((screen.getByLabelText('WHIP key') as HTMLInputElement).value).toBe('')
+      expect(document.body.innerHTML).not.toContain(WHIP)
+    })
+
+    it('replaces and removes a stored WHIP key', async () => {
+      const set = vi.spyOn(intercomConnectionApi, 'set')
+        .mockResolvedValueOnce({ ...STORED_OSC, whipKeySet: true })
+        .mockResolvedValueOnce({ ...STORED_OSC, whipKeySet: false })
+      setup({ ...STORED_OSC, whipKeySet: true }, oscReply)
+      await waitFor(() => expect(screen.getByTestId('intercom-status-whip-key').textContent).toBe('set'))
+      fireEvent.change(screen.getByLabelText('WHIP key'), { target: { value: 'replacement' } })
+      expect((screen.getByLabelText('Remove the stored WHIP key on save') as HTMLInputElement).disabled).toBe(true)
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(set).toHaveBeenNthCalledWith(1, { url: `${OSC_URL}/api/v1`, whipKey: 'replacement' }))
+      await waitFor(() => expect((screen.getByLabelText('WHIP key') as HTMLInputElement).value).toBe(''))
+
+      fireEvent.click(screen.getByLabelText('Remove the stored WHIP key on save'))
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(set).toHaveBeenNthCalledWith(2, { url: `${OSC_URL}/api/v1`, whipKey: null }))
+      await waitFor(() => expect(screen.getByTestId('intercom-status-whip-key').textContent).toBe('not set'))
+      expect(screen.queryByLabelText('Remove the stored WHIP key on save')).toBeNull()
+    })
+
+    it('never sends a WHIP key typed for one address to another', async () => {
+      setup(NONE, oscReply)
+      await waitFor(() => expect(screen.getByTestId('intercom-status-headline').textContent).toBe('Not configured'))
+      await typeUrlAndTest(OSC_URL)
+      fireEvent.change(screen.getByLabelText('WHIP key'), { target: { value: WHIP } })
+      fireEvent.change(screen.getByLabelText('Manager URL'), { target: { value: 'https://other.osaas.io' } })
+      expect(screen.queryByLabelText('WHIP key')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+      await waitFor(() => expect(testBodies).toHaveLength(2))
+      expect(testBodies[1]).toEqual({ url: 'https://other.osaas.io' })
+    })
+
+    it('with a backend without open-live#766: works without a key and shows the error with one, saving nothing', async () => {
+      const REFUSED = 'osc mode uses this instance’s OSC access token; do not send apiKey or whipKey'
+      const set = vi.spyOn(intercomConnectionApi, 'set').mockImplementation(async (body) => {
+        if (body.whipKey !== undefined) throw new ApiError(REFUSED, 400)
+        return STORED_OSC
+      })
+      setup(NONE, (body) => {
+        if (body.whipKey !== undefined) throw new ApiError(REFUSED, 400)
+        return result({ ok: true, status: 'ok', mode: 'osc', patSource: 'OscAccessToken', message: 'Manager reachable', url: body.url, whipKey: 'not-used' })
+      })
+      await waitFor(() => expect(screen.getByTestId('intercom-status-headline').textContent).toBe('Not configured'))
+      await typeUrlAndTest(OSC_URL)
+      expect(screen.queryByTestId('intercom-test-whip')).toBeNull()
+
+      fireEvent.change(screen.getByLabelText('WHIP key'), { target: { value: WHIP } })
+      fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+      await waitFor(() => expect(screen.getByTestId('intercom-test-error').textContent).toBe(REFUSED))
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(screen.getByTestId('intercom-save-error').textContent).toBe(REFUSED))
+      expect(screen.getByTestId('intercom-status-headline').textContent).toBe('Not configured')
+
+      // Without a key, the save works as before.
+      fireEvent.change(screen.getByLabelText('WHIP key'), { target: { value: '' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(screen.getByTestId('intercom-status-headline').textContent).toBe('Configured'))
+      expect(set).toHaveBeenLastCalledWith({ url: OSC_URL })
+    })
   })
 
   it('never shows a stored key and sends none when not typed', async () => {

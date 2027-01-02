@@ -8,6 +8,11 @@
  * token, as in local dev), `GET/PUT/DELETE /api/v1/intercom-connection` keep a
  * singleton, and `POST /test` answers whatever the test configures. The real
  * API client, store and panel run unchanged.
+ *
+ * `backend766` switches the mock between an open-live with #766 (a WHIP key is
+ * accepted in `osc` mode; Test reports `not-verifiable` when one is set) and
+ * one without it (400 for a WHIP key in `osc` mode; Test reports `not-used`),
+ * for studio#419's backward-compatibility criterion.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -22,6 +27,7 @@ import {
   INTERCOM_SOURCE_ENV_TEXT,
   INTERCOM_SOURCE_STORED_TEXT,
   INTERCOM_TEST_STATUS_LABELS,
+  WHIP_KEY_HELP_TEXT,
   WHIP_KEY_NOT_VERIFIABLE_TEXT,
 } from '@/lib/intercomConnection'
 import { useIntercomConnectionStore } from '@/store/intercomConnection.store'
@@ -73,6 +79,9 @@ let testReply: (body: IntercomConnectionTestInput) => Reply = defaultTestReply
 const putBodies: IntercomConnectionInput[] = []
 const testBodies: IntercomConnectionTestInput[] = []
 let deleteCalls = 0
+/** True: the backend has open-live#766 (WHIP key in osc mode). False: an older backend. */
+let backend766 = true
+const OSC_WHIP_REFUSED = 'osc mode uses this instance’s OSC access token; do not send apiKey or whipKey'
 /** Every response body the panel received, to scan for secrets. */
 const responseTexts: string[] = []
 
@@ -86,9 +95,15 @@ function defaultTestReply(body: IntercomConnectionTestInput): Reply {
   const mode = isOsc(url) ? 'osc' : 'direct'
   const source = body.url ? 'unsaved' : current().source
   if (mode === 'osc') {
+    if (!backend766 && body.whipKey !== undefined) {
+      return { status: 400, body: { error: OSC_WHIP_REFUSED, statusCode: 400 } }
+    }
+    const sameOrigin = current().url ? new URL(current().url!).origin === new URL(norm(url)).origin : false
+    const whipKeySet = body.whipKey !== undefined || (sameOrigin && current().whipKeySet)
+    const whipKey = !backend766 ? 'not-used' : whipKeySet ? 'not-verifiable' : 'not-set'
     return {
       status: 200,
-      body: { ok: true, status: 'ok', message: 'Connected: the intercom manager accepted the OSC service access token', httpStatus: 404, mode, patSource: 'OscAccessToken', url: norm(url), whipKey: 'not-used', source },
+      body: { ok: true, status: 'ok', message: 'Connected: the intercom manager accepted the OSC service access token', httpStatus: 404, mode, patSource: 'OscAccessToken', url: norm(url), whipKey, source },
     }
   }
   const hasKey = body.apiKey !== undefined || (!body.url && current().tokenSet)
@@ -120,15 +135,19 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Pr
     const reply = putReplies.shift()
     if (reply) return json(reply.status, reply.body ?? {})
     const mode = isOsc(body.url) ? 'osc' : 'direct'
-    if (mode === 'osc' && (body.apiKey !== undefined || body.whipKey)) {
-      return json(400, { error: 'osc mode uses this instance’s OSC access token; do not send apiKey or whipKey', statusCode: 400 })
+    if (mode === 'osc' && body.apiKey !== undefined) {
+      return json(400, { error: 'apiKey is not used in osc mode', statusCode: 400 })
+    }
+    if (mode === 'osc' && !backend766 && body.whipKey) {
+      return json(400, { error: OSC_WHIP_REFUSED, statusCode: 400 })
     }
     const sameOrigin = stored?.url ? new URL(stored.url).origin === new URL(norm(body.url)).origin : false
     const tokenSet = body.apiKey !== undefined || (sameOrigin && stored?.tokenSet === true)
     if (mode === 'direct' && !tokenSet) {
       return json(400, { error: 'apiKey is required for a direct-mode manager', statusCode: 400 })
     }
-    const whipKeySet = mode === 'direct' && (body.whipKey === null ? false : body.whipKey !== undefined || (sameOrigin && stored?.whipKeySet === true))
+    const whipKeyAllowed = mode === 'direct' || backend766
+    const whipKeySet = whipKeyAllowed && (body.whipKey === null ? false : body.whipKey !== undefined || (sameOrigin && stored?.whipKeySet === true))
     stored = {
       source: 'stored',
       configured: true,
@@ -169,6 +188,7 @@ beforeEach(() => {
   putBodies.length = 0
   testBodies.length = 0
   deleteCalls = 0
+  backend766 = true
   responseTexts.length = 0
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
@@ -270,7 +290,7 @@ describe('IntercomPanel status', () => {
 })
 
 describe('IntercomPanel OSC flow', () => {
-  it('saves only the URL and tests OK with mode osc without asking for a token', async () => {
+  it('saves only the URL and tests OK with mode osc without asking for an API key', async () => {
     render(<IntercomPanel />)
     await headline('Not configured')
     setUrl(OSC_URL)
@@ -285,9 +305,15 @@ describe('IntercomPanel OSC flow', () => {
     expect(testBodies).toEqual([{}])
     expect(screen.getByTestId('intercom-test-mode').textContent).toBe('osc')
     expect(screen.getByTestId('intercom-test-pat-source').textContent).toBe('OscAccessToken')
+    expect(screen.getByTestId('intercom-status-whip-key').textContent).toBe('not set')
     expect(screen.queryByLabelText('Manager API key')).toBeNull()
-    expect(screen.queryByLabelText('WHIP key')).toBeNull()
+    expect(screen.queryByTestId('intercom-status-api-key')).toBeNull()
+    // The optional WHIP key is shown directly, not under Advanced (studio#419).
+    const whip = screen.getByLabelText('WHIP key') as HTMLInputElement
+    expect(whip.type).toBe('password')
+    expect(whip.closest('details')).toBeNull()
     expect(screen.queryByText('Advanced')).toBeNull()
+    expect(screen.getByTestId('intercom-whip-key-help').textContent).toBe(WHIP_KEY_HELP_TEXT)
   })
 
   it('tests an unsaved URL without changing the stored connection', async () => {
@@ -303,6 +329,145 @@ describe('IntercomPanel OSC flow', () => {
     cleanup()
     render(<IntercomPanel />)
     await headline('Not configured')
+  })
+})
+
+describe('IntercomPanel OSC WHIP key (studio#419)', () => {
+  const STORED_OSC: ApiIntercomConnectionStatus = {
+    ...NONE, source: 'stored', configured: true, url: `${OSC_URL}/api/v1`, mode: 'osc', patSource: 'OscAccessToken', updatedAt: '2026-11-03T12:00:00.000Z',
+  }
+
+  it('tests and saves a WHIP key for a hosted intercom, shows it only as set, then removes it', async () => {
+    render(<IntercomPanel />)
+    await headline('Not configured')
+    setUrl(OSC_URL)
+    click('Test connection')
+    await testStatus('ok')
+    expect(screen.getByTestId('intercom-test-whip').textContent).toBe('No WHIP key set')
+
+    fireEvent.change(screen.getByLabelText('WHIP key'), { target: { value: WHIP_KEY } })
+    click('Test connection')
+    await waitFor(() => expect(screen.getByTestId('intercom-test-whip').textContent).toBe(WHIP_KEY_NOT_VERIFIABLE_TEXT))
+    expect(testBodies[1]).toEqual({ url: OSC_URL, whipKey: WHIP_KEY })
+
+    click('Save')
+    await headline('Configured')
+    expect(putBodies).toEqual([{ url: OSC_URL, whipKey: WHIP_KEY }])
+    expect(screen.getByTestId('intercom-status-whip-key').textContent).toBe('set')
+    const whip = screen.getByLabelText('WHIP key') as HTMLInputElement
+    expect(whip.value).toBe('')
+    expect(whip.placeholder).toBe('WHIP key set (leave empty to keep it)')
+    expectNoSecrets(WHIP_KEY)
+
+    // The stored key is used by a test of the connection in effect.
+    click('Test connection')
+    await waitFor(() => expect(testBodies).toHaveLength(3))
+    expect(testBodies[2]).toEqual({})
+    await waitFor(() => expect(screen.getByTestId('intercom-test-whip').textContent).toBe(WHIP_KEY_NOT_VERIFIABLE_TEXT))
+
+    // Saving again without typing keeps it.
+    click('Save')
+    await waitFor(() => expect(putBodies).toHaveLength(2))
+    expect(putBodies[1]).toEqual({ url: `${OSC_URL}/api/v1` })
+    await waitFor(() => expect(screen.getByTestId('intercom-status-whip-key').textContent).toBe('set'))
+
+    // Remove it.
+    fireEvent.click(screen.getByLabelText('Remove the stored WHIP key on save'))
+    click('Save')
+    await waitFor(() => expect(screen.getByTestId('intercom-status-whip-key').textContent).toBe('not set'))
+    expect(putBodies[2]).toEqual({ url: `${OSC_URL}/api/v1`, whipKey: null })
+    expect(screen.queryByLabelText('Remove the stored WHIP key on save')).toBeNull()
+    expect(screen.queryByLabelText('Manager API key')).toBeNull()
+  })
+
+  it('replaces a stored WHIP key with a typed one', async () => {
+    const NEW_KEY = 'whip-key-replacement-789'
+    stored = { ...STORED_OSC, whipKeySet: true }
+    render(<IntercomPanel />)
+    await headline('Configured')
+    expect(screen.getByTestId('intercom-status-whip-key').textContent).toBe('set')
+    fireEvent.change(screen.getByLabelText('WHIP key'), { target: { value: NEW_KEY } })
+    // A typed key disables the removal checkbox.
+    expect((screen.getByLabelText('Remove the stored WHIP key on save') as HTMLInputElement).disabled).toBe(true)
+    click('Save')
+    await waitFor(() => expect(putBodies).toEqual([{ url: `${OSC_URL}/api/v1`, whipKey: NEW_KEY }]))
+    await waitFor(() => expect((screen.getByLabelText('WHIP key') as HTMLInputElement).value).toBe(''))
+    expect(screen.getByTestId('intercom-status-whip-key').textContent).toBe('set')
+    expectNoSecrets(NEW_KEY)
+  })
+
+  it('does not offer the stored key of another manager origin', async () => {
+    stored = { ...STORED_OSC, whipKeySet: true }
+    testReply = (body) => ({ status: 200, body: { ok: true, status: 'ok', message: 'Connected', mode: 'osc', patSource: 'OscAccessToken', url: norm(body.url!), whipKey: 'not-set', source: 'unsaved' } })
+    render(<IntercomPanel />)
+    await headline('Configured')
+    expect(screen.getByLabelText('Remove the stored WHIP key on save')).toBeTruthy()
+    setUrl('https://other.eyevinn-intercom-manager.auto.prod.osaas.io')
+    click('Test connection')
+    await testStatus('ok')
+    expect((screen.getByLabelText('WHIP key') as HTMLInputElement).placeholder).toBe('optional')
+    expect(screen.queryByLabelText('Remove the stored WHIP key on save')).toBeNull()
+  })
+
+  it('never sends a WHIP key typed for one address to another', async () => {
+    render(<IntercomPanel />)
+    await headline('Not configured')
+    setUrl(OSC_URL)
+    click('Test connection')
+    await testStatus('ok')
+    fireEvent.change(screen.getByLabelText('WHIP key'), { target: { value: WHIP_KEY } })
+    // A new address with no reported mode: the field is hidden and the key is not sent.
+    setUrl('https://other.osaas.io')
+    expect(screen.queryByLabelText('WHIP key')).toBeNull()
+    click('Test connection')
+    await waitFor(() => expect(testBodies).toHaveLength(2))
+    expect(testBodies[1]).toEqual({ url: 'https://other.osaas.io' })
+    // Nor to a direct manager, in a save.
+    setUrl(DIRECT_URL)
+    click('Save')
+    await waitFor(() => expect(putBodies).toHaveLength(1))
+    expect(putBodies[0]).toEqual({ url: DIRECT_URL })
+  })
+
+  describe('with a backend without open-live#766', () => {
+    beforeEach(() => { backend766 = false })
+
+    it('saves and tests without a WHIP key as before', async () => {
+      render(<IntercomPanel />)
+      await headline('Not configured')
+      setUrl(OSC_URL)
+      click('Test connection')
+      await testStatus('ok')
+      expect(testBodies).toEqual([{ url: OSC_URL }])
+      expect(screen.queryByTestId('intercom-test-whip')).toBeNull()
+      click('Save')
+      await headline('Configured')
+      expect(putBodies).toEqual([{ url: OSC_URL }])
+      expect(screen.queryByTestId('intercom-save-error')).toBeNull()
+    })
+
+    it('shows the backend error for a WHIP key, and nothing is saved', async () => {
+      render(<IntercomPanel />)
+      await headline('Not configured')
+      setUrl(OSC_URL)
+      click('Test connection')
+      await testStatus('ok')
+      fireEvent.change(screen.getByLabelText('WHIP key'), { target: { value: WHIP_KEY } })
+
+      click('Test connection')
+      await waitFor(() => expect(screen.getByTestId('intercom-test-error').textContent).toBe(OSC_WHIP_REFUSED))
+      expect(testBodies[1]).toEqual({ url: OSC_URL, whipKey: WHIP_KEY })
+
+      click('Save')
+      await waitFor(() => expect(screen.getByTestId('intercom-save-error').textContent).toBe(OSC_WHIP_REFUSED))
+      expect(putBodies).toEqual([{ url: OSC_URL, whipKey: WHIP_KEY }])
+      expect(stored).toBeNull()
+      await headline('Not configured')
+      // The typed key stays in the password field for a retry; no message repeats it.
+      expect((screen.getByLabelText('WHIP key') as HTMLInputElement).type).toBe('password')
+      expect(screen.getByTestId('intercom-save-error').textContent).not.toContain(WHIP_KEY)
+      expect(screen.getByTestId('intercom-test-error').textContent).not.toContain(WHIP_KEY)
+    })
   })
 })
 
